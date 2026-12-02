@@ -45,9 +45,24 @@ def digest(path):
 # A single screenshot is taken; no retry, mask, tolerance or best-of selection.
 def capture_worker(report_path):
     import runpy
+    import traceback
     from playwright.sync_api import Page
     original = Page.screenshot
+    original_run_path = runpy.run_path
     report = []
+    suite_errors = []
+    def diagnostic_run_path(path, *args, **kwargs):
+        try:
+            return original_run_path(path, *args, **kwargs)
+        except Exception as exc:
+            # The historical coverage harness catches suite exceptions and may
+            # reduce AssertionError to an empty message. Retain the full stack.
+            if Path(path).name in ('ui-smoke.py', 'ui-referential.py', 'ui-catalog.py'):
+                detail = {'suite': Path(path).name, 'type': type(exc).__name__,
+                          'message': str(exc), 'traceback': traceback.format_exc()}
+                suite_errors.append(detail)
+                print(detail['traceback'], file=sys.stderr, flush=True)
+            raise
     settle = """async () => {
       const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
       const snapshot = () => ({
@@ -121,13 +136,16 @@ def capture_worker(report_path):
                 if restored['scroll'] != raw['scroll']:
                     raise RuntimeError(f'{name}: failed to restore original scroll position')
     Page.screenshot = screenshot
+    runpy.run_path = diagnostic_run_path
     try:
         tests = Path.cwd() / 'tests'
         sys.path.insert(0, str(tests))
         runpy.run_path(str(tests / 'css-coverage.py'), run_name='__main__')
     finally:
         Page.screenshot = original
+        runpy.run_path = original_run_path
         write(report_path, report)
+        write(report_path.with_name('suite-errors.json'), suite_errors)
     cases = [row['case'] for row in report]
     if (len(cases) != 9 or len(set(cases)) != 9 or
         sum(name.startswith('overview-') for name in cases) != 7 or
@@ -170,6 +188,20 @@ def capture(label, ref, dest, repeat=False):
                   'capture_protocol_sha256':digest(Path(__file__).resolve()),
                   'browser_versions':sorted({row['browser'] for row in read(dest/'capture-diagnostics.json')})}
         write(dest/'manifest.json',manifest)
+    except BaseException:
+        # Never destroy the only evidence of a failed historical run.
+        # Preserve partial outputs without treating them as successful captures.
+        failed = dest/'failed-evidence'
+        failed.mkdir(exist_ok=True)
+        art = work/'tests/artifacts'
+        if art.is_dir():
+            shutil.copytree(art, failed/'artifacts', dirs_exist_ok=True)
+        coverage = art/'css-coverage/css-coverage.json'
+        if coverage.is_file():
+            failure = read(coverage)
+            print('B6 coverage errors:', json.dumps(failure.get('errors', []), ensure_ascii=False), flush=True)
+            print('B6 unmatched CDP ranges:', len(failure.get('unmatched_cdp_ranges', [])), flush=True)
+        raise
     finally:
         run(['git','worktree','remove','--force',work])
 
