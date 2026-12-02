@@ -7,7 +7,7 @@ on:
       - 'tests/css-b6.py'
       - 'tests/css-b6-cascade.mjs'
       - '.github/workflows/css-b6.yml'
-      - 'app/src/main/assets/**'
+      - 'tests/css-b6-policy.test.mjs'
   workflow_dispatch:
 
 permissions:
