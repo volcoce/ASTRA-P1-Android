@@ -67,7 +67,7 @@ jobs:
         if: ${{ !cancelled() && steps.python.outcome == 'success' }}
         run: |
           python -m pip install playwright==1.56.0 Pillow==11.3.0
-          command -v google-chrome || command -v chromium
+          python -m playwright install --with-deps chromium
       - name: Tester Mon ciel, les modes et le journal dans Chromium
         id: smoke
         if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
@@ -77,7 +77,13 @@ jobs:
       - name: Audit P1 de la géométrie et de l’accessibilité
         if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
         run: python tests/ui-referential.py
-      - name: P4 — Validation finale des 110 configurations
+      - name: Tester le catalogue des composants P2
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
+        run: python tests/ui-catalog.py
+      - name: Vérifier le responsive P0 de 320 à 1920 px
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
+        run: python tests/ui-responsive.py
+      - name: P4 — Validation finale de 154 configurations
         if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
         run: python tests/ui-final-matrix.py
       - name: Publier le rapport de validation P4
@@ -87,9 +93,13 @@ jobs:
           name: ASTRA-P4-final-validation
           path: tests/artifacts/p4-final/
           if-no-files-found: warn
-      - name: Tester le catalogue des composants P2
-        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
-        run: python tests/ui-catalog.py
+      - name: Publier la matrice responsive P0
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ASTRA-P0-responsive-320-1920
+          path: tests/artifacts/responsive/
+          if-no-files-found: warn
       - name: Publier le catalogue P2
         if: always()
         uses: actions/upload-artifact@v4

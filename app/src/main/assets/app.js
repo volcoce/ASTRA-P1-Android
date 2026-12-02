@@ -142,6 +142,24 @@
         p95:ordered[Math.ceil(ordered.length*.95)-1],max:ordered[ordered.length-1]};
     });
   }
+  // Opt-in frame interval probe: rAF cadence during the settle animation.
+  // This is a JS scheduling proxy, not a measurement of compositor/GPU FPS.
+  function observeSwipeFrames(animation){
+    if(!diagnosticsEnabled||!animation?.finished||!window.requestAnimationFrame)return;
+    let active=true,frameId=null,previous=null,count=0;
+    const stop=()=>{active=false;if(frameId!==null)window.cancelAnimationFrame(frameId);};
+    const tick=timestamp=>{
+      frameId=null;
+      if(!active||!diagnosticsEnabled||document.hidden||count>=120){stop();return;}
+      if(previous!==null&&timestamp>previous){
+        recordPerformance('Swipe · intervalle de frame',timestamp-previous);
+        count++;
+      }
+      previous=timestamp;frameId=window.requestAnimationFrame(tick);
+    };
+    animation.finished.then(stop,stop);
+    frameId=window.requestAnimationFrame(tick);
+  }
   let activeTab = 'today';
   let pendingDayFocus = null;
   let pendingPageFocus = false;
@@ -208,9 +226,37 @@
     if(window.location.hash===hash)return;
     window.history[method==='replace'?'replaceState':'pushState'](null,'',hash);
   }
+  // In-memory positions belong to logical routes, not detached DOM nodes.
+  // Limit the map so browsing many dates does not retain unbounded state.
+  const routeScrollPositions=new Map();
+  let pendingRouteScroll=null;
+  function routeScrollKey(){
+    return activeTab==='profile'?'profile/'+profileScreen:activeTab+'/'+selected;
+  }
+  function rememberRouteScroll(){
+    const key=routeScrollKey();
+    // A loading placeholder can temporarily clamp the scroll position.
+    const top=pendingRouteScroll?.key===key?pendingRouteScroll.top:window.scrollY;
+    routeScrollPositions.delete(key);routeScrollPositions.set(key,top);
+    if(routeScrollPositions.size>64)routeScrollPositions.delete(routeScrollPositions.keys().next().value);
+  }
+  function requestRouteScroll(){
+    const key=routeScrollKey();
+    pendingRouteScroll={key,top:routeScrollPositions.get(key)||0};
+  }
+  function restoreRouteScroll(){
+    if(!pendingRouteScroll)return;
+    const {key,top}=pendingRouteScroll;
+    if(key!==routeScrollKey()){pendingRouteScroll=null;return;}
+    window.scrollTo({top,behavior:'instant'});
+    if(!busy)pendingRouteScroll=null;
+  }
+  if(webRouting&&'scrollRestoration' in window.history)window.history.scrollRestoration='manual';
   function applyBrowserRoute(route,{focus=true}={}){
     if(!route)return;
     captureBirthForm();
+    rememberRouteScroll();
+    const originDay=selected;
     const beforeMonth=month.getFullYear()+'-'+month.getMonth();
     if(route.day){
       selected=route.day;
@@ -221,7 +267,7 @@
       const [y,m]=selected.split('-').map(Number);
       month=new Date(y,m-1,1);
     }
-    if(route.tab==='journal'&&activeTab!=='journal')journalOrigin={tab:activeTab==='calendar'?'calendar':'today',day:selected};
+    if(route.tab==='journal'&&activeTab!=='journal')journalOrigin={tab:activeTab==='calendar'?'calendar':'today',day:originDay};
     activeTab=route.tab;
     if(activeTab==='profile'){
       profileScreen=state.profile?route.screen:'settings';
@@ -229,10 +275,10 @@
     natalSelection=null;openDetail=null;pendingDayFocus=null;
     calendarSheet=false;personalEditor=null;calendarInterval=null;todayExpanded=false;
     pendingPageFocus=focus;
+    requestRouteScroll();
     const afterMonth=month.getFullYear()+'-'+month.getMonth();
     if(!result||afterMonth!==beforeMonth)refresh();
     else render();
-    window.scrollTo({top:0,behavior:'instant'});
     writeBrowserRoute('replace');
   }
   // The home feed is a glanceable overview, with detail revealed on request.
@@ -623,10 +669,10 @@
     return '<p class="astra-calendar-solar-note">☉ <span>Soleil dominant</span> <strong>'+safe(names)+'</strong></p>';
   }
   function solarCalendarExplanation(){
-    return '<details class="calendar-help astra-disclosure"><summary>Comprendre le calendrier</summary>'+
+    return '<details class="calendar-help astra-disclosure"><summary><span>Comprendre le calendrier</span></summary>'+
       '<div class="calendar-help-body astra-disclosure-body"><p><strong>Couleurs solaires</strong> · Le ruban indique le signe du Soleil à midi. Le jour de son changement de signe est partagé visuellement en deux moitiés (50/50), quelle que soit l’heure réelle du passage. Le signe dominant est celui qui occupe la plus grande part du mois affiché.</p>'+
       '<p><strong>Icônes lunaires</strong> · Chaque disque représente la phase de la Lune à midi ; les Nouvelles Lunes et Pleines Lunes exactes sont mises en évidence.</p>'+
-      '<p><strong>Repères</strong> · ✦ aspect exact · ~ aspect en cours · point rose : note du journal.</p>'+
+      '<p><strong>Repères</strong> · ✦ événements de la journée · ~ aspects en cours en l’absence d’événements · point rose : note du journal.</p>'+
       '</div></details>';
   }
   function solarDayBand(longitude){
@@ -1676,13 +1722,13 @@
     // Prioritise understanding: three native anchors and the wheel, with no
     // advanced configuration above the fold. All complex tools remain available
     // on a separate, explicitly named screen.
-    // One compact, accessible line: ☼♌︎ | ☽♓︎ | ↑♋︎ (actual signs
+    // One compact, accessible line: ☉♌︎ | ☾♓︎ | ↑♋︎ (actual signs
     // always come from the astronomical natal chart, never hardcoded).
     const summaryItems=highlights.filter(([,,key])=>key!=='H10');
     const quickCards=summaryItems.map(([label,lng,key])=>{
       const isAngle=key==='H1';
       const signIndex=Math.floor(((lng%360)+360)%360/30);
-      const glyph=isAngle?'↑':key==='Sun'?'☼':'☽';
+      const glyph=isAngle?'↑':natalGlyphs[key];
       const sign=zodiacSymbols[signIndex]+'\uFE0E';
       const attr=isAngle?'data-natal-house="1"':'data-natal-body="'+key+'"';
       const chosen=natalSelection?.kind===(isAngle?'house':'planet')&&String(natalSelection.id)===(isAngle?'1':key);
@@ -1829,7 +1875,7 @@
         rows.map(row=>'<tr><th scope="row">'+safe(row.label)+'</th><td>'+row.count+
           '</td><td>'+format(row.mean)+'</td><td>'+format(row.p95)+
           '</td><td>'+format(row.max)+'</td></tr>').join('')+
-        '</tbody></table></div><p class="tiny">Durées en millisecondes. P95 calculé sur les 60 dernières mesures par opération.</p>'+
+        '</tbody></table></div><p class="tiny">Durées en millisecondes. P95 sur les 60 dernières mesures par opération. Pour le swipe, 16,7 ms par frame correspond à une cadence JS de 60 Hz ; ce n’est pas une mesure du rendu GPU.</p>'+
         '<button type="button" class="ghost" data-diagnostics-export="1">Exporter les mesures (JSON)</button>'
         :'<p class="tiny" role="status">Aucune mesure pour le moment. Parcours ASTRA, puis reviens ici.</p>')
       :'<p class="tiny">Désactivé par défaut. L’activation peut ajouter un faible coût de mesure.</p>')+
@@ -1874,7 +1920,7 @@
       '<div class="astra-disclosure-body"><p>Vérifie les villes homonymes et les frontières historiques. Les fuseaux anciens dépendent des archives disponibles sur ton appareil. Lahiri sidéral est approximatif. Près des pôles, les maisons égales peuvent remplacer Placidus.</p></div></details>';
   }
   function settingsHelpPanel(){
-    return '<section class="astra-settings-group"><h3>Aide</h3>'+
+    return '<section class="astra-settings-group"><h3>Aide</h3>'+solarCalendarExplanation()+
       '<details class="natal-glossary astra-disclosure"><summary>Comprendre les mots astrologiques</summary>'+
         '<div class="astra-disclosure-body"><dl><dt>Planète</dt><dd>Corps céleste représenté à sa position dans le zodiaque.</dd>'+
         '<dt>Signe</dt><dd>L’un des douze secteurs de 30° du zodiaque utilisé.</dd>'+
@@ -1883,7 +1929,7 @@
         '<dt>Orbe</dt><dd>Écart entre un angle exact et l’angle mesuré.</dd>'+
         '<dt>Transit</dt><dd>Position planétaire à une autre date, comparée à ta naissance.</dd>'+
         '</dl><p class="tiny">Les interprétations astrologiques sont symboliques, non scientifiquement prédictives.</p></div></details>'+
-      solarCalendarExplanation()+'</section>';
+      '</section>';
   }
   function renderGlobalSettings(){
     const dlg=$('astraSettingsDialog');if(!dlg)return;
@@ -1969,12 +2015,17 @@
     });
     const heading=$('app').querySelector('h1.page-title');
     if(heading)document.title=heading.textContent+' · ASTRA';
+    restoreRouteScroll();
     if(diagnosticsEnabled)recordPerformance('Rendu JS · '+activeTab,perfClock()-renderStart);
   }
   function go(tab) {
     if(tab==='month')tab='calendar';
-    if(tab==='journal'&&activeTab!=='journal')journalOrigin={tab:activeTab==='calendar'?'calendar':'today',day:selected};
     if(!['today','calendar','journal','profile'].includes(tab))return;
+    if(tab===activeTab&&!natalSelection&&!calendarInterval&&!calendarSheet&&personalEditor===null&&!openDetail&&
+      (tab!=='profile'||profileScreen===(state.profile?'overview':'settings'))&&
+      (tab!=='today'||(selected===isoDay(new Date())&&!todayExpanded)))return;
+    rememberRouteScroll();
+    if(tab==='journal'&&activeTab!=='journal')journalOrigin={tab:activeTab==='calendar'?'calendar':'today',day:selected};
     if($('birthForm'))captureBirthForm();
     // Ce jour is anchored to the present. Calendar remains the date-browsing destination.
     let needsRefresh=false;
@@ -1991,33 +2042,43 @@
     pendingPageFocus=true;
     if(tab==='profile')profileScreen=state.profile?'overview':'settings';
     openDetail=null;
+    requestRouteScroll();
     if(needsRefresh)refresh();else render();
     writeBrowserRoute('push');
-    window.scrollTo({top:0,behavior:'instant'});
     $('app').querySelector('h1.page-title')?.focus({preventScroll:true});
   }
   function returnFromJournal(){
     const origin=journalOrigin||{tab:'today',day:isoDay(new Date())};
     journalOrigin=null;applyBrowserRoute(origin);writeBrowserRoute('replace');
   }
+  let pendingMonthKey=null;
   function refresh() {
+    const key=state.profile?JSON.stringify([state.profile,state.mode,state.orb,month.getFullYear(),month.getMonth()]):null;
+    // Keep an identical request in flight; only update the current route.
+    if(key&&busy&&pendingMonthKey===key){render();return;}
     const token=++calcToken;
-    error='';result=null;
-    if(!state.profile){busy=false;render();return;}
-    busy=true;render();
+    pendingMonthKey=null;error='';
+    if(!state.profile){result=null;busy=false;render();return;}
+    const calcStart=diagnosticsEnabled?perfClock():0;
+    if(cache.has(key)){
+      result=cache.get(key);busy=false;
+      if(diagnosticsEnabled)recordPerformance('Mois · cache',perfClock()-calcStart);
+      render();return;
+    }
+    const requestedProfile=state.profile,requestedMode=state.mode;
+    const year=month.getFullYear(),monthNumber=month.getMonth()+1;
+    pendingMonthKey=key;result=null;busy=true;render();
     setTimeout(()=>{
+      if(token!==calcToken)return; // Do not calculate obsolete requests.
       try {
         if(!E)throw new Error('Moteur astronomique indisponible');
-        const key=JSON.stringify([state.profile,state.mode,state.orb,month.getFullYear(),month.getMonth()]);
-        const calcStart=diagnosticsEnabled?perfClock():0;
-        let data=cache.get(key);
-        const cached=Boolean(data);
-        if(!data){data=E.calculateMonth(state.profile,month.getFullYear(),month.getMonth()+1,state.mode,'auto');cache.set(key,data);if(cache.size>4)cache.delete(cache.keys().next().value);}
-        if(diagnosticsEnabled)recordPerformance(cached?'Mois · cache':'Mois · calcul',perfClock()-calcStart);
-        if(token!==calcToken)return;
+        const started=diagnosticsEnabled?perfClock():0;
+        const data=E.calculateMonth(requestedProfile,year,monthNumber,requestedMode,'auto');
+        cache.set(key,data);if(cache.size>4)cache.delete(cache.keys().next().value);
+        if(diagnosticsEnabled)recordPerformance('Mois · calcul',perfClock()-started);
         result=data;
-      } catch(e){if(token!==calcToken)return;error=e?.message||'Calcul impossible';}
-      finally{if(token===calcToken){busy=false;render();}}
+      } catch(e){error=e?.message||'Calcul impossible';}
+      finally{if(token===calcToken){pendingMonthKey=null;busy=false;render();}}
     },30);
   }
   function selectDay(day){
@@ -2039,8 +2100,8 @@
     if(calendarSheet){calendarSheet=false;calendarInterval=null;pendingDayFocus=selected;render();return true;}
     if(openDetail){openDetail=null;render();return true;}
     if(activeTab==='profile'&&profileScreen!=='overview'&&state.profile){
-      captureBirthForm();profileScreen='overview';natalSelection=null;
-      render();writeBrowserRoute('replace');$('app').querySelector('h1.page-title')?.focus({preventScroll:true});
+      captureBirthForm();rememberRouteScroll();profileScreen='overview';natalSelection=null;
+      requestRouteScroll();render();writeBrowserRoute('replace');$('app').querySelector('h1.page-title')?.focus({preventScroll:true});
       return true;
     }
     if(activeTab==='journal'){returnFromJournal();return true;}
@@ -2109,37 +2170,90 @@
     if(axis==='vertical'&&dy>=64&&dy>1.5*Math.abs(dx))return 1;
     return 0;
   }
+  // A single compositor-driven motion contract for horizontal swipes.
+  // Navigation itself remains synchronous; no route changes depend on animation.
+  function swipeDisplacement(dx,limit,allowed=true){
+    const magnitude=Math.abs(dx);
+    return Math.sign(dx)*Math.min(limit,magnitude*(allowed?0.8:0.22));
+  }
+  function swipeMotion(root,action){
+    if(action.expected!=='horizontal')return null;
+    const surface=action.surface||(()=>root);
+    const reduced=()=>typeof window!=='undefined'&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const element=surface();
+    if(!element?.animate||reduced())return null;
+    const limit=Math.max(24,Math.min(120,element.clientWidth*0.30));
+    let dragAnimation=null,offset=0;
+    const frame=x=>({transform:'translate3d('+x+'px,0,0)'});
+    function reset(){dragAnimation?.cancel();dragAnimation=null;}
+    return {
+      drag(dx,allowed){
+        if(reduced()){reset();offset=0;return;}
+        offset=swipeDisplacement(dx,limit,allowed);
+        if(!dragAnimation){
+          dragAnimation=element.animate([frame(-limit),frame(limit)],{duration:1000,fill:'both'});
+          dragAnimation.pause();
+        }
+        dragAnimation.currentTime=(offset+limit)/(2*limit)*1000;
+      },
+      cancel(){reset();},
+      settle(step){
+        reset();
+        if(reduced())return null;
+        const next=surface();
+        if(!next?.animate||!next.isConnected)return null;
+        const from=step?step*Math.min(limit,72):offset;
+        if(!from)return null;
+        // A small overshoot gives a spring-like return without moving the navbar.
+        const animation=next.animate([frame(from),{...frame(-from*0.045),offset:0.78},frame(0)],
+          {duration:step?240:200,easing:'cubic-bezier(0.22,0.75,0.25,1)'});
+        if(typeof observeSwipeFrames==='function')observeSwipeFrames(animation);
+        return animation;
+      }
+    };
+  }
   function bindSwipe(root,resolve){
-    let start=null;
+    let start=null,settling=null;
+    function abandon(animate=false){
+      const gesture=start;start=null;
+      if(!gesture?.motion)return;
+      if(animate&&gesture.valid())settling=gesture.motion.settle(0);
+      else gesture.motion.cancel();
+    }
     root.addEventListener('touchstart',e=>{
-      start=null;
+      abandon();
+      settling?.cancel();settling=null;
       if(e.touches.length!==1||e.target.closest('input,textarea,select,label,[contenteditable],.astra-table-scroll,.astra-performance-scroll,.natal-wheel-viewport,.natal-matrix-scroll'))return;
       const action=resolve(e.target);
       if(!action)return;
       const t=e.touches[0];
-      start={...action,id:t.identifier,x:t.clientX,y:t.clientY,axis:null};
+      start={...action,id:t.identifier,x:t.clientX,y:t.clientY,axis:null,motion:swipeMotion(root,action)};
     },{passive:true});
     root.addEventListener('touchmove',e=>{
       if(!start)return;
-      if(e.touches.length!==1||e.touches[0].identifier!==start.id||!start.valid()){start=null;return;}
+      if(e.touches.length!==1||e.touches[0].identifier!==start.id||!start.valid()){abandon();return;}
       const t=e.touches[0],dx=t.clientX-start.x,dy=t.clientY-start.y;
       start.axis=start.axis||swipeAxis(dx,dy);
-      if(start.axis&&start.axis!==start.expected){start=null;return;}
+      if(start.axis&&start.axis!==start.expected){abandon();return;}
       if(start.axis===start.expected&&(start.expected==='horizontal'||dy>0)&&e.cancelable)e.preventDefault();
+      if(start.axis==='horizontal')start.motion?.drag(dx,start.canStep?.(dx<0?1:-1)!==false);
     },{passive:false});
-    root.addEventListener('touchcancel',()=>{start=null;},{passive:true});
+    root.addEventListener('touchcancel',()=>{abandon(true);},{passive:true});
     root.addEventListener('touchend',e=>{
-      const gesture=start;start=null;
-      if(!gesture||e.touches.length||!gesture.valid())return;
+      const gesture=start;
+      if(!gesture||e.touches.length||!gesture.valid()){abandon();return;}
       const t=Array.from(e.changedTouches).find(t=>t.identifier===gesture.id);
-      if(!t)return;
+      if(!t){abandon(true);return;}
       const dx=t.clientX-gesture.x,dy=t.clientY-gesture.y;
       const axis=gesture.axis||swipeAxis(dx,dy);
-      if(axis!==gesture.expected)return;
+      if(axis!==gesture.expected){abandon(true);return;}
       const step=swipeStep(axis,dx,dy);
-      if(!step)return;
+      if(!step||gesture.canStep?.(step)===false){abandon(true);return;}
       if(e.cancelable)e.preventDefault();
+      start=null;
+      gesture.motion?.cancel();
       gesture.run(step);
+      settling=gesture.motion?.settle(step)||null;
     },{passive:false});
   }
   function dismissSwipe(target){
@@ -2154,7 +2268,9 @@
     const dismiss=dismissSwipe(target);if(dismiss)return dismiss;
     if(!target.closest('.astra-settings-body'))return null;
     const section=globalSettingsSection;
-    return {expected:'horizontal',valid:()=>globalSettingsDialog.open&&section===globalSettingsSection,run:step=>{
+    return {expected:'horizontal',surface:()=>globalSettingsDialog.querySelector('.astra-settings-body'),
+      canStep:step=>Boolean(SETTINGS_TABS[SETTINGS_TABS.findIndex(([id])=>id===section)+step]),
+      valid:()=>globalSettingsDialog.open&&section===globalSettingsSection,run:step=>{
       const index=SETTINGS_TABS.findIndex(([id])=>id===section),next=SETTINGS_TABS[index+step];
       if(!next)return;
       globalSettingsSection=next[0];
@@ -2173,7 +2289,7 @@
     if(tab==='profile'&&profileScreen!=='overview')return null;
     const pages=Array.from(document.querySelectorAll('.bottom-nav [data-tab]'),b=>b.dataset.tab);
     if(!pages.includes(tab))return null;
-    return {expected:'horizontal',valid:()=>activeTab===tab&&
+    return {expected:'horizontal',canStep:step=>Boolean(adjacentPage(pages,tab,step)),valid:()=>activeTab===tab&&
       (tab!=='profile'||profileScreen==='overview')&&!globalSettingsDialog.open&&
       !calendarSheet&&personalEditor===null&&!natalSelection&&!openDetail,
       run:step=>{
@@ -2186,15 +2302,19 @@
     if(globalSettingsDialog.open||calendarSheet||personalEditor!==null||natalSelection||openDetail)return null;
     const tab=activeTab,day=selected;
     if(tab==='calendar'&&target.closest('.astra-calendar-board')){
-      return {expected:'horizontal',valid:()=>activeTab===tab&&selected===day&&!calendarSheet&&!personalEditor,
+      return {expected:'horizontal',surface:()=>$('app').querySelector('.astra-calendar-board'),
+        valid:()=>activeTab===tab&&selected===day&&!calendarSheet&&!personalEditor,
         run:step=>$('app').querySelector('[data-month="'+step+'"]')?.click()};
     }
     if(tab==='today'&&target.closest('.astra-week,.astra-day-hero')){
-      return {expected:'horizontal',valid:()=>activeTab===tab&&selected===day,
+      // Only the date menu moves; the rest of the daily screen stays still.
+      return {expected:'horizontal',surface:()=>$('app').querySelector('.astra-week-days'),
+        valid:()=>activeTab===tab&&selected===day,
         run:step=>selectDay(shiftDay(day,step))};
     }
     if(tab==='journal'&&target.closest('#journalEditorTitle')){
-      return {expected:'horizontal',valid:()=>activeTab===tab&&selected===day,
+      return {expected:'horizontal',surface:()=>$('app').querySelector('#journalEditorTitle'),
+        valid:()=>activeTab===tab&&selected===day,
         run:step=>$('app').querySelector('[data-offset="'+step+'"]')?.click()};
     }
     // Local gestures have priority. Elsewhere, swipe between main tabs.
@@ -2224,8 +2344,9 @@
       updateGlobalSettings('[data-settings-section="'+globalSettingsSection+'"]');return;
     }
     if(a.settingsBirth){
-      restoreSettingsTriggerFocus=false;globalSettingsDialog.close();go('profile');profileScreen='settings';render();
-      writeBrowserRoute('replace');window.scrollTo({top:0,behavior:'instant'});
+      restoreSettingsTriggerFocus=false;globalSettingsDialog.close();
+      applyBrowserRoute({tab:'profile',screen:'settings'});
+      writeBrowserRoute('replace');
       $('app').querySelector('h1.page-title')?.focus({preventScroll:true});return;
     }
     if(a.todayExpand){
@@ -2310,18 +2431,17 @@
     }
     if(a.profileScreen){
       if(!['overview','explore','compare','settings'].includes(a.profileScreen))return;
-      captureBirthForm();
+      captureBirthForm();rememberRouteScroll();
       profileScreen=state.profile?a.profileScreen:'settings';
       if(profileScreen==='explore'){exploreSection='planets';}
-      natalSelection=null;render();
+      natalSelection=null;requestRouteScroll();render();
       writeBrowserRoute('push');
-      window.scrollTo({top:0,behavior:'instant'});
       $('app').querySelector('h1.page-title')?.focus({preventScroll:true});
       return;
     }
     if(a.exploreTransits){
-      captureBirthForm();profileScreen='compare';
-      natalSelection=null;render();writeBrowserRoute('push');window.scrollTo({top:0,behavior:'instant'});
+      captureBirthForm();rememberRouteScroll();profileScreen='compare';
+      natalSelection=null;requestRouteScroll();render();writeBrowserRoute('push');
       $('app').querySelector('h1.page-title')?.focus({preventScroll:true});return;
     }
     if(a.natalView){captureBirthForm();state.natalView=a.natalView==='complete'?'complete':'essential';persist();render();if(event.detail===0)$('app').querySelector('[data-natal-view="'+a.natalView+'"]')?.focus({preventScroll:true});return;}
@@ -2394,9 +2514,8 @@
     if(a.goto){go(a.goto);return;}
     if(a.calendarOpenDay){
       calendarSheet=false;personalEditor=null;
-      activeTab='today';openDetail=null;todayExpanded=false;pendingPageFocus=true;
-      render();writeBrowserRoute('push');
-      window.scrollTo({top:0,behavior:'instant'});
+      rememberRouteScroll();activeTab='today';openDetail=null;todayExpanded=false;pendingPageFocus=true;
+      requestRouteScroll();render();writeBrowserRoute('push');
       return;
     }
     if(a.mode){state.mode=a.mode;calendarInterval=null;openDetail=null;persist();refresh();updateGlobalSettings('[data-mode="'+a.mode+'"]');return;}
@@ -2430,7 +2549,7 @@
     if(a['deleteNote'] && confirm('Supprimer cette journée du journal ?')){delete state.journal[selected];delete state.journalDrafts[selected];persist();journalDraft=null;render();show('Note supprimée');return;}
     if(a.export){const data={format:'astra-public-v1',exportedAt:new Date().toISOString(),...state};const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='ASTRA-sauvegarde.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1500);return;}
     if(a.import){$('importFile')?.click();return;}
-    if(a.clear&&confirm('Effacer le thème natal, les notes locales et les brouillons ?')){localStorage.removeItem(STORAGE_KEY);state=defaultState();applyAppearance();applyElementPalette();diagnosticsEnabled=false;performanceSamples.clear();cache.clear();natalCache.clear();journalDraft=null;personalDrafts.clear();birthDraft=null;placeSearch={options:[],selected:null,loading:false,error:'',needFold:false,requestId:placeSearch.requestId+1,open:false,active:-1};openDetail=null;refresh();updateGlobalSettings('[data-clear]');show('Données supprimées');}
+    if(a.clear&&confirm('Effacer le thème natal, les notes locales et les brouillons ?')){localStorage.removeItem(STORAGE_KEY);state=defaultState();applyAppearance();applyElementPalette();diagnosticsEnabled=false;performanceSamples.clear();cache.clear();natalCache.clear();pendingMonthKey=null;routeScrollPositions.clear();pendingRouteScroll=null;journalDraft=null;personalDrafts.clear();birthDraft=null;placeSearch={options:[],selected:null,loading:false,error:'',needFold:false,requestId:placeSearch.requestId+1,open:false,active:-1};openDetail=null;refresh();updateGlobalSettings('[data-clear]');show('Données supprimées');}
   });
   $('app').addEventListener('cancel',event=>{
     if(event.target.id==='personalEventDialog'){
@@ -2571,7 +2690,7 @@
         const backup=JSON.parse(await file.text());if(backup.format!=='astra-public-v1')throw Error('Format non reconnu');
         if(backup.profile)E.validateProfile(backup.profile);
         if(!confirm('Remplacer les données locales et les brouillons par la sauvegarde ?'))return;
-        state=cleanState(backup);applyAppearance();applyElementPalette();diagnosticsEnabled=false;performanceSamples.clear();journalDraft=null;personalDrafts.clear();birthDraft=null;placeSearch={options:[],selected:null,loading:false,error:'',needFold:false,requestId:placeSearch.requestId+1,open:false,active:-1};openDetail=null;cache.clear();natalCache.clear();persist();refresh();updateGlobalSettings('[data-import]');show('Sauvegarde importée');
+        state=cleanState(backup);applyAppearance();applyElementPalette();diagnosticsEnabled=false;performanceSamples.clear();journalDraft=null;personalDrafts.clear();birthDraft=null;placeSearch={options:[],selected:null,loading:false,error:'',needFold:false,requestId:placeSearch.requestId+1,open:false,active:-1};openDetail=null;cache.clear();natalCache.clear();pendingMonthKey=null;routeScrollPositions.clear();pendingRouteScroll=null;persist();refresh();updateGlobalSettings('[data-import]');show('Sauvegarde importée');
       } catch(err){show('Import impossible : '+(err?.message||'Erreur'));}
     }
   });
@@ -2638,7 +2757,7 @@
         }
         throw err;
       }
-      state.profile=profile;state.orb='auto';cache.clear();natalCache.clear();persist();birthDraft=null;birthValidation=null;placeSearch.needFold=false;
+      state.profile=profile;state.orb='auto';cache.clear();natalCache.clear();pendingMonthKey=null;persist();birthDraft=null;birthValidation=null;placeSearch.needFold=false;
       profileScreen='overview';show('Thème natal enregistré');refresh();
     } catch(err){
       const message=err?.message||'Impossible de calculer le thème natal.';

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""P4 final matrix: 11 interface states × 5 widths × 2 themes.
+"""P4 final matrix: 11 interface states × 7 widths × 2 themes.
 
 Uses the established deterministic sky fixture and shipped CSS bundle.
 Timing is diagnostic Chromium route-entry latency, not Android performance.
@@ -9,7 +9,6 @@ import json
 import runpy
 import time
 from pathlib import Path
-from shutil import which
 from playwright.sync_api import sync_playwright
 
 REPO = Path(__file__).resolve().parents[1]
@@ -17,7 +16,7 @@ ROOT = REPO / 'app/src/main/assets'
 ART = REPO / 'tests/artifacts' / 'p4-final'
 REF = runpy.run_path(str(REPO / 'tests/ui-referential.py'))
 FIXTURE = REF['FIXTURE']
-WIDTHS = ((320,730),(360,780),(393,844),(768,1024),(1280,800))
+WIDTHS = ((320,730),(360,780),(393,844),(768,1024),(1280,800),(1440,900),(1920,1080))
 THEMES = ('light','dark')
 SCREENS = (
     ('today','.astra-day-hero'),
@@ -42,7 +41,9 @@ GEOMETRY = """() => {
   const surface=modal||sheet;
   return {
     width:innerWidth,height:innerHeight,
-    overflow:document.documentElement.scrollWidth-innerWidth,
+    overflow:Math.max(0,document.documentElement.scrollWidth-document.documentElement.clientWidth),
+    bodyOverflow:Math.max(0,document.body.scrollWidth-document.documentElement.clientWidth),
+    navFixed:getComputedStyle(nav).position==='fixed',
     main:bounds(main),nav:bounds(nav),
     modal:modal?bounds(modal):null,sheet:sheet?bounds(sheet):null,
     targets:[...(surface||document).querySelectorAll('.bottom-nav .nav,.arrow,.astra-calendar-date-picker')]
@@ -54,7 +55,7 @@ GEOMETRY = """() => {
 }"""
 
 def setup_page(browser,theme):
-    context=browser.new_context(viewport={'width':393,'height':844},color_scheme=theme)
+    context=browser.new_context(viewport={'width':393,'height':844},color_scheme=theme,reduced_motion='reduce')
     page=context.new_page()
     errors=[]
     page.on('pageerror',lambda error:errors.append(str(error)))
@@ -143,10 +144,8 @@ def run():
             entry['failures'].append(message)
     try:
         with sync_playwright() as pw:
-            chrome=which('chromium') or which('google-chrome') or which('google-chrome-stable')
-            if not chrome:
-                raise RuntimeError('Chromium absent')
-            browser=pw.chromium.launch(headless=True,executable_path=chrome,args=['--no-sandbox'])
+            browser=pw.chromium.launch(headless=True,args=['--no-sandbox'])
+            report['browser']=browser.version
             for theme in THEMES:
                 for width,height in WIDTHS:
                     context,page,errors=setup_page(browser,theme)
@@ -171,7 +170,8 @@ def run():
                             page.evaluate('window.scrollTo(0,0)')
                             g=page.evaluate(GEOMETRY)
                             entry['geometry']=g
-                            check(entry,g['overflow']<=1,'document horizontal overflow')
+                            check(entry,g['overflow']==0 and g['bodyOverflow']==0,'document/body horizontal overflow')
+                            check(entry,g['navFixed'],'navigation not fixed')
                             check(entry,abs(g['nav']['bottom']-g['height'])<=1,'navigation not anchored')
                             check(entry,g['dialogs']<=1,'overlapping modal dialogs')
                             check(entry,g['focusInModal'],'focus outside open modal')
