@@ -1692,12 +1692,14 @@ if __name__ == '__main__':
             expect(page.locator('.calendar-help')).to_have_attribute('open','')
             assert 'signe dominant' in page.locator('.calendar-help-body').inner_text().lower()
             assert '50/50' in page.locator('.calendar-help-body').inner_text()
+            help_viewport=page.viewport_size.copy()
             for width in (320,393,1920):
                 page.set_viewport_size({'width':width,'height':844})
                 assert help_summary.bounding_box()['height']>=48
                 assert page.evaluate('document.documentElement.scrollWidth===document.documentElement.clientWidth')
                 assert audit_disclosures('settings-help-'+str(width))>=1
-            page.set_viewport_size({'width':393,'height':844})
+            page.set_viewport_size(help_viewport)
+            assert page.viewport_size==help_viewport
             help_summary.focus()
             page.keyboard.press('Space')
             expect(page.locator('.calendar-help')).not_to_have_attribute('open','')
