@@ -1,4 +1,7 @@
-# Project-scoped Codex subagents. No credential or permission overrides.
+# Project-scoped Codex defaults. No credential or permission overrides.
+model_reasoning_effort = "medium"
+
 [agents]
 enabled = true
-max_concurrent_threads_per_session = 3
+max_concurrent_threads_per_session = 2
+default_subagent_reasoning_effort = "low"
