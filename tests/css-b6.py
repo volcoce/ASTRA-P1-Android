@@ -23,6 +23,10 @@ REFS = {
 }
 OUT = ROOT / 'tests/artifacts/b6'
 SHOT_DIRS = ('screenshots', 'p1-screenshots', 'ui-catalog')
+# Keep historical rendering on one CPU raster path. Rounded-border antialias
+# pixels varied by 1–2 RGB levels even with identical capture geometry.
+# This changes the capture environment, not the application or comparison.
+RASTER_ARGS = ('--disable-gpu', '--disable-gpu-rasterization', '--num-raster-threads=1')
 
 def run(args, cwd=ROOT, env=None):
     print('+', ' '.join(map(str,args)), flush=True)
@@ -46,8 +50,22 @@ def digest(path):
 def capture_worker(report_path):
     import runpy
     import traceback
-    from playwright.sync_api import Page
+    from playwright.sync_api import BrowserType, Page
     original = Page.screenshot
+    original_launch = BrowserType.launch
+
+    def launch(browser_type, *args, **kwargs):
+        if browser_type.name != 'chromium':
+            raise RuntimeError('B6 capture requires the pinned Chromium browser')
+        flags = list(kwargs.get('args') or [])
+        for flag in RASTER_ARGS:
+            key = flag.split('=', 1)[0]
+            if any(existing.split('=', 1)[0] == key and existing != flag for existing in flags):
+                raise RuntimeError(f'B6 conflicting raster flag: {key}')
+            if flag not in flags:
+                flags.append(flag)
+        kwargs['args'] = flags
+        return original_launch(browser_type, *args, **kwargs)
     original_run_path = runpy.run_path
     report = []
     suite_errors = []
@@ -99,7 +117,8 @@ def capture_worker(report_path):
         if not (name.startswith('overview-') or disclosure):
             return original(page, *args, **kwargs)
         raw = page.evaluate(settle)
-        entry = {'case': name, 'browser': page.context.browser.version, 'raw': raw}
+        entry = {'case': name, 'browser': page.context.browser.version,
+                 'raster_args': list(RASTER_ARGS), 'raw': raw}
         report.append(entry)
         try:
             if disclosure:
@@ -136,6 +155,7 @@ def capture_worker(report_path):
                 if restored['scroll'] != raw['scroll']:
                     raise RuntimeError(f'{name}: failed to restore original scroll position')
     Page.screenshot = screenshot
+    BrowserType.launch = launch
     runpy.run_path = diagnostic_run_path
     try:
         tests = Path.cwd() / 'tests'
@@ -143,6 +163,7 @@ def capture_worker(report_path):
         runpy.run_path(str(tests / 'css-coverage.py'), run_name='__main__')
     finally:
         Page.screenshot = original
+        BrowserType.launch = original_launch
         runpy.run_path = original_run_path
         write(report_path, report)
         write(report_path.with_name('suite-errors.json'), suite_errors)
@@ -186,6 +207,7 @@ def capture(label, ref, dest, repeat=False):
                   'python':sys.version,'playwright':version('playwright'),
                   'pillow':version('Pillow'),'platform':platform.platform(),
                   'capture_protocol_sha256':digest(Path(__file__).resolve()),
+                  'raster_args':list(RASTER_ARGS),
                   'browser_versions':sorted({row['browser'] for row in read(dest/'capture-diagnostics.json')})}
         write(dest/'manifest.json',manifest)
     except BaseException:
@@ -306,7 +328,7 @@ def main():
         if len({m[key] for m in manifests.values()})!=1:
             raise RuntimeError('Different environments: '+key)
     # Old evidence remains inspectable; do not mix different capture protocols.
-    for key in ('capture_protocol_sha256','browser_versions'):
+    for key in ('capture_protocol_sha256','browser_versions','raster_args'):
         values={json.dumps(m.get(key),sort_keys=True) for m in manifests.values()}
         if len(values)!=1: raise RuntimeError('Different capture environments: '+key)
     pairs=[('baseline','baseline-repeat'),('b5','b5-repeat'),('baseline','b5'),
