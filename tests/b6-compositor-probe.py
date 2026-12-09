@@ -100,11 +100,27 @@ def worker(out, prior, mode):
               for (let i=0;i<5;i++) await new Promise(requestAnimationFrame);
               if (animations.some(a => a.playState !== 'finished'))
                 throw new Error('Sheet animation did not finish');
-              if (mode === 'wait_release_fill') {
-                if (getComputedStyle(panel).animationFillMode !== 'both')
+              if (['wait_release_fill','static_final_transform','static_final_promoted'].includes(mode)) {
+                const final = getComputedStyle(panel);
+                if (final.animationFillMode !== 'both')
                   throw new Error('Unexpected original fill mode');
+                const transform = final.transform, opacity = final.opacity;
+                if (transform !== 'matrix(1, 0, 0, 1, 0, 0)' || opacity !== '1')
+                  throw new Error('Unexpected final animation style');
+                if (mode !== 'wait_release_fill') {
+                  // Preserve the actual final stacking/transform semantics, not
+                  // merely the element rectangle, before releasing the fill.
+                  panel.style.setProperty('transform',transform,'important');
+                  panel.style.setProperty('opacity',opacity,'important');
+                  if (mode === 'static_final_promoted')
+                    panel.style.setProperty('will-change','transform','important');
+                }
                 panel.style.setProperty('animation-fill-mode','none','important');
                 for (let i=0;i<5;i++) await new Promise(requestAnimationFrame);
+                if (mode !== 'wait_release_fill' &&
+                    (getComputedStyle(panel).transform !== transform ||
+                     getComputedStyle(panel).opacity !== opacity))
+                  throw new Error('Static final style changed');
               }
             }""",mode)
             record['before_first_capture'] = page.evaluate(STATE)
@@ -130,7 +146,7 @@ def worker(out, prior, mode):
                 'same_geometry_as_natural':geometry(before)==geometry(state0),
                 'same_geometry_across_capture':geometry(before)==geometry(after)
             }
-        if mode == 'wait_release_fill':
+        if mode in ('wait_release_fill','static_final_transform','static_final_promoted'):
             panel.evaluate("(e,s)=>s===null?e.removeAttribute('style'):e.setAttribute('style',s)",original_style)
             page.evaluate(SETTLE)
         session = page.context.new_cdp_session(page)
@@ -220,7 +236,7 @@ def main():
     parser.add_argument('--prior',type=Path,required=True)
     parser.add_argument('--output',type=Path,required=True)
     parser.add_argument('--worker',action='store_true')
-    parser.add_argument('--mode',choices=('raw','wait_finished','wait_release_fill'),default='raw')
+    parser.add_argument('--mode',choices=('raw','wait_finished','wait_release_fill','static_final_transform','static_final_promoted'),default='raw')
     args=parser.parse_args()
     prior,out=args.prior.resolve(),args.output.resolve()
     if args.worker:
@@ -238,7 +254,7 @@ def main():
             env['ASTRA_SCREENSHOT_DIR']=str(work/'tests/artifacts/screenshots')
             # Each mode/repeat starts a fresh browser suite. No choice of a
             # favourable screenshot and no mixing of intervention modes.
-            for mode in ('raw','wait_finished','wait_release_fill'):
+            for mode in ('raw','static_final_transform','static_final_promoted'):
                 for index in range(1,4):
                     subprocess.run([sys.executable,str(Path(__file__).resolve()),'--worker',
                         '--mode',mode,'--prior',str(prior),
