@@ -2,7 +2,6 @@
 """Independent diagnostic: historical B6 disclosure compositor, never an acceptance gate."""
 import argparse
 import hashlib
-import itertools
 import json
 import os
 import runpy
@@ -44,10 +43,6 @@ STATE = """() => {
     scroll:[scrollX,scrollY], document:[document.documentElement.scrollWidth,
     document.documentElement.scrollHeight], fonts:document.fonts.status};
 }"""
-SETTLE = """async () => {
-  await document.fonts.ready;
-  for (let i=0;i<5;i++) await new Promise(requestAnimationFrame);
-}"""
 
 def write(path, value):
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2)+'\n', encoding='utf-8')
@@ -64,171 +59,87 @@ def diff(left, right):
         return {'pixels':sum(mask.histogram()[1:]), 'bounds':mask.getbbox(),
                 'max_channel_delta':max(c.getextrema()[1] for c in channels)}
 
-def geometry(state):
-    return [state['viewport'],state['scroll'],state['document'],
-            [e['rect'] for e in state['elements']]]
+# Change only browser scheduling/raster policy, one flag per experimental
+# arm. Keep CSS, animation, viewport, scroll, references and comparator intact.
+MODES = {
+    'raw': (),
+    'complete_compositor': ('--run-all-compositor-stages-before-draw',),
+    'full_raster': ('--disable-partial-raster',),
+    'main_thread_animation': ('--disable-threaded-animation',),
+}
 
 def worker(out, prior, mode):
-    from playwright.sync_api import Page
+    from playwright.sync_api import BrowserType, Page
     b6 = runpy.run_path(str(B6), run_name='historical_b6_probe')
     original = Page.screenshot
+    original_launch = BrowserType.launch
     out.mkdir(parents=True, exist_ok=True)
     records = []
+    flags = MODES[mode]
+    launch_args = []
+
+    def launch(browser_type, *args, **kwargs):
+        existing = list(kwargs.get('args') or [])
+        for flag in flags:
+            key = flag.split('=', 1)[0]
+            if any(x.split('=', 1)[0] == key and x != flag for x in existing):
+                raise RuntimeError('Conflicting experimental switch: '+flag)
+            if flag not in existing:
+                existing.append(flag)
+        kwargs['args'] = existing
+        launch_args.append(existing.copy())
+        return original_launch(browser_type,*args,**kwargs)
 
     def screenshot(page, *args, **kwargs):
         path = kwargs.get('path')
         case = Path(path).name if path else ''
         if case not in CASES:
             return original(page,*args,**kwargs)
+        if any(r['case'] == case for r in records):
+            raise RuntimeError('Duplicate disclosure capture: '+case)
+        # One unmodified screenshot per historical case. No warm-up
+        # screenshots, CSS overrides, CDP attachment, retry or best-of.
+        result = original(page,*args,**kwargs)
         target = out / Path(case).stem
         target.mkdir()
-        record = {'case':case,'browser':page.context.browser.version,'mode':mode,'stages':{}}
-        records.append(record)
-        # Diagnostic only. One intervention per fresh historical suite; never
-        # change the audited refs, the strict comparator, or the acceptance gate.
-        panel = page.locator('#detailPanel')
-        original_style = panel.get_attribute('style') if mode != 'raw' else None
-        if mode != 'raw':
-            page.evaluate("""async mode => {
-              const panel = document.querySelector('#detailPanel');
-              const animations = panel.getAnimations().filter(a =>
-                a.animationName === 'astra-p2-sheet-in');
-              if (animations.length !== 1)
-                throw new Error('Expected exactly one historical sheet animation');
-              await Promise.all(animations.map(a => a.finished));
-              await document.fonts.ready;
-              for (let i=0;i<5;i++) await new Promise(requestAnimationFrame);
-              if (animations.some(a => a.playState !== 'finished'))
-                throw new Error('Sheet animation did not finish');
-              if (['wait_release_fill','static_final_transform','static_final_promoted'].includes(mode)) {
-                const final = getComputedStyle(panel);
-                if (final.animationFillMode !== 'both')
-                  throw new Error('Unexpected original fill mode');
-                const transform = final.transform, opacity = final.opacity;
-                if (transform !== 'matrix(1, 0, 0, 1, 0, 0)' || opacity !== '1')
-                  throw new Error('Unexpected final animation style');
-                if (mode !== 'wait_release_fill') {
-                  // Preserve the actual final stacking/transform semantics, not
-                  // merely the element rectangle, before releasing the fill.
-                  panel.style.setProperty('transform',transform,'important');
-                  panel.style.setProperty('opacity',opacity,'important');
-                  if (mode === 'static_final_promoted')
-                    panel.style.setProperty('will-change','transform','important');
-                }
-                panel.style.setProperty('animation-fill-mode','none','important');
-                for (let i=0;i<5;i++) await new Promise(requestAnimationFrame);
-                if (mode !== 'wait_release_fill' &&
-                    (getComputedStyle(panel).transform !== transform ||
-                     getComputedStyle(panel).opacity !== opacity))
-                  throw new Error('Static final style changed');
-              }
-            }""",mode)
-            record['before_first_capture'] = page.evaluate(STATE)
-        # Raw control still takes its first screenshot without CDP or a DOM
-        # geometry read. All additional captures are independent evidence only.
-        result = original(page,*args,**kwargs)
         natural = target / 'natural.png'
         shutil.copy2(path,natural)
-        state0 = page.evaluate(STATE)
-        record['stages']['natural'] = {'after':state0}
-        # Separate the effect of repeated screenshots from attaching CDP.
-        # Neither image is used to replace or select the natural capture.
-        for index in range(1,3):
-            name = 'unobserved_repeat_'+str(index)
-            options = dict(kwargs)
-            options['path'] = str(target/(name+'.png'))
-            page.evaluate(SETTLE)
-            before = page.evaluate(STATE)
-            original(page,*args,**options)
-            after = page.evaluate(STATE)
-            record['stages'][name] = {
-                'before':before,'after':after,
-                'same_geometry_as_natural':geometry(before)==geometry(state0),
-                'same_geometry_across_capture':geometry(before)==geometry(after)
-            }
-        if mode in ('wait_release_fill','static_final_transform','static_final_promoted'):
-            panel.evaluate("(e,s)=>s===null?e.removeAttribute('style'):e.setAttribute('style',s)",original_style)
-            page.evaluate(SETTLE)
-        session = page.context.new_cdp_session(page)
-        events = []
-        session.on('LayerTree.layerTreeDidChange',lambda event: events.append(event.get('layers',[])))
-        session.send('DOM.enable')
-        root = session.send('DOM.getDocument')['root']['nodeId']
-        node = session.send('DOM.querySelector',{'nodeId':root,'selector':'#detailPanel'})['nodeId']
-        backend = session.send('DOM.describeNode',{'nodeId':node})['node']['backendNodeId']
-        record['panel_backend_node_id'] = backend
-        session.send('LayerTree.enable')
-        panel = page.locator('#detailPanel')
-        original_style = panel.get_attribute('style')
-
-        def restore():
-            panel.evaluate("(e,s)=>s===null?e.removeAttribute('style'):e.setAttribute('style',s)",original_style)
-
-        def layer_state():
-            layers = events[-1] if events else []
-            reasons = []
-            for layer in layers:
-                try:
-                    value = session.send('LayerTree.compositingReasons',{'layerId':layer['layerId']})
-                except Exception as exc:
-                    value = {'unavailable':str(exc)}
-                reasons.append({'layerId':layer['layerId'],'backendNodeId':layer.get('backendNodeId'),
-                                'reasons':value})
-            return {'layers':layers,'reasons':reasons}
-
-        def stage(name, declarations):
-            restore()
-            if declarations:
-                panel.evaluate("""(e,decl)=>{for(const [k,v] of Object.entries(decl))
-                   e.style.setProperty(k,v,'important')}""",declarations)
-            page.evaluate(SETTLE)
-            before = page.evaluate(STATE)
-            before_layers = layer_state()
-            first_event = len(events)
-            options = dict(kwargs)
-            options['path'] = str(target/(name+'.png'))
-            original(page,*args,**options)
-            page.evaluate(SETTLE)
-            after = page.evaluate(STATE)
-            record['stages'][name] = {
-                'before':before,'after':after,'same_geometry_as_natural':geometry(before)==geometry(state0),
-                'same_geometry_across_capture':geometry(before)==geometry(after),
-                'layers_before':before_layers,'layers_after':layer_state(),
-                'capture_layer_events':events[first_event:],
-            }
-        try:
-            stage('observed_control',{})
-            stage('promote',{'will-change':'transform'})
-            stage('remove_animation',{'animation':'none','transition':'none'})
-            stage('remove_animation_hint',{'animation':'none','transition':'none','will-change':'auto'})
-            stage('restore_control',{})
-        finally:
-            restore()
-            page.evaluate(SETTLE)
-            session.detach()
-            paths = sorted(target.glob('*.png'))
-            old = {k:prior/k/'screenshots'/case for k in ('baseline','baseline-repeat','b5','b5-repeat')}
-            for k,p in old.items():
-                if not p.is_file():
-                    raise RuntimeError('Missing prior evidence: '+str(p))
-            record['prior_pair'] = diff(old['baseline'],old['b5'])
-            record['comparisons'] = {p.stem:{k:diff(p,v) for k,v in old.items()} for p in paths}
-            record['within_probe'] = {a.stem+'--'+b.stem:diff(a,b) for a,b in itertools.combinations(paths,2)}
-            record['sha256'] = {p.stem:hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}
-            write(out/'probe.json',records)
-            print('B6 compositor probe:',json.dumps({'case':case,'comparisons':record['comparisons'],
-                'geometry':{k:v.get('same_geometry_as_natural') for k,v in record['stages'].items()}},
-                ensure_ascii=False),flush=True)
+        state = page.evaluate(STATE)
+        old = {k:prior/k/'screenshots'/case for k in ('baseline','baseline-repeat','b5','b5-repeat')}
+        if not all(p.is_file() for p in old.values()):
+            raise RuntimeError('Missing prior evidence for '+case)
+        record = {
+            'case':case,'mode':mode,'browser':page.context.browser.version,
+            'flags':list(flags),'launch_args':launch_args.copy(),
+            'state_after':state,
+            'comparisons':{k:diff(natural,v) for k,v in old.items()},
+            'sha256':hashlib.sha256(natural.read_bytes()).hexdigest(),
+        }
+        records.append(record)
+        write(out/'probe.json',records)
+        print('B6 raster probe:',json.dumps({
+            'case':case,'mode':mode,'flags':list(flags),'browser':record['browser'],
+            'comparisons':record['comparisons'],'sha256':record['sha256']
+        }),flush=True)
         return result
 
     Page.screenshot = screenshot
+    BrowserType.launch = launch
     try:
+        # B6 wraps this launcher and screenshot with the exact existing
+        # raster and scroll protocol in every arm.
         b6['capture_worker'](out/'capture-diagnostics.json')
         if {r['case'] for r in records} != set(CASES):
             raise RuntimeError('Probe did not reach both historical disclosures')
+        if any(r['browser'] != '141.0.7390.37' for r in records):
+            raise RuntimeError('Unexpected Chromium version')
+        if not launch_args or any(not set(flags).issubset(a) for a in launch_args):
+            raise RuntimeError('Experimental switches not supplied to every launch')
     finally:
         Page.screenshot = original
+        BrowserType.launch = original_launch
         write(out/'probe.json',records)
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -236,7 +147,7 @@ def main():
     parser.add_argument('--prior',type=Path,required=True)
     parser.add_argument('--output',type=Path,required=True)
     parser.add_argument('--worker',action='store_true')
-    parser.add_argument('--mode',choices=('raw','wait_finished','wait_release_fill','static_final_transform','static_final_promoted'),default='raw')
+    parser.add_argument('--mode',choices=tuple(MODES),default='raw')
     args=parser.parse_args()
     prior,out=args.prior.resolve(),args.output.resolve()
     if args.worker:
@@ -254,7 +165,7 @@ def main():
             env['ASTRA_SCREENSHOT_DIR']=str(work/'tests/artifacts/screenshots')
             # Each mode/repeat starts a fresh browser suite. No choice of a
             # favourable screenshot and no mixing of intervention modes.
-            for mode in ('raw','static_final_transform','static_final_promoted'):
+            for mode in MODES:
                 for index in range(1,4):
                     subprocess.run([sys.executable,str(Path(__file__).resolve()),'--worker',
                         '--mode',mode,'--prior',str(prior),
