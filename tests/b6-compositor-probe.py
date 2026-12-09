@@ -68,7 +68,7 @@ def geometry(state):
     return [state['viewport'],state['scroll'],state['document'],
             [e['rect'] for e in state['elements']]]
 
-def worker(out, prior):
+def worker(out, prior, mode):
     from playwright.sync_api import Page
     b6 = runpy.run_path(str(B6), run_name='historical_b6_probe')
     original = Page.screenshot
@@ -82,15 +82,57 @@ def worker(out, prior):
             return original(page,*args,**kwargs)
         target = out / Path(case).stem
         target.mkdir()
-        record = {'case':case,'browser':page.context.browser.version,'stages':{}}
+        record = {'case':case,'browser':page.context.browser.version,'mode':mode,'stages':{}}
         records.append(record)
-        # The first image follows the unmodified B6 screenshot call; no CDP or
-        # DOM treatment before it. Every other image belongs only to this probe.
+        # Diagnostic only. One intervention per fresh historical suite; never
+        # change the audited refs, the strict comparator, or the acceptance gate.
+        panel = page.locator('#detailPanel')
+        original_style = panel.get_attribute('style') if mode != 'raw' else None
+        if mode != 'raw':
+            page.evaluate("""async mode => {
+              const panel = document.querySelector('#detailPanel');
+              const animations = panel.getAnimations().filter(a =>
+                a.animationName === 'astra-p2-sheet-in');
+              if (animations.length !== 1)
+                throw new Error('Expected exactly one historical sheet animation');
+              await Promise.all(animations.map(a => a.finished));
+              await document.fonts.ready;
+              for (let i=0;i<5;i++) await new Promise(requestAnimationFrame);
+              if (animations.some(a => a.playState !== 'finished'))
+                throw new Error('Sheet animation did not finish');
+              if (mode === 'wait_release_fill') {
+                if (getComputedStyle(panel).animationFillMode !== 'both')
+                  throw new Error('Unexpected original fill mode');
+                panel.style.setProperty('animation-fill-mode','none','important');
+                for (let i=0;i<5;i++) await new Promise(requestAnimationFrame);
+              }
+            }""",mode)
+            record['before_first_capture'] = page.evaluate(STATE)
+        # Raw control still takes its first screenshot without CDP or a DOM
+        # geometry read. All additional captures are independent evidence only.
         result = original(page,*args,**kwargs)
         natural = target / 'natural.png'
         shutil.copy2(path,natural)
         state0 = page.evaluate(STATE)
         record['stages']['natural'] = {'after':state0}
+        # Separate the effect of repeated screenshots from attaching CDP.
+        # Neither image is used to replace or select the natural capture.
+        for index in range(1,3):
+            name = 'unobserved_repeat_'+str(index)
+            options = dict(kwargs)
+            options['path'] = str(target/(name+'.png'))
+            page.evaluate(SETTLE)
+            before = page.evaluate(STATE)
+            original(page,*args,**options)
+            after = page.evaluate(STATE)
+            record['stages'][name] = {
+                'before':before,'after':after,
+                'same_geometry_as_natural':geometry(before)==geometry(state0),
+                'same_geometry_across_capture':geometry(before)==geometry(after)
+            }
+        if mode == 'wait_release_fill':
+            panel.evaluate("(e,s)=>s===null?e.removeAttribute('style'):e.setAttribute('style',s)",original_style)
+            page.evaluate(SETTLE)
         session = page.context.new_cdp_session(page)
         events = []
         session.on('LayerTree.layerTreeDidChange',lambda event: events.append(event.get('layers',[])))
@@ -178,10 +220,11 @@ def main():
     parser.add_argument('--prior',type=Path,required=True)
     parser.add_argument('--output',type=Path,required=True)
     parser.add_argument('--worker',action='store_true')
+    parser.add_argument('--mode',choices=('raw','wait_finished','wait_release_fill'),default='raw')
     args=parser.parse_args()
     prior,out=args.prior.resolve(),args.output.resolve()
     if args.worker:
-        worker(out,prior)
+        worker(out,prior,args.mode)
         return
     if not args.label:
         parser.error('--label is required')
@@ -193,10 +236,14 @@ def main():
             for cmd in (['npm','ci'],['npm','run','bundle']):
                 subprocess.run(cmd,cwd=work,env=env,check=True)
             env['ASTRA_SCREENSHOT_DIR']=str(work/'tests/artifacts/screenshots')
-            for index in range(1,4):
-                subprocess.run([sys.executable,str(Path(__file__).resolve()),'--worker',
-                    '--prior',str(prior),'--output',str(out/f'repeat-{index}')],
-                    cwd=work,env=env,check=True)
+            # Each mode/repeat starts a fresh browser suite. No choice of a
+            # favourable screenshot and no mixing of intervention modes.
+            for mode in ('raw','wait_finished','wait_release_fill'):
+                for index in range(1,4):
+                    subprocess.run([sys.executable,str(Path(__file__).resolve()),'--worker',
+                        '--mode',mode,'--prior',str(prior),
+                        '--output',str(out/mode/f'repeat-{index}')],
+                        cwd=work,env=env,check=True)
         finally:
             subprocess.run(['git','worktree','remove','--force',str(work)],cwd=ROOT,check=True)
 
