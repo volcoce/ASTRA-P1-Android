@@ -64,7 +64,8 @@ test('P2: local measurements are opt-in and retain only the last 60 timings',()=
 });
 
 test('P2: diagnostics cover cold/cache monthly work, natal calculation and rendering',()=>{
-  assert.match(app,/recordPerformance\(cached\?'Mois · cache':'Mois · calcul'/);
+  assert.match(app,/recordPerformance\('Mois · cache'/);
+  assert.match(app,/recordPerformance\('Mois · calcul'/);
   assert.match(app,/recordPerformance\(natalCached\?'Natal · cache':'Natal · calcul'/);
   assert.match(app,/recordPerformance\('Rendu JS · '\+activeTab/);
   assert.match(app,/recordPerformance\('Interaction · prochaine frame'/);

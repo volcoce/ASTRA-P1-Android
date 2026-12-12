@@ -2061,6 +2061,18 @@ if __name__ == '__main__':
             assert page.evaluate('window.ASTRA_HANDLE_BACK()') is True
             assert page.locator('[data-tab="today"]').get_attribute('aria-current')=='page'
             assert page.evaluate('window.ASTRA_HANDLE_BACK()') is False
+            # Route restoration and redundant same-tab navigation.
+            page.set_viewport_size({'width':320,'height':500})
+            page.locator('[data-tab="calendar"]').click()
+            page.locator('.astra-calendar-board').wait_for()
+            pos=page.evaluate("() => {window.scrollTo(0,200);return scrollY}")
+            assert pos>0
+            page.evaluate("document.querySelector('[data-tab=calendar]').click()")
+            assert page.evaluate('scrollY')==pos
+            page.evaluate("document.querySelector('[data-tab=today]').click()")
+            page.evaluate("document.querySelector('[data-tab=calendar]').click()")
+            page.locator('.astra-calendar-board').wait_for()
+            assert abs(page.evaluate('scrollY')-pos)<=1
             assert not errors, errors
             print('UI Android adaptive: 320–1280 px, Galaxy A15, IME, Android Back, natal and journal: OK')
     finally:
