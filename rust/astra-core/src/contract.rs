@@ -234,10 +234,7 @@ mod tests {
     #[test]
     fn geographic_limits() {
         assert!(GeoPosition::new(-90.0, 180.0).is_ok());
-        assert_eq!(
-            GeoPosition::new(90.1, 0.0),
-            Err(CoreError::InvalidLatitude)
-        );
+        assert_eq!(GeoPosition::new(90.1, 0.0), Err(CoreError::InvalidLatitude));
         assert_eq!(
             GeoPosition::new(0.0, -180.1),
             Err(CoreError::InvalidLongitude)
