@@ -100,7 +100,10 @@ mod tests {
     #[test]
     fn legacy_j2000_ayanamsa() {
         assert!((lahiri_approx(J2000_UNIX_MS) - 23.857092353708822).abs() < 1e-12);
-        assert_eq!(zodiac_longitude(360.0, J2000_UNIX_MS, Zodiac::Tropical), 0.0);
+        assert_eq!(
+            zodiac_longitude(360.0, J2000_UNIX_MS, Zodiac::Tropical),
+            0.0
+        );
         let sidereal = zodiac_longitude(0.0, J2000_UNIX_MS, Zodiac::Sidereal);
         assert!((sidereal - 336.1429076462912).abs() < 1e-12);
     }
