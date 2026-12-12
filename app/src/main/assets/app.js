@@ -142,6 +142,24 @@
         p95:ordered[Math.ceil(ordered.length*.95)-1],max:ordered[ordered.length-1]};
     });
   }
+  // Opt-in frame interval probe: rAF cadence during the settle animation.
+  // This is a JS scheduling proxy, not a measurement of compositor/GPU FPS.
+  function observeSwipeFrames(animation){
+    if(!diagnosticsEnabled||!animation?.finished||!window.requestAnimationFrame)return;
+    let active=true,frameId=null,previous=null,count=0;
+    const stop=()=>{active=false;if(frameId!==null)window.cancelAnimationFrame(frameId);};
+    const tick=timestamp=>{
+      frameId=null;
+      if(!active||!diagnosticsEnabled||document.hidden||count>=120){stop();return;}
+      if(previous!==null&&timestamp>previous){
+        recordPerformance('Swipe · intervalle de frame',timestamp-previous);
+        count++;
+      }
+      previous=timestamp;frameId=window.requestAnimationFrame(tick);
+    };
+    animation.finished.then(stop,stop);
+    frameId=window.requestAnimationFrame(tick);
+  }
   let activeTab = 'today';
   let pendingDayFocus = null;
   let pendingPageFocus = false;
@@ -1857,7 +1875,7 @@
         rows.map(row=>'<tr><th scope="row">'+safe(row.label)+'</th><td>'+row.count+
           '</td><td>'+format(row.mean)+'</td><td>'+format(row.p95)+
           '</td><td>'+format(row.max)+'</td></tr>').join('')+
-        '</tbody></table></div><p class="tiny">Durées en millisecondes. P95 calculé sur les 60 dernières mesures par opération.</p>'+
+        '</tbody></table></div><p class="tiny">Durées en millisecondes. P95 sur les 60 dernières mesures par opération. Pour le swipe, 16,7 ms par frame correspond à une cadence JS de 60 Hz ; ce n’est pas une mesure du rendu GPU.</p>'+
         '<button type="button" class="ghost" data-diagnostics-export="1">Exporter les mesures (JSON)</button>'
         :'<p class="tiny" role="status">Aucune mesure pour le moment. Parcours ASTRA, puis reviens ici.</p>')
       :'<p class="tiny">Désactivé par défaut. L’activation peut ajouter un faible coût de mesure.</p>')+
@@ -2187,8 +2205,10 @@
         const from=step?step*Math.min(limit,72):offset;
         if(!from)return null;
         // A small overshoot gives a spring-like return without moving the navbar.
-        return next.animate([frame(from),{...frame(-from*0.045),offset:0.78},frame(0)],
+        const animation=next.animate([frame(from),{...frame(-from*0.045),offset:0.78},frame(0)],
           {duration:step?240:200,easing:'cubic-bezier(0.22,0.75,0.25,1)'});
+        if(typeof observeSwipeFrames==='function')observeSwipeFrames(animation);
+        return animation;
       }
     };
   }
