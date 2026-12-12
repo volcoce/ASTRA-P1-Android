@@ -1,7 +1,7 @@
 name: ASTRA · Rust core parity
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feat/rust-core-foundation]
   push:
     branches: [main]
   workflow_dispatch:

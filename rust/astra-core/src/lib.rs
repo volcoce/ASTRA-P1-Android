@@ -2,6 +2,8 @@
 //! Angles are degrees; timestamps are Unix milliseconds in UTC.
 //! No astronomical ephemeris provider or personal data lives here.
 
+pub mod contract;
+
 const J2000_UNIX_MS: f64 = 946_728_000_000.0;
 const MS_PER_DAY: f64 = 86_400_000.0;
 
