@@ -26,7 +26,14 @@ SHOT_DIRS = ('screenshots', 'p1-screenshots', 'ui-catalog')
 # Keep historical rendering on one CPU raster path. Rounded-border antialias
 # pixels varied by 1–2 RGB levels even with identical capture geometry.
 # This changes the capture environment, not the application or comparison.
-RASTER_ARGS = ('--disable-gpu', '--disable-gpu-rasterization', '--num-raster-threads=1')
+# Partial raster can reuse tiles painted before the scroll/resize, even on CPU.
+# Require complete tile raster and compositor stages before drawing. The
+# capture remains a single unmodified PNG; no retry or pixel tolerance.
+RASTER_ARGS = (
+    '--disable-gpu', '--disable-gpu-rasterization', '--num-raster-threads=1',
+    '--disable-partial-raster', '--run-all-compositor-stages-before-draw',
+    '--disable-threaded-animation', '--disable-threaded-scrolling',
+)
 
 def run(args, cwd=ROOT, env=None):
     print('+', ' '.join(map(str,args)), flush=True)
@@ -91,6 +98,19 @@ def capture_worker(report_path):
           const r=e.getBoundingClientRect(); return {position:getComputedStyle(e).position,
             rect:[r.x,r.y,r.width,r.height]}; })(),
         fonts: [...document.fonts].map(f => [f.family, f.style, f.weight, f.status]),
+        disclosure: (() => {
+          const panel = document.querySelector('#detailPanel');
+          if (!panel || !panel.getClientRects().length) return null;
+          return [...panel.querySelectorAll('*'), panel].filter(e => e.getClientRects().length).map(e => {
+            const r=e.getBoundingClientRect(), s=getComputedStyle(e);
+            return {tag:e.localName, rect:[r.x,r.y,r.width,r.height],
+              scroll:[e.scrollLeft,e.scrollTop,e.scrollWidth,e.scrollHeight],
+              border:[s.borderTopWidth,s.borderRightWidth,s.borderBottomWidth,s.borderLeftWidth,
+                s.borderTopLeftRadius,s.borderTopRightRadius,s.borderBottomRightRadius,s.borderBottomLeftRadius],
+              paint:[s.backgroundColor,s.borderColor,s.boxShadow,s.outline,s.transform,s.opacity],
+              focused:e===document.activeElement};
+          });
+        })(),
         svgText: [...document.querySelectorAll('svg text')].filter(e => e.getClientRects().length).map(e => {
           const b = e.getBBox(), m = e.getScreenCTM(), r = e.getBoundingClientRect(), s = getComputedStyle(e);
           return {text:e.textContent, bbox:[b.x,b.y,b.width,b.height],
