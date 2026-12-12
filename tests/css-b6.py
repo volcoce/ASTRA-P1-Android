@@ -23,6 +23,17 @@ REFS = {
 }
 OUT = ROOT / 'tests/artifacts/b6'
 SHOT_DIRS = ('screenshots', 'p1-screenshots', 'ui-catalog')
+# Keep historical rendering on one CPU raster path. Rounded-border antialias
+# pixels varied by 1–2 RGB levels even with identical capture geometry.
+# This changes the capture environment, not the application or comparison.
+# Partial raster can reuse tiles painted before the scroll/resize, even on CPU.
+# Require complete tile raster and compositor stages before drawing. The
+# capture remains a single unmodified PNG; no retry or pixel tolerance.
+RASTER_ARGS = (
+    '--disable-gpu', '--disable-gpu-rasterization', '--num-raster-threads=1',
+    '--disable-partial-raster', '--run-all-compositor-stages-before-draw',
+    '--disable-threaded-animation', '--disable-threaded-scrolling',
+)
 
 def run(args, cwd=ROOT, env=None):
     print('+', ' '.join(map(str,args)), flush=True)
@@ -45,9 +56,38 @@ def digest(path):
 # A single screenshot is taken; no retry, mask, tolerance or best-of selection.
 def capture_worker(report_path):
     import runpy
-    from playwright.sync_api import Page
+    import traceback
+    from playwright.sync_api import BrowserType, Page
     original = Page.screenshot
+    original_launch = BrowserType.launch
+
+    def launch(browser_type, *args, **kwargs):
+        if browser_type.name != 'chromium':
+            raise RuntimeError('B6 capture requires the pinned Chromium browser')
+        flags = list(kwargs.get('args') or [])
+        for flag in RASTER_ARGS:
+            key = flag.split('=', 1)[0]
+            if any(existing.split('=', 1)[0] == key and existing != flag for existing in flags):
+                raise RuntimeError(f'B6 conflicting raster flag: {key}')
+            if flag not in flags:
+                flags.append(flag)
+        kwargs['args'] = flags
+        return original_launch(browser_type, *args, **kwargs)
+    original_run_path = runpy.run_path
     report = []
+    suite_errors = []
+    def diagnostic_run_path(path, *args, **kwargs):
+        try:
+            return original_run_path(path, *args, **kwargs)
+        except Exception as exc:
+            # The historical coverage harness catches suite exceptions and may
+            # reduce AssertionError to an empty message. Retain the full stack.
+            if Path(path).name in ('ui-smoke.py', 'ui-referential.py', 'ui-catalog.py'):
+                detail = {'suite': Path(path).name, 'type': type(exc).__name__,
+                          'message': str(exc), 'traceback': traceback.format_exc()}
+                suite_errors.append(detail)
+                print(detail['traceback'], file=sys.stderr, flush=True)
+            raise
     settle = """async () => {
       const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
       const snapshot = () => ({
@@ -58,6 +98,19 @@ def capture_worker(report_path):
           const r=e.getBoundingClientRect(); return {position:getComputedStyle(e).position,
             rect:[r.x,r.y,r.width,r.height]}; })(),
         fonts: [...document.fonts].map(f => [f.family, f.style, f.weight, f.status]),
+        disclosure: (() => {
+          const panel = document.querySelector('#detailPanel');
+          if (!panel || !panel.getClientRects().length) return null;
+          return [...panel.querySelectorAll('*'), panel].filter(e => e.getClientRects().length).map(e => {
+            const r=e.getBoundingClientRect(), s=getComputedStyle(e);
+            return {tag:e.localName, rect:[r.x,r.y,r.width,r.height],
+              scroll:[e.scrollLeft,e.scrollTop,e.scrollWidth,e.scrollHeight],
+              border:[s.borderTopWidth,s.borderRightWidth,s.borderBottomWidth,s.borderLeftWidth,
+                s.borderTopLeftRadius,s.borderTopRightRadius,s.borderBottomRightRadius,s.borderBottomLeftRadius],
+              paint:[s.backgroundColor,s.borderColor,s.boxShadow,s.outline,s.transform,s.opacity],
+              focused:e===document.activeElement};
+          });
+        })(),
         svgText: [...document.querySelectorAll('svg text')].filter(e => e.getClientRects().length).map(e => {
           const b = e.getBBox(), m = e.getScreenCTM(), r = e.getBoundingClientRect(), s = getComputedStyle(e);
           return {text:e.textContent, bbox:[b.x,b.y,b.width,b.height],
@@ -84,7 +137,8 @@ def capture_worker(report_path):
         if not (name.startswith('overview-') or disclosure):
             return original(page, *args, **kwargs)
         raw = page.evaluate(settle)
-        entry = {'case': name, 'browser': page.context.browser.version, 'raw': raw}
+        entry = {'case': name, 'browser': page.context.browser.version,
+                 'raster_args': list(RASTER_ARGS), 'raw': raw}
         report.append(entry)
         try:
             if disclosure:
@@ -121,13 +175,18 @@ def capture_worker(report_path):
                 if restored['scroll'] != raw['scroll']:
                     raise RuntimeError(f'{name}: failed to restore original scroll position')
     Page.screenshot = screenshot
+    BrowserType.launch = launch
+    runpy.run_path = diagnostic_run_path
     try:
         tests = Path.cwd() / 'tests'
         sys.path.insert(0, str(tests))
         runpy.run_path(str(tests / 'css-coverage.py'), run_name='__main__')
     finally:
         Page.screenshot = original
+        BrowserType.launch = original_launch
+        runpy.run_path = original_run_path
         write(report_path, report)
+        write(report_path.with_name('suite-errors.json'), suite_errors)
     cases = [row['case'] for row in report]
     if (len(cases) != 9 or len(set(cases)) != 9 or
         sum(name.startswith('overview-') for name in cases) != 7 or
@@ -168,8 +227,23 @@ def capture(label, ref, dest, repeat=False):
                   'python':sys.version,'playwright':version('playwright'),
                   'pillow':version('Pillow'),'platform':platform.platform(),
                   'capture_protocol_sha256':digest(Path(__file__).resolve()),
+                  'raster_args':list(RASTER_ARGS),
                   'browser_versions':sorted({row['browser'] for row in read(dest/'capture-diagnostics.json')})}
         write(dest/'manifest.json',manifest)
+    except BaseException:
+        # Never destroy the only evidence of a failed historical run.
+        # Preserve partial outputs without treating them as successful captures.
+        failed = dest/'failed-evidence'
+        failed.mkdir(exist_ok=True)
+        art = work/'tests/artifacts'
+        if art.is_dir():
+            shutil.copytree(art, failed/'artifacts', dirs_exist_ok=True)
+        coverage = art/'css-coverage/css-coverage.json'
+        if coverage.is_file():
+            failure = read(coverage)
+            print('B6 coverage errors:', json.dumps(failure.get('errors', []), ensure_ascii=False), flush=True)
+            print('B6 unmatched CDP ranges:', len(failure.get('unmatched_cdp_ranges', [])), flush=True)
+        raise
     finally:
         run(['git','worktree','remove','--force',work])
 
@@ -274,7 +348,7 @@ def main():
         if len({m[key] for m in manifests.values()})!=1:
             raise RuntimeError('Different environments: '+key)
     # Old evidence remains inspectable; do not mix different capture protocols.
-    for key in ('capture_protocol_sha256','browser_versions'):
+    for key in ('capture_protocol_sha256','browser_versions','raster_args'):
         values={json.dumps(m.get(key),sort_keys=True) for m in manifests.values()}
         if len(values)!=1: raise RuntimeError('Different capture environments: '+key)
     pairs=[('baseline','baseline-repeat'),('b5','b5-repeat'),('baseline','b5'),
