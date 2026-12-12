@@ -1,0 +1,39 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { readFile } from 'node:fs/promises';
+import { mod, signed, angularDistance, lahiriApprox, zodiacLongitude } from '../astro/core.mjs';
+
+const file = new URL('../rust/target/wasm32-unknown-unknown/release/astra_core.wasm', import.meta.url);
+const { instance } = await WebAssembly.instantiate(await readFile(file), {});
+const wasm = instance.exports;
+const angles = [-720, -360, -180, -0.001, -0, 0, 0.001, 29.999, 30, 179.999, 180, 359.999, 360, 720];
+for (let i = 0; i < 256; i++) angles.push(((i * 7919) % 144001 - 72000) / 100);
+const dates = ['1900-01-01T00:00:00Z', '1950-06-15T12:00:00Z', '2000-01-01T12:00:00Z', '2050-06-15T00:00:00Z', '2100-12-31T23:59:59Z'].map(v => new Date(v));
+
+let comparisons = 0;
+function close(actual, expected) {
+  assert.ok(Number.isFinite(actual) && Number.isFinite(expected));
+  assert.ok(Math.abs(actual - expected) <= 1e-10, `${actual} != ${expected}`);
+  comparisons++;
+}
+
+test('experimental ABI and angular parity', () => {
+  assert.equal(wasm.astra_abi_version(), 1);
+  for (const a of angles) {
+    for (const period of [1, 30, 360]) close(wasm.astra_mod(a, period), mod(a, period));
+    close(wasm.astra_signed(a), signed(a));
+    for (const b of angles) close(wasm.astra_angular_distance(a, b), angularDistance(a, b));
+  }
+});
+
+test('legacy zodiac and approximate Lahiri parity 1900–2100', () => {
+  for (const date of dates) {
+    close(wasm.astra_lahiri_approx(date.getTime()), lahiriApprox(date));
+    for (const a of angles) {
+      close(wasm.astra_zodiac_longitude(a, date.getTime(), 0), zodiacLongitude(a, date, 'tropical'));
+      close(wasm.astra_zodiac_longitude(a, date.getTime(), 1), zodiacLongitude(a, date, 'sidereal'));
+    }
+  }
+  assert.ok(Number.isNaN(wasm.astra_zodiac_longitude(0, 0, 2)));
+  console.log(`ASTRA Rust/WASM numeric comparisons: ${comparisons}`);
+});
