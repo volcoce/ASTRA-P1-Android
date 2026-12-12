@@ -83,6 +83,16 @@ jobs:
       - name: Vérifier le responsive P0 de 320 à 1920 px
         if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
         run: python tests/ui-responsive.py
+      - name: P4 — Validation finale de 154 configurations
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
+        run: python tests/ui-final-matrix.py
+      - name: Publier le rapport de validation P4
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ASTRA-P4-final-validation
+          path: tests/artifacts/p4-final/
+          if-no-files-found: warn
       - name: Publier la matrice responsive P0
         if: always()
         uses: actions/upload-artifact@v4

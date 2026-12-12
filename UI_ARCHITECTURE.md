@@ -250,3 +250,10 @@ Les cinq rubriques partagent une seule gouttière horizontale (en-tête, navigat
 - Les boutons restent utilisables au clavier et à la souris. Le retour de focus d’un contact de transit cible le contact réellement sélectionné.
 
 - Le contenu des trois pages principales permet aussi de passer de Ce jour à Calendrier puis Mon ciel par balayage vers la gauche (et inversement vers la droite). La navigation suit l'ordre de la barre inférieure, sans boucle. Les zones de gestes locaux restent prioritaires. Journal et sous-pages de Mon ciel conservent leur retour dédié ; une fiche ouverte bloque le changement de page.
+
+### P4 — Validation finale et critères de livraison
+
+- Matrice responsive obligatoire : 638 configurations (29 dimensions de 320 à 1920 px, 11 états, deux thèmes). Matrice P4 : 154 configurations avec audit axe (7 dimensions : 320×730, 360×780, 393×844, 768×1024, 1280×800, 1440×900, 1920×1080 ; 11 états ; deux thèmes).
+- Chaque entrée P4 enregistre les limites du document, la position de la navigation, les gouttières, les fenêtres ouvertes, les cibles principales, les erreurs JavaScript, les résultats axe (dont les contrôles incomplets), une capture Chromium et un temps d'entrée dans la vue. Le temps est indicatif, pas un FPS.
+- Une configuration absente, une erreur géométrique, une violation axe grave/critique ou une erreur JavaScript rend l'audit rouge. Rapports et captures disponibles même si un test échoue.
+- Les tests P1/P2, les gestes et brouillons, les palettes, le moteur réel, le contrôle B6 et le build/lint Android restent obligatoires. La validation Chromium n'est pas une certification WCAG ni une mesure physique. Le protocole `docs/p0-android-validation.md` est à exécuter sur Galaxy A15 avant clôture et publication de l'APK stable.
