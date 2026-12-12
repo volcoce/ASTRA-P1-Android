@@ -1,0 +1,3 @@
+[workspace]
+members = ["astra-core"]
+resolver = "2"
