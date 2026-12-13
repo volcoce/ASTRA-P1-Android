@@ -3,7 +3,7 @@ import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { mod, signed, angularDistance, lahiriApprox, zodiacLongitude } from '../astro/core.mjs';
 
-import { natalAspects } from '../astro/natal.mjs';
+import { natalAspects, selectHouseSystem, houseOf } from '../astro/natal.mjs';
 
 const file = new URL('../rust/target/wasm32-unknown-unknown/release/astra_core.wasm', import.meta.url);
 const { instance } = await WebAssembly.instantiate(await readFile(file), {});
@@ -67,4 +67,36 @@ test('R2.1: natal aspect selection and rounded orbs match legacy JS', () => {
   assert.equal(wasm.astra_natal_aspect(NaN, 60, 5), -2);
   assert.equal(wasm.astra_natal_aspect(Number.MAX_VALUE, -Number.MAX_VALUE, 5), -2);
   console.log(`ASTRA R2.1 pair comparisons: ${checked}`);
+});
+
+
+test('R2.2: equal and whole-sign cusps and house membership match legacy JS', () => {
+  const cases = angles.map(a => mod(a));
+  for (let i = 0; i < 12; i++) {
+    for (const offset of [-1e-8, 0, 1e-8]) cases.push(mod(i * 30 + offset));
+  }
+  let checked = 0;
+  for (const asc of cases) for (const [mode, system] of [[0, 'equal'], [1, 'whole']]) {
+    const expected = selectHouseSystem({ ascendant: asc, midheaven: 123 }, system);
+    const positions = [0, 180, 359.999];
+    for (const [index, cusp] of expected.cusps.entries()) {
+      assert.equal(wasm.astra_house_cusp(asc, mode, index + 1), cusp,
+        JSON.stringify({ asc, system, index }));
+      checked++;
+      for (const offset of [-1e-8, 0, 1e-8]) positions.push(mod(cusp + offset));
+    }
+    for (const position of positions) {
+      assert.equal(wasm.astra_house_of(asc, mode, position),
+        houseOf(position, expected.cusps) ?? 0, JSON.stringify({ asc, system, position }));
+      checked++;
+    }
+  }
+  assert.ok(Number.isNaN(wasm.astra_house_cusp(0, 0, 0)));
+  assert.ok(Number.isNaN(wasm.astra_house_cusp(0, 0, 13)));
+  assert.ok(Number.isNaN(wasm.astra_house_cusp(0, 2, 1)));
+  assert.ok(Number.isNaN(wasm.astra_house_cusp(360, 0, 1)));
+  assert.ok(Number.isNaN(wasm.astra_house_cusp(NaN, 0, 1)));
+  assert.equal(wasm.astra_house_of(0, 0, Infinity), 0);
+  assert.equal(wasm.astra_house_of(0, 2, 0), 0);
+  console.log(`ASTRA R2.2 cusp and membership comparisons: ${checked}`);
 });
