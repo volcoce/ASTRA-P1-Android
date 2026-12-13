@@ -442,7 +442,8 @@ test('Wheel remains interactive and legible without any degree annotations',()=>
  assert.match(app,/data-label-longitude=/);
  assert.match(app,/isOverview\?\(h\?wheelSvg\(chart,state\.natalView!=='complete'\)/);
 
- assert.match(wheelCss,/\.zodiac-symbol\{[\s\S]*?font-family:"Noto Sans Symbols 2"/);
+ assert.match(wheelCss,/\.zodiac-symbol\{[^}]*font-family:var\(--astra-font-glyph\)/);
+ assert.match(read("astra-tokens.css"),/--astra-font-glyph:"Noto Sans Symbols 2","Segoe UI Symbol","DejaVu Sans",sans-serif/);
  assert.doesNotMatch(app,/wheelDegreeText|wheelDegreeTicks|wheel-planet-degree|wheel-degree-tick/);
  for(const file of CSS_SOURCES){
   assert.doesNotMatch(read(file),/wheel-planet-degree|wheel-degree-tick|wheel-transit-degree|wheel-natal-degree/,

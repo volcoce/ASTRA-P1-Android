@@ -41,12 +41,16 @@ public final class MainActivity extends Activity {
     private FrameLayout root;
     // Raw physical pixels from Android, converted to CSS pixels for the WebView.
     private int insetTop, insetBottom, insetLeft, insetRight;
+    private String publishedSafeArea;
+    private Boolean appliedDarkMode;
 
     private static final int LIGHT_BAR_FLAGS =
             WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
             | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
 
     private void applySystemBarTheme(boolean dark) {
+        if (appliedDarkMode != null && appliedDarkMode == dark) return;
+        appliedDarkMode = dark;
         int background = dark ? Color.rgb(16, 31, 42) : Color.rgb(248, 239, 213);
         if (root != null) root.setBackgroundColor(background);
         if (webView != null) webView.setBackgroundColor(background);
@@ -73,6 +77,9 @@ public final class MainActivity extends Activity {
         int bottom = (int) Math.ceil(insetBottom / density);
         int left = (int) Math.ceil(insetLeft / density);
         int right = (int) Math.ceil(insetRight / density);
+        String signature = top + ":" + bottom + ":" + left + ":" + right;
+        if (signature.equals(publishedSafeArea)) return;
+        publishedSafeArea = signature;
         webView.evaluateJavascript(
                 "(function(){var el=document.documentElement;if(!el)return;"
                 + "el.classList.add('astra-native-webview');"
@@ -177,7 +184,7 @@ public final class MainActivity extends Activity {
                 // system-bar margins. Pass IME=0 to WebView to prevent double resize.
                 int imeBottom = insets.isVisible(WindowInsets.Type.ime())
                         ? insets.getInsets(WindowInsets.Type.ime()).bottom : 0;
-                root.setPadding(0, 0, 0, imeBottom);
+                if (root.getPaddingBottom() != imeBottom) root.setPadding(0, 0, 0, imeBottom);
                 publishSafeArea();
                 // JS/CSS has already received the bar and cutout dimensions.
                 // Zero these types for the child WebView, preserving dispatch.
@@ -239,7 +246,10 @@ public final class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
-                if ((BASE + "index.html").equals(url)) publishSafeArea();
+                if ((BASE + "index.html").equals(url)) {
+                    publishedSafeArea = null;
+                    publishSafeArea();
+                }
             }
 
             @Override
