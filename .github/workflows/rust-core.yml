@@ -1,0 +1,35 @@
+name: ASTRA · Rust core parity
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  rust-core:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - name: Install pinned Rust toolchain
+        working-directory: rust
+        run: rustup toolchain install 1.85.1 --profile minimal --component rustfmt --component clippy --target wasm32-unknown-unknown
+      - name: Rust format
+        working-directory: rust
+        run: cargo fmt --all -- --check
+      - name: Rust lint
+        working-directory: rust
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Rust tests
+        working-directory: rust
+        run: cargo test --workspace --locked
+      - name: WASM build
+        working-directory: rust
+        run: cargo build --workspace --locked --release --target wasm32-unknown-unknown
+      - name: Compare WASM and existing JavaScript
+        run: node --test tests/rust-parity.mjs
