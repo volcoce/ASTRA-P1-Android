@@ -35,7 +35,9 @@ fn divide(ascendant: f64, system: HouseSystem) -> Result<[f64; 12], HouseError> 
         HouseSystem::Whole => (normalize_angle(ascendant) / 30.0).floor() * 30.0,
         HouseSystem::Placidus => return Err(HouseError::UnsupportedSystem),
     };
-    Ok(std::array::from_fn(|i| normalize_angle(start + 30.0 * i as f64)))
+    Ok(std::array::from_fn(|i| {
+        normalize_angle(start + 30.0 * i as f64)
+    }))
 }
 
 fn locate_house(longitude: f64, cusps: &[f64; 12]) -> Option<u8> {
