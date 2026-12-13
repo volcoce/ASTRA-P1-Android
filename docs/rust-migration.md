@@ -1,6 +1,8 @@
 # ASTRA Core — migration Rust progressive
 
 ## Décision
+La trajectoire Rust-first à long terme (stockage, logique applicative et évaluation d'une UI native) est décrite dans [rust-first-roadmap.md](rust-first-roadmap.md). Les étapes ci-dessous restent les jalons immédiats du moteur ; aucun changement de frontend avant validation du socle.
+
 Le moteur JavaScript Astronomy Engine 2.1.19 reste le seul moteur de production. L'interface HTML/CSS/JavaScript et le stockage ne changent pas. Le prototype Rust est indépendant, sans dépendance Cargo et sans données personnelles. Il n'est ni intégré au bundle ni chargé par la WebView. Le toolchain est épinglé à Rust 1.85.1 comme référence reproductible, pas comme affirmation de dernière version.
 
 ## R0 : contrat de calcul et première parité
