@@ -3,6 +3,8 @@ import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { mod, signed, angularDistance, lahiriApprox, zodiacLongitude } from '../astro/core.mjs';
 
+import { natalAspects } from '../astro/natal.mjs';
+
 const file = new URL('../rust/target/wasm32-unknown-unknown/release/astra_core.wasm', import.meta.url);
 const { instance } = await WebAssembly.instantiate(await readFile(file), {});
 const wasm = instance.exports;
@@ -36,4 +38,33 @@ test('legacy zodiac and approximate Lahiri parity 1900–2100', () => {
   }
   assert.ok(Number.isNaN(wasm.astra_zodiac_longitude(0, 0, 2)));
   console.log(`ASTRA Rust/WASM numeric comparisons: ${comparisons}`);
+});
+
+
+test('R2.1: natal aspect selection and rounded orbs match legacy JS', () => {
+  const cases = [-720, -360, -180, -0.005, 0, 0.005, 29.999, 30, 45, 59.995,
+    60, 75, 90, 105, 120, 150, 180, 359.995, 360, 720];
+  for (let i = 0; i < 128; i++) cases.push(((i * 7919) % 144001 - 72000) / 100);
+  const names = ['Conjonction', 'Sextile', 'Carré', 'Trigone', 'Opposition'];
+  let checked = 0;
+  function compare(a, b, limit) {
+    const matches = natalAspects({ Sun: a, Mars: b }, limit);
+    const expected = matches.length === 0 ? -1 :
+      names.indexOf(matches[0].aspect) * 10000 + Math.round(matches[0].orb * 100);
+    assert.equal(wasm.astra_natal_aspect(a, b, limit), expected, JSON.stringify({ a, b, limit }));
+    checked++;
+  }
+  for (const a of cases) for (const b of cases) {
+    for (const limit of [0, 5, 15, 30]) compare(a, b, limit);
+  }
+  for (const angle of [0, 60, 90, 120, 180]) {
+    for (const offset of [-5.000000001, -5, -4.999999999, -0.005, 0, 0.005,
+      4.999999999, 5, 5.000000001]) compare(0, angle + offset, 5);
+  }
+  for (const invalid of [NaN, Infinity, -Infinity, -1]) {
+    assert.equal(wasm.astra_natal_aspect(0, 60, invalid), -2);
+  }
+  assert.equal(wasm.astra_natal_aspect(NaN, 60, 5), -2);
+  assert.equal(wasm.astra_natal_aspect(Number.MAX_VALUE, -Number.MAX_VALUE, 5), -2);
+  console.log(`ASTRA R2.1 pair comparisons: ${checked}`);
 });
