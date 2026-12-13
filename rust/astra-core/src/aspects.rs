@@ -209,7 +209,11 @@ mod tests {
             .iter()
             .all(|a| a.first != Body::Moon && a.second != Body::Moon));
         assert_eq!(
-            natal_aspects(&[positions[0], positions[0]], BirthTime::Known(instant), limit),
+            natal_aspects(
+                &[positions[0], positions[0]],
+                BirthTime::Known(instant),
+                limit
+            ),
             Err(AspectError::DuplicateBody)
         );
     }
