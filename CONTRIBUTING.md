@@ -56,6 +56,12 @@ The visual regression baseline is strict: **do not introduce pixel tolerances, m
 
 Preserve the `astra-public-v1` data format, offline behavior, birth-time uncertainty, IANA timezone handling, deterministic astronomy outputs and validated house systems. Never test using real user profiles.
 
+### Android preview checks
+
+The [preview workflow](.github/workflows/android.yml) builds JavaScript and CSS once in `assets`. The `web` and `android` jobs run in parallel. Both use the [same restore action](.github/actions/restore-web-assets/action.yml) to download the exact artifact ID from that build and check both SHA-256 sums before use. To change the bundle handoff, update both the producer and the restore action.
+
+The `debug` check requires all three jobs to succeed. An APK can be available while the web checks are still running or after a web failure. Use the [preview download instructions](README.md#android-preview) only after the workflow succeeds. To investigate a failure, start with the failed job and its reports. Rerun the whole workflow if the shared asset archive has expired.
+
 ## Documentation ownership
 
 Update documentation **where the rule is owned**. README owns onboarding commands, this file owns contribution rules, ARCHITECTURE owns component boundaries, UI_ARCHITECTURE owns interaction contracts, DESIGN owns visual requirements, SECURITY owns disclosure instructions, and AGENTS owns concise agent execution rules. Cross-reference instead of copying.
