@@ -48,3 +48,7 @@ The Rust workspace lockfile lists only `astra-core`. This review covers direct n
 Sixteen non-default branch names and tip SHAs matched the merged PR heads for #6–#21. These are review candidates. Squash merges can have different commit ancestry, and the Rust workflow still names `feat/rust-core-foundation` as a target.
 
 The remaining branch, `diagnostic/b6-chromium141-compositor`, had five commits outside main and was 67 commits behind. Its probe workflow and Python script deserve separate review. No branches were deleted.
+
+## Planet label consolidation follow-up
+
+The UI now consumes the existing browser engine `BODY_FR` dictionary. The synthetic browser fixture supplies the same contract; a runtime test pins the ten labels and their order. CI and strict B6 evidence are pending review.
