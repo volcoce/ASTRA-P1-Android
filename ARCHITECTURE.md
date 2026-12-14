@@ -32,6 +32,14 @@ ASTRA currently distributes an Android WebView shell and a browser UI. The astro
 | `.github/workflows/` | Required automation, Android preview and Rust parity | Least privilege, traceability and controlled dependencies. |
 | `docs/` | Focused design records, validation protocols and historical evidence | Current normative rules live in the owning root document. |
 
+## Engine dependency enforcement
+
+The flat JavaScript engine modules in `astro/` may import other existing local `.mjs` modules using explicit `./` paths, and the approved external package `astronomy-engine`. Module dependency cycles are forbidden. This rule protects the engine from UI, platform, test and build-tool coupling.
+
+[`tests/architecture-boundaries.test.mjs`](tests/architecture-boundaries.test.mjs) uses the existing esbuild resolver to examine every top-level engine module, including modules not reachable from the runtime entry point. It checks resolved import specifiers (including re-exports and literal dynamic imports), rejects imports outside the boundary, and reports cycles. Negative fixtures exercise the rule. The test runs with `npm test` in the Android preview workflow; it does not generate production assets.
+
+This is not a full program analysis: computed runtime imports, global-object coupling, semantic duplication, and Rust or Android dependency graphs are outside this check's scope. Revisit the flat-module rule when introducing a deliberately nested engine layout.
+
 ## Compatibility invariants
 
 - The persisted state format `astra-public-v1` must not break without an explicit, tested migration.
