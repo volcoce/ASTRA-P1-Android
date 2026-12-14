@@ -30,6 +30,6 @@ Ce fichier résume les grandes évolutions du projet. Il ne décrit **pas** les 
 
 ## Historique technique
 
-Consulter l'[historique des commits](https://github.com/volcoce/ASTRA-P1-Android/commits/main/) pour les détails et le contexte des anciennes versions. Les anciennes descriptions peuvent concerner des comportements corrigés, retirés ou remplacés.
+Consulter l'[historique des commits](https://github.com/volcoce/Astra/commits/main/) pour les détails et le contexte des anciennes versions. Les anciennes descriptions peuvent concerner des comportements corrigés, retirés ou remplacés.
 
 Le numéro de version reste celui déclaré dans `package.json` et `app/build.gradle.kts` tant qu'une publication de version n'a pas eu lieu.
