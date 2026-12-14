@@ -78,6 +78,7 @@ To download an existing preview APK, open the [Android workflow](https://github.
 | --- | --- |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Components, boundaries and ownership. |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Engineering standards and change workflow. |
+| [Maintenance inventory](docs/maintenance-inventory.md) | Evidence for UI cleanup, dependency usage and follow-up reviews. |
 | [AGENTS.md](AGENTS.md) | Self-contained operational instructions for coding agents. |
 | [UI_ARCHITECTURE.md](UI_ARCHITECTURE.md) | UX structure, accessibility and navigation. |
 | [DESIGN.md](DESIGN.md) | Visual design requirements. |
