@@ -1,0 +1,24 @@
+name: Repository standards
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  repository-standards:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - name: Validate onboarding docs, links and PR naming
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title || '' }}
+        run: node scripts/check-repository-standards.mjs

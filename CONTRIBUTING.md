@@ -1,0 +1,67 @@
+# Contributing to ASTRA
+
+This document defines the **permanent engineering standard** for ASTRA. The repository must be understandable by an engineer or coding agent without prior conversations, private context or knowledge of historical milestone codes.
+
+## Five principles
+
+1. **Clarity:** every module, function, file, workflow and comment has one identifiable purpose and a descriptive name.
+2. **Consistency:** technical names, code comments, commit messages and normative documentation are in English. Product-facing French strings are localization, not a violation.
+3. **Maintainability:** make small, testable, reversible changes; avoid mixing refactors with functional fixes.
+4. **Reusability:** prefer shared primitives and validated interfaces over duplicated implementations.
+5. **Reproducibility:** pin toolchains and dependencies, use lockfiles, deterministic inputs and recorded CI artifacts.
+
+Prefer KISS, DRY and YAGNI; apply SOLID only where it reduces actual coupling. Simplicity is a quality requirement, alongside stability, security and numerical accuracy.
+
+## Start here
+
+Read [README.md](README.md) to install and run the project and [ARCHITECTURE.md](ARCHITECTURE.md) to locate the owning module. For changes to UX, consult [UI_ARCHITECTURE.md](UI_ARCHITECTURE.md) and [DESIGN.md](DESIGN.md). For Rust types and numerical bounds, consult [docs/rust-core-contract.md](docs/rust-core-contract.md).
+
+Do not create a new abstraction, dependency, configuration source or framework without a documented need. Prefer extending a well-owned module to creating a second competing implementation.
+
+## Branches, commits and review
+
+- Develop from the current `main` on a short-lived, narrowly scoped branch (trunk-based development). Do not commit directly to `main`.
+- Use **Conventional Commits**, for example `fix(geometry): handle polar fallback`, `test(core): cover boundary angles`, `docs(repo): clarify setup`.
+- Use **Semantic Versioning** for released versions. A preview or internal build is not implicitly a production release.
+- Keep a pull request focused. Describe the problem, modified contracts, commands and tests run, evidence, limitations and rollback strategy when applicable.
+- Obtain passing relevant checks before merging. Never alter assertions, baseline images, quality gates or numerical tolerances merely to make CI green.
+
+## Code and configuration
+
+- Name modules and functions by purpose, not by old project stage labels.
+- Keep platform dependencies outside pure astronomical/domain calculations.
+- Avoid hard-coded values without a named constant and a documented rationale.
+- Lock dependency versions and toolchains; justify additions and removals in the PR.
+- Use the existing configuration owner rather than creating duplicate config files.
+- Keep secrets out of tracked data, tests and logs. Test-only signing material must never be treated as a production secret.
+- Remove abandoned files, duplicated documentation and obsolete comments only after checking references and supported behavior.
+
+## Validation
+
+Run checks appropriate to the edited area, and use CI as the canonical complete validation:
+
+| Scope | Command or workflow |
+| --- | --- |
+| Repository conventions | `node scripts/check-repository-standards.mjs` |
+| Node logic | `npm test` |
+| CSS | `npm run lint:css` |
+| JS bundle | `npm run bundle` |
+| Rust formatting | `cd rust && cargo fmt --all -- --check` |
+| Rust lint | `cd rust && cargo clippy --workspace --all-targets --locked -- -D warnings` |
+| Rust tests | `cd rust && cargo test --workspace --locked` |
+| WASM parity | Build WASM, then `node --test tests/rust-parity.mjs` |
+| Android and browser | [Android CI](https://github.com/volcoce/Astra/actions/workflows/android.yml) |
+
+The visual regression baseline is strict: **do not introduce pixel tolerances, masks or silent fixture rewrites**. Preserve accessibility, keyboard use, responsive layouts (including 320 px), reduced motion and current mobile UX.
+
+Preserve the `astra-public-v1` data format, offline behavior, birth-time uncertainty, IANA timezone handling, deterministic astronomy outputs and validated house systems. Never test using real user profiles.
+
+## Documentation ownership
+
+Update documentation **where the rule is owned**. README owns onboarding commands, this file owns contribution rules, ARCHITECTURE owns component boundaries, UI_ARCHITECTURE owns interaction contracts, DESIGN owns visual requirements, SECURITY owns disclosure instructions, and AGENTS owns concise agent execution rules. Cross-reference instead of copying.
+
+Historical project plans are evidence, not the current source of truth. If a historical statement contradicts a current contract, correct the current source and document the migration.
+
+## Definition of done
+
+A reviewer can identify why a change exists, run its tests from a clean clone, understand any behavior or compatibility impact, inspect CI evidence, and revert it if necessary. A green build alone is not a physical-device certification or a public release.

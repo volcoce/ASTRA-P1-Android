@@ -1,19 +1,43 @@
-# ASTRA coding-agent working rules
+# ASTRA: instructions for coding agents
 
-Read [UI_ARCHITECTURE.md](UI_ARCHITECTURE.md) and [DESIGN.md](DESIGN.md) before making any UX or visual changes. The architecture specifies information hierarchy, navigation, components, states and accessibility; the design contract specifies visual identity. Both take precedence over generic templates. Read [README.md](README.md) for behavior and history.
+This file is intentionally self-contained and provider-neutral. Any coding agent should be able to work from a clean clone, without conversation history or private instructions.
 
-- ASTRA is a functional chart-reading application, not a landing-page demo. Do not replace the existing user flows or remove functionality during cosmetic work.
-- Respect P0/P1 information hierarchy: summary + quiet wheel on Mon ciel; separate Explorer, Comparer and Réglages destinations.
-- Preserve astronomical longitudes, data precision behavior, birth-hour uncertainty, local storage format `astra-public-v1`, journal and graphic exports.
-- Use existing HTML, vanilla JavaScript and CSS. Do not introduce a framework, remote analytics, icon kit, animation library or external fonts without a specific technical requirement.
-- Avoid generic decorative gradients, needless cards, tiny interface text, fake precision and too many simultaneous controls.
-- Keep accessibility and responsive behavior first-class: 320px viewport, keyboard/escape/focus, touch, reduced motion and labelled states.
-- Test logic with `npm test`, syntax with `node --check app/src/main/assets/app.js`, browser interactions with `python tests/ui-smoke.py` in CI, and Android build/lint when relevant. Never claim physical device testing without performing it.
-- For UX changes, describe the user problem, altered files, before/after effect, evidence and remaining limitations.
-- External design-skill repositories are references; never execute their install scripts or copy their dependencies automatically.
+## Read before editing
 
-## Codex orchestration
+1. Read [README.md](README.md) for setup, commands and supported environments.
+2. Read [ARCHITECTURE.md](ARCHITECTURE.md) to find the module that owns the requested change.
+3. Follow [CONTRIBUTING.md](CONTRIBUTING.md) for naming, commit, test and review rules.
+4. For UX/CSS changes, read [UI_ARCHITECTURE.md](UI_ARCHITECTURE.md), [DESIGN.md](DESIGN.md) and [CSS_ARCHITECTURE.md](CSS_ARCHITECTURE.md).
+5. For Rust/math changes, read [docs/rust-core-contract.md](docs/rust-core-contract.md) and the existing parity tests.
 
-The primary Codex session is the orchestrator. Project agents are in .codex/agents/. Work directly by default: do not spawn subagents for routine fixes, localized changes, ordinary CI diagnosis, documentation, or status checks. Use one narrowly scoped specialist only when explicitly requested or when independent work materially improves a complex task. Reserve two simultaneous subagents for major audits or clearly separable complex investigations; never exceed two concurrently. Do not recursively delegate, duplicate investigations, or run repeated full suites locally just to collect redundant evidence. Give each specialist specific files, a concrete question and an output budget; reuse existing CI results where valid and close finished subagents. Default reasoning is medium for the primary agent and low for subagents; increase effort only when complexity warrants it and the selected model supports it. Prefer targeted local tests for the change and retain all required CI gates before integration. Prefer read-only specialist investigations; assign each editable file to exactly one writer (especially app.js, global CSS and workflows). The parent resolves overlaps, checks diffs and consolidates results. Agents must not push, merge, publish releases, change permissions or weaken tests without explicit owner approval.
+## Non-negotiable behavior
 
-During P0, prioritize stability over new modules (numerology, tarot, destiny matrix). Read the current branch and live CI before stating progress. Reproduce failures, preserve logs and artifacts, distinguish stale test assumptions, historical B6 audits and current application regressions. Use docs/p0-responsive.md and docs/css-b6-validation.md for their respective scope. Keep existing CSS layers, tokens and shared component ownership; do not introduce screen-specific workarounds. Test 320–1920 CSS px, light/dark, keyboard, touch and reduced motion. Check the actual workflow on the branch; run existing tests without changing assertions merely to pass. Use npm ci, npm run bundle, npm run lint:css, npm test and node --check app/src/main/assets/app.js; for UI changes use Playwright browser suites and the current responsive/final matrices when present. For Android follow the existing build/lint/signature workflow. Native device FPS and physical validation require actual device evidence. A green build alone is not a stable release. Report commit, commands, results, unresolved blockers and next action. See docs/codex-agents.md.
+- ASTRA is a working product, not a landing page. Preserve workflows and data.
+- The active application engine is JavaScript; Rust core is currently an unconnected, experimentally parity-tested implementation.
+- Do not invent natal angles or houses when the birth time is unknown.
+- Preserve precise planetary positions, historical timezone behavior, polar fallback labels, `astra-public-v1` storage, JSON exports and user journals.
+- Preserve responsive and accessible behavior, including 320 px, keyboard, touch and reduced motion.
+- Do not weaken visual regression, numerical tolerance or test assertions to suppress failures.
+- Do not introduce analytics, remote fonts, frameworks, libraries or speculative modules without demonstrated need.
+- Never put real user data, private keys or secrets into fixtures.
+- Use English for technical code, names, comments and normative documentation. Product UI copy may remain localized.
+
+## Execution protocol
+
+1. Inspect the current branch and fresh CI status before reporting project state.
+2. Identify exactly one owning module and the smallest correct change.
+3. Add or update tests using synthetic, deterministic inputs.
+4. Run targeted local tests and the applicable CI gates. Separate `PASS`, `FAIL` and `NOT TESTED` in the report.
+5. Record the commit SHA, changed files, commands, results, risks and next step in the PR.
+6. Do not merge, publish a release, change security settings or rewrite baselines without explicit project-owner authorization.
+
+Avoid agent-specific delegation assumptions. A specialist agent may be used, but the code, tests, documentation and decision records must remain understandable without it.
+
+## Useful entry points
+
+- Browser/npm tests: `npm test`; UI/CSS: `npm run lint:css`, `npm run bundle`.
+- Rust: `cd rust && cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked`.
+- WASM: build the release target and run `node --test tests/rust-parity.mjs`.
+- Full integration: [Android CI](https://github.com/volcoce/Astra/actions/workflows/android.yml) and [Rust CI](https://github.com/volcoce/Astra/actions/workflows/rust-core.yml).
+
+Historical stage labels in old files are not architecture contracts. Prefer meaningful module names and current source-of-truth documents.

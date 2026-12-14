@@ -1,0 +1,53 @@
+# ASTRA architecture
+
+This document is the **source of truth for module boundaries**. See [README.md](README.md) for running the project and [CONTRIBUTING.md](CONTRIBUTING.md) for development rules.
+
+## Current runtime (not the future target)
+
+```text
+Android WebView / browser
+  -> web UI (app/src/main/assets/)
+  -> JavaScript astronomy runtime (astro/)
+  -> local app state / storage (astra-public-v1)
+
+Rust core (rust/astra-core/)
+  -> pure geometry and compatibility calculations
+  -> native tests and WebAssembly parity tests
+  -> NOT connected to the production runtime yet
+```
+
+ASTRA currently distributes an Android WebView shell and a browser UI. The astronomical calculations used by the app are still performed in JavaScript. Migration to Rust is **incremental and test-first**; the presence of a Rust module does not mean the application uses it.
+
+## Module ownership
+
+| Path | Responsibility | Boundaries |
+| --- | --- | --- |
+| `astro/` | Active JavaScript astronomy engine, natal chart calculations, runtime adapters | No UI composition or user secrets. |
+| `rust/astra-core/` | Pure typed Rust math, house geometry, aspects and experimental WASM ABI | No Android, WebView, network, persistent storage or UI dependencies. |
+| `app/src/main/assets/` | Web UI, styles, presentation and application interaction | Preserve model/geometry precision and accessibility; do not duplicate astronomical formulas. |
+| `app/src/main/java/` | Android platform shell and WebView integration | Keep platform and lifecycle code separate from astronomical math. |
+| `scripts/` | Browser preview, bundle generation and deterministic developer checks | Avoid creating a second configuration authority. |
+| `tests/` | Behavior, numerical parity, browser, responsive and visual regression | Synthetic fixtures; no real user data. |
+| `ci/` | Preview signing fixture and CI-related assets | Test signature only; not production credentials. |
+| `.github/workflows/` | Required automation, Android preview and Rust parity | Least privilege, traceability and controlled dependencies. |
+| `docs/` | Focused design records, validation protocols and historical evidence | Current normative rules live in the owning root document. |
+
+## Compatibility invariants
+
+- The persisted state format `astra-public-v1` must not break without an explicit, tested migration.
+- Unknown birth time does not permit computing ASC, MC or houses. Host-local civil time resolution must handle IANA zones and daylight-saving transitions.
+- Numerically validated geometry and longitudes must remain stable. Polar fallback must be explicitly identified as equal houses, never mislabeled Placidus.
+- UI accessibility, keyboard navigation, the 320 px minimum viewport and strict historical visual baselines remain protected.
+- Preview artifacts and signing are not proof of production readiness.
+
+## Source of truth
+
+- **User journeys and interface structure:** [UI_ARCHITECTURE.md](UI_ARCHITECTURE.md).
+- **Visual identity and styling:** [DESIGN.md](DESIGN.md) and [CSS_ARCHITECTURE.md](CSS_ARCHITECTURE.md).
+- **Rust type and numeric contracts:** [docs/rust-core-contract.md](docs/rust-core-contract.md).
+- **Rust migration plan:** [docs/rust-first-roadmap.md](docs/rust-first-roadmap.md) (contains historical milestones; do not treat them as present status).
+- **Setup and commands:** [README.md](README.md).
+- **Coding and review policy:** [CONTRIBUTING.md](CONTRIBUTING.md).
+- **Agent handoff:** [AGENTS.md](AGENTS.md).
+
+Do not duplicate the same normative rule in multiple files. Use links to the owning document. Any architecture change must update this document alongside the implementation.
