@@ -39,6 +39,22 @@ Open http://127.0.0.1:4173/. Bundles are generated on startup; restart after cha
 | `npm run test:ui` | Run browser integration tests (Python/Playwright required). |
 | `node scripts/check-repository-standards.mjs` | Validate onboarding documents and repository conventions. |
 
+### Browser integration tests
+
+The browser suite uses Python **3.12**, Playwright **1.56.0**, Pillow **11.3.0** and the Playwright-managed Chromium build, matching Android Preview CI. Install the pinned tools in an isolated environment before invoking `npm run test:ui`:
+
+```bash
+npm ci
+npm run bundle
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install playwright==1.56.0 Pillow==11.3.0
+python -m playwright install chromium
+npm run test:ui
+```
+
+On Ubuntu runners, install browser system packages using `python -m playwright install --with-deps chromium`, as in CI. On Windows, activate the virtual environment with its platform-specific script. Run the tests on synthetic fixtures only. This suite is browser-based and does not replace physical Android/TalkBack or the separate historical B6 audit.
+
 ### Rust core
 
 The Rust core contains pure geometry and compatibility calculations. **It is not the active application engine yet.** The current JavaScript runtime remains authoritative for production behavior.
