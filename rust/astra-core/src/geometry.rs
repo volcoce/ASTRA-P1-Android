@@ -1,0 +1,332 @@
+//! R2.3 tropical horizon geometry, preserving the legacy numerical algorithm.
+use crate::contract::{BirthTime, GeoPosition, HouseSystem};
+use crate::normalize_angle as norm;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TropicalHouses {
+    pub ascendant: f64,
+    pub midheaven: f64,
+    pub cusps: [f64; 12],
+    pub system: HouseSystem,
+    pub polar_fallback: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GeometryError {
+    InvalidSiderealTime,
+    GeographicPole,
+}
+
+fn equatorial(lon: f64, eps: f64) -> (f64, f64) {
+    let l = lon.to_radians();
+    let e = eps.to_radians();
+    (
+        norm((l.sin() * e.cos()).atan2(l.cos()).to_degrees()),
+        (e.sin() * l.sin()).asin().to_degrees(),
+    )
+}
+
+fn bisect(fn_value: impl Fn(f64) -> f64, first: f64, last: f64) -> Option<f64> {
+    let mut a = first + 0.000001;
+    let mut b = last - 0.000001;
+    let mut fa = fn_value(a);
+    let fb = fn_value(b);
+    if !fa.is_finite() || !fb.is_finite() || fa * fb > 0.0 {
+        return None;
+    }
+    for _ in 0..55 {
+        let m = (a + b) / 2.0;
+        let fm = fn_value(m);
+        if !fm.is_finite() {
+            return None;
+        }
+        if fm * fa <= 0.0 {
+            b = m;
+        } else {
+            a = m;
+            fa = fm;
+        }
+    }
+    Some(norm((a + b) / 2.0))
+}
+
+/// GAST is supplied by the existing ephemeris provider, in hours.
+pub fn tropical_houses(
+    birth: BirthTime,
+    location: GeoPosition,
+    gast: f64,
+) -> Result<Option<TropicalHouses>, GeometryError> {
+    if !birth.allows_angles_and_houses() {
+        return Ok(None);
+    }
+    if !gast.is_finite() || !(gast * 15.0).is_finite() {
+        return Err(GeometryError::InvalidSiderealTime);
+    }
+    let lat = location.latitude();
+    if lat.abs() > 89.999 {
+        return Err(GeometryError::GeographicPole);
+    }
+    let jd = birth.instant().unix_ms() as f64 / 86400000.0 + 2440587.5;
+    let centuries = (jd - 2451545.0) / 36525.0;
+    let eps = (84381.448 - 46.8150 * centuries - 0.00059 * centuries * centuries
+        + 0.001813 * centuries * centuries * centuries)
+        / 3600.0;
+    let t = norm(gast * 15.0 + location.longitude()).to_radians();
+    let phi = lat.to_radians();
+    let e = eps.to_radians();
+    let mc = norm(t.sin().atan2(t.cos() * e.cos()).to_degrees());
+    let a = phi.cos() * t.cos();
+    let b = phi.cos() * t.sin() * e.cos() + phi.sin() * e.sin();
+    let mut asc = norm((-a).atan2(b).to_degrees());
+    let east = -t.sin() * asc.to_radians().cos() + t.cos() * e.cos() * asc.to_radians().sin();
+    if east < 0.0 {
+        asc = norm(asc + 180.0);
+    }
+    let fallback = || TropicalHouses {
+        ascendant: asc,
+        midheaven: mc,
+        cusps: std::array::from_fn(|i| norm(asc + 30.0 * i as f64)),
+        system: HouseSystem::Equal,
+        polar_fallback: true,
+    };
+    let first = if asc < mc { asc + 360.0 } else { asc };
+    let ic = mc + 180.0;
+    let desc = first + 180.0;
+    if lat.abs() >= 66.56 || !(mc < first && first < ic && ic < desc && desc < mc + 360.0) {
+        return Ok(Some(fallback()));
+    }
+    let ra0 = equatorial(mc, eps).0;
+    let mut cusps = [0.0; 12];
+    cusps[0] = asc;
+    cusps[3] = norm(ic);
+    cusps[6] = norm(desc);
+    cusps[9] = mc;
+    for (house, start, finish) in [
+        (11, mc, first),
+        (12, mc, first),
+        (2, first, ic),
+        (3, first, ic),
+        (5, ic, desc),
+        (6, ic, desc),
+        (8, desc, mc + 360.0),
+        (9, desc, mc + 360.0),
+    ] {
+        let equation = |l| {
+            let (ra, dec) = equatorial(l, eps);
+            let cos_arc = -phi.tan() * dec.to_radians().tan();
+            let semi = cos_arc.acos().to_degrees();
+            let target = match house {
+                11 => -semi / 3.0,
+                12 => -2.0 * semi / 3.0,
+                2 => -semi - (180.0 - semi) / 3.0,
+                3 => -semi - 2.0 * (180.0 - semi) / 3.0,
+                5 => -180.0 - (180.0 - semi) / 3.0,
+                6 => -180.0 - 2.0 * (180.0 - semi) / 3.0,
+                8 => -360.0 + 2.0 * semi / 3.0,
+                9 => -360.0 + semi / 3.0,
+                _ => unreachable!(),
+            };
+            -norm(ra - ra0) - target
+        };
+        let Some(cusp) = bisect(equation, start, finish) else {
+            return Ok(Some(fallback()));
+        };
+        cusps[house - 1] = cusp;
+    }
+    Ok(Some(TropicalHouses {
+        ascendant: asc,
+        midheaven: mc,
+        cusps,
+        system: HouseSystem::Placidus,
+        polar_fallback: false,
+    }))
+}
+
+/// Experimental scalar ABI for cross-language parity tests only.
+/// Field 0 is ASC, 1 is MC, 2..=13 are cusps 1..=12, 14 is
+/// the polar fallback indicator (0 = Placidus, 1 = equal houses).
+/// Invalid inputs return NaN. No production application integration.
+#[no_mangle]
+pub extern "C" fn astra_tropical_house_value(
+    unix_ms: f64,
+    latitude: f64,
+    longitude: f64,
+    gast: f64,
+    field: u32,
+) -> f64 {
+    use crate::contract::UtcInstant;
+
+    if !unix_ms.is_finite()
+        || unix_ms.fract() != 0.0
+        || unix_ms < UtcInstant::MIN_MS as f64
+        || unix_ms > UtcInstant::MAX_MS as f64
+        || field > 14
+    {
+        return f64::NAN;
+    }
+    let Ok(at) = UtcInstant::new(unix_ms as i64) else {
+        return f64::NAN;
+    };
+    let Ok(location) = GeoPosition::new(latitude, longitude) else {
+        return f64::NAN;
+    };
+    let Ok(Some(houses)) = tropical_houses(BirthTime::Known(at), location, gast) else {
+        return f64::NAN;
+    };
+    match field {
+        0 => houses.ascendant,
+        1 => houses.midheaven,
+        2..=13 => houses.cusps[(field - 2) as usize],
+        14 => {
+            if houses.polar_fallback {
+                1.0
+            } else {
+                0.0
+            }
+        }
+        _ => f64::NAN,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::contract::UtcInstant;
+
+    fn known(utc: &str) -> BirthTime {
+        let unix_ms = match utc {
+            "2006" => 1_156_231_380_000,
+            "1994" => 768_760_800_000,
+            "2026" => 1_767_268_800_000,
+            "2000" => 959_817_600_000,
+            _ => panic!("unknown test fixture"),
+        };
+        BirthTime::Known(UtcInstant::new(unix_ms).unwrap())
+    }
+
+    fn angular_error(a: f64, b: f64) -> f64 {
+        (norm(a - b + 180.0) - 180.0).abs()
+    }
+
+    #[test]
+    fn swiss_ephemeris_reference_cusps() {
+        // Rounded Swiss Ephemeris 2.10 values already used by the legacy tests.
+        let fixtures: [(&str, f64, f64, f64, [f64; 12]); 4] = [
+            (
+                "2006",
+                43.6045,
+                1.444,
+                5.4144312391291,
+                [
+                    174.3394, 199.3089, 229.2715, 263.2604, 297.5949, 328.3247, 354.3394, 19.3089,
+                    49.2715, 83.2604, 117.5949, 148.3247,
+                ],
+            ),
+            (
+                "1994",
+                48.85,
+                2.35,
+                8.014798919353073,
+                [
+                    203.6669, 230.56, 263.34, 300.3757, 334.53, 2.11, 23.6669, 50.56, 83.34,
+                    120.3757, 154.53, 182.11,
+                ],
+            ),
+            (
+                "2026",
+                40.7,
+                -74.0,
+                18.743671574307402,
+                [
+                    274.9215, 314.95, 356.46, 29.2082, 53.88, 74.53, 94.9215, 134.95, 176.46,
+                    209.2082, 233.88, 254.53,
+                ],
+            ),
+            (
+                "2000",
+                -35.0,
+                149.0,
+                16.65213287099461,
+                [
+                    110.8032, 151.6, 190.62, 221.2106, 245.44, 267.26, 290.8032, 331.6, 10.62,
+                    41.2106, 65.44, 87.26,
+                ],
+            ),
+        ];
+        for (date, lat, lon, gast, expected) in fixtures {
+            let houses = tropical_houses(known(date), GeoPosition::new(lat, lon).unwrap(), gast)
+                .unwrap()
+                .unwrap();
+            assert_eq!(houses.system, HouseSystem::Placidus, "{date}");
+            assert!(!houses.polar_fallback, "{date}");
+            assert!(
+                angular_error(houses.ascendant, expected[0]) < 0.05,
+                "{date} ASC"
+            );
+            assert!(
+                angular_error(houses.midheaven, expected[9]) < 0.05,
+                "{date} MC"
+            );
+            for (index, cusp) in houses.cusps.iter().enumerate() {
+                assert!(
+                    angular_error(*cusp, expected[index]) < 0.05,
+                    "{date} cusp {}: {cusp} vs {}",
+                    index + 1,
+                    expected[index],
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn polar_boundaries_and_opposite_cusps() {
+        let date = known("2026");
+        for latitude in [-90.0, -89.9999, -78.0, -66.56, 66.56, 78.0, 89.9999, 90.0] {
+            let result = tropical_houses(
+                date,
+                GeoPosition::new(latitude, 15.0).unwrap(),
+                18.7436715743,
+            );
+            if latitude.abs() > 89.999 {
+                assert_eq!(result, Err(GeometryError::GeographicPole));
+                continue;
+            }
+            let houses = result.unwrap().unwrap();
+            assert_eq!(houses.system, HouseSystem::Equal);
+            assert!(houses.polar_fallback);
+            assert!(angular_error(houses.cusps[0], houses.ascendant) < 1e-10);
+            for (i, cusp) in houses.cusps.iter().enumerate() {
+                assert!(angular_error(*cusp, norm(houses.ascendant + 30.0 * i as f64)) < 1e-10);
+            }
+        }
+    }
+
+    #[test]
+    fn missing_birth_hour_does_not_create_angles_or_houses() {
+        let at = UtcInstant::new(1_767_268_800_000).unwrap();
+        let location = GeoPosition::new(48.85, 2.35).unwrap();
+        assert_eq!(
+            tropical_houses(BirthTime::EstimatedLocalNoon(at), location, 12.0),
+            Ok(None)
+        );
+        assert_eq!(
+            tropical_houses(BirthTime::Known(at), location, f64::NAN),
+            Err(GeometryError::InvalidSiderealTime)
+        );
+    }
+
+    #[test]
+    fn scalar_abi_rejects_bad_inputs_and_reports_known_geometry() {
+        let millis = 1_767_268_800_000.0;
+        assert!(astra_tropical_house_value(f64::NAN, 0.0, 0.0, 12.0, 0).is_nan());
+        assert!(astra_tropical_house_value(millis + 0.5, 0.0, 0.0, 12.0, 0).is_nan());
+        assert!(astra_tropical_house_value(millis, 91.0, 0.0, 12.0, 0).is_nan());
+        assert!(astra_tropical_house_value(millis, 0.0, 181.0, 12.0, 0).is_nan());
+        assert!(astra_tropical_house_value(millis, 0.0, 0.0, f64::INFINITY, 0).is_nan());
+        assert!(astra_tropical_house_value(millis, 0.0, 0.0, 12.0, 15).is_nan());
+        assert_eq!(
+            astra_tropical_house_value(millis, 78.0, 15.0, 12.0, 14),
+            1.0
+        );
+    }
+}

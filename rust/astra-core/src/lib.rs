@@ -4,6 +4,7 @@
 
 pub mod aspects;
 pub mod contract;
+pub mod geometry;
 pub mod houses;
 
 const J2000_UNIX_MS: f64 = 946_728_000_000.0;
