@@ -142,7 +142,6 @@ pub fn tropical_houses(
     }))
 }
 
-
 /// Experimental scalar ABI for cross-language parity tests only.
 /// Field 0 is ASC, 1 is MC, 2..=13 are cusps 1..=12, 14 is
 /// the polar fallback indicator (0 = Placidus, 1 = equal houses).
@@ -213,31 +212,61 @@ mod tests {
     fn swiss_ephemeris_reference_cusps() {
         // Rounded Swiss Ephemeris 2.10 values already used by the legacy tests.
         let fixtures: [(&str, f64, f64, f64, [f64; 12]); 4] = [
-            ("2006", 43.6045, 1.444, 5.4144312391291,
-                [174.3394, 199.3089, 229.2715, 263.2604, 297.5949, 328.3247,
-                 354.3394, 19.3089, 49.2715, 83.2604, 117.5949, 148.3247]),
-            ("1994", 48.85, 2.35, 8.014798919353073,
-                [203.6669, 230.56, 263.34, 300.3757, 334.53, 2.11,
-                 23.6669, 50.56, 83.34, 120.3757, 154.53, 182.11]),
-            ("2026", 40.7, -74.0, 18.743671574307402,
-                [274.9215, 314.95, 356.46, 29.2082, 53.88, 74.53,
-                 94.9215, 134.95, 176.46, 209.2082, 233.88, 254.53]),
-            ("2000", -35.0, 149.0, 16.65213287099461,
-                [110.8032, 151.6, 190.62, 221.2106, 245.44, 267.26,
-                 290.8032, 331.6, 10.62, 41.2106, 65.44, 87.26]),
+            (
+                "2006",
+                43.6045,
+                1.444,
+                5.4144312391291,
+                [
+                    174.3394, 199.3089, 229.2715, 263.2604, 297.5949, 328.3247, 354.3394, 19.3089,
+                    49.2715, 83.2604, 117.5949, 148.3247,
+                ],
+            ),
+            (
+                "1994",
+                48.85,
+                2.35,
+                8.014798919353073,
+                [
+                    203.6669, 230.56, 263.34, 300.3757, 334.53, 2.11, 23.6669, 50.56, 83.34,
+                    120.3757, 154.53, 182.11,
+                ],
+            ),
+            (
+                "2026",
+                40.7,
+                -74.0,
+                18.743671574307402,
+                [
+                    274.9215, 314.95, 356.46, 29.2082, 53.88, 74.53, 94.9215, 134.95, 176.46,
+                    209.2082, 233.88, 254.53,
+                ],
+            ),
+            (
+                "2000",
+                -35.0,
+                149.0,
+                16.65213287099461,
+                [
+                    110.8032, 151.6, 190.62, 221.2106, 245.44, 267.26, 290.8032, 331.6, 10.62,
+                    41.2106, 65.44, 87.26,
+                ],
+            ),
         ];
         for (date, lat, lon, gast, expected) in fixtures {
-            let houses = tropical_houses(
-                known(date),
-                GeoPosition::new(lat, lon).unwrap(),
-                gast,
-            )
-            .unwrap()
-            .unwrap();
+            let houses = tropical_houses(known(date), GeoPosition::new(lat, lon).unwrap(), gast)
+                .unwrap()
+                .unwrap();
             assert_eq!(houses.system, HouseSystem::Placidus, "{date}");
             assert!(!houses.polar_fallback, "{date}");
-            assert!(angular_error(houses.ascendant, expected[0]) < 0.05, "{date} ASC");
-            assert!(angular_error(houses.midheaven, expected[9]) < 0.05, "{date} MC");
+            assert!(
+                angular_error(houses.ascendant, expected[0]) < 0.05,
+                "{date} ASC"
+            );
+            assert!(
+                angular_error(houses.midheaven, expected[9]) < 0.05,
+                "{date} MC"
+            );
             for (index, cusp) in houses.cusps.iter().enumerate() {
                 assert!(
                     angular_error(*cusp, expected[index]) < 0.05,
