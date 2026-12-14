@@ -1,0 +1,23 @@
+name: Restore preview web assets
+description: Verify the two bundles built for this workflow run before using them.
+inputs:
+  artifact-id:
+    description: Artifact ID emitted by the assets job
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+      with:
+        artifact-ids: ${{ inputs.artifact-id }}
+        merge-multiple: true
+        path: ${{ runner.temp }}/preview-assets
+    - name: Verify and install bundles
+      shell: bash
+      run: |
+        set -euo pipefail
+        cd "$RUNNER_TEMP/preview-assets"
+        sha256sum --check --strict SHA256SUMS
+        test -s runtime.bundle.js
+        test -s astra.bundle.css
+        cp runtime.bundle.js astra.bundle.css "$GITHUB_WORKSPACE/app/src/main/assets/"
