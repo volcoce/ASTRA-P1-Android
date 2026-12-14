@@ -14,6 +14,7 @@ test('P0 responsive matrix covers breakpoint edges and runs in CI',()=>{
  assert.match(matrix,/THEMES = \('light','dark'\)/);
  assert.match(matrix,/g\['overflow'\]==0 and g\['bodyOverflow'\]==0/);
  assert.match(matrix,/set\(actual\)!=expected or len\(actual\)!=EXPECTED/);
- assert.match(ci,/run: python tests\/ui-responsive\.py/);
+ assert.match(ci,/run: bash scripts\/validate\.sh responsive/);
+ assert.match(read('scripts/validate.sh'),/responsive\)\s+python tests\/ui-responsive\.py/);
  assert.match(ci,/if: always\(\)[\s\S]*name: ASTRA-P0-responsive-320-1920/);
 });

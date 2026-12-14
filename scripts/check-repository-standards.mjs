@@ -64,9 +64,13 @@ if (!readme.includes('npm ci')) {
 
 // Validate the real paths declared by the canonical architecture ownership map.
 // This does not guess whether individual imports follow those boundaries.
-// The CI workflow owns the browser dependency pins; README must follow them.
+// The shared validation script owns the browser dependency pins; README must follow them.
+const validation = readFileSync('scripts/validate.sh', 'utf8');
 const androidWorkflow = readFileSync('.github/workflows/android.yml', 'utf8');
-const browserDependencies = androidWorkflow.match(/^\s*python -m pip install ([^\r\n]+)/m);
+if (!androidWorkflow.includes('run: bash scripts/validate.sh browser-install --with-deps')) {
+  errors.push('Android CI must use the shared browser dependency installation');
+}
+const browserDependencies = validation.match(/^\s*python -m pip install ([^\r\n]+)/m);
 if (!browserDependencies) {
   errors.push('Android CI must declare pinned browser test dependencies');
 } else {
@@ -102,7 +106,8 @@ for (const filename of readdirSync('astro').filter((name) => name.endsWith('.mjs
 }
 
 const standardsWorkflow = readFileSync('.github/workflows/repository-standards.yml', 'utf8');
-if (!standardsWorkflow.includes('node scripts/check-repository-standards.mjs') ||
+if (!standardsWorkflow.includes('run: bash scripts/validate.sh standards') ||
+    !validation.includes('node scripts/check-repository-standards.mjs') ||
     !standardsWorkflow.includes('PR_TITLE:')) {
   errors.push('Repository-standards CI must run this gate with the PR title');
 }

@@ -21,4 +21,4 @@ jobs:
       - name: Validate onboarding docs, links and PR naming
         env:
           PR_TITLE: ${{ github.event.pull_request.title || '' }}
-        run: node scripts/check-repository-standards.mjs
+        run: bash scripts/validate.sh standards

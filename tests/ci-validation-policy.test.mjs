@@ -29,8 +29,33 @@ test('current Android, Rust and repository workflows target main without path fi
 
 test('Android verifies unit-test evidence before uploading the preview APK', () => {
   const source = read('.github/workflows/android.yml');
-  const verify = source.indexOf('python3 scripts/check-android-test-results.py app/build/test-results/testDebugUnitTest');
-  assert.ok(verify > source.indexOf(':app:testDebugUnitTest') && verify < source.indexOf('Upload preview APK pending final validation'));
+  const verify = source.indexOf('bash scripts/validate.sh android-evidence');
+  const validation = read('scripts/validate.sh');
+  assert.match(validation, /android-build\)\s+gradle --no-daemon :app:assembleDebug :app:lintDebug :app:testDebugUnitTest/);
+  assert.match(validation, /android-evidence\)\s+python3 scripts\/check-android-test-results\.py app\/build\/test-results\/testDebugUnitTest/);
+  assert.ok(verify > source.indexOf('bash scripts/validate.sh android-build') && verify < source.indexOf('Upload preview APK pending final validation'));
   assert.ok(source.includes('ASTRA-android-unit-tests'));
   assert.match(source, /Upload preview APK pending final validation\s+if: \$\{\{ success\(\) && steps\.android\.outcome == 'success' \}\}/);
+});
+
+test('local full validation and CI share every current-version stage', () => {
+  const script = read('scripts/validate.sh');
+  const android = read('.github/workflows/android.yml');
+  const rust = read('.github/workflows/rust-core.yml');
+  const standards = read('.github/workflows/repository-standards.yml');
+  const all = script.slice(script.indexOf('  all)'), script.indexOf('  standards)'));
+  assert.match(script, /^set -euo pipefail$/m);
+  for (const [source, stages] of [
+    [android, ['dependencies', 'assets', 'lint-css', 'engine', 'browser-install', 'smoke', 'referential', 'catalog', 'responsive', 'matrix', 'visual', 'android-sdk', 'signing', 'android-build', 'android-evidence']],
+    [rust, ['rust-toolchain', 'rust-format', 'rust-lint', 'rust-tests', 'rust-wasm', 'rust-parity']],
+    [standards, ['standards']]
+  ]) {
+    for (const stage of stages) {
+      assert.ok(source.includes('bash scripts/validate.sh ' + stage), 'CI missing ' + stage);
+      assert.match(all, new RegExp('\\b' + stage + '\\b'), 'local full validation missing ' + stage);
+      assert.ok(script.includes('  ' + stage + ')'), 'script missing ' + stage);
+    }
+  }
+  assert.ok(all.includes('android-build android-evidence'));
+  assert.ok(all.includes('matrix visual'));
 });

@@ -1,0 +1,156 @@
+#!/usr/bin/env bash
+# Shared current-version validation commands for a fresh checkout and CI.
+set -euo pipefail
+cd -- "$(dirname -- "$0")/.."
+
+usage() {
+  cat <<'HELP'
+Usage: bash scripts/validate.sh [all|stage] [--with-deps]
+  all                       Run all current-version gates (default)
+  standards                 Repository policy and shell syntax
+  dependencies              Install locked npm dependencies
+  assets                    Build and verify both web bundles
+  lint-css                  CSS lint and ownership
+  engine                    Node tests, syntax, preset-data exclusion
+  browser-install           Install pinned Python/browser dependencies
+  smoke, referential, catalog, responsive, matrix, visual
+                            Individual browser/visual gates
+  rust-toolchain, rust-format, rust-lint, rust-tests, rust-wasm, rust-parity
+                            Rust toolchain and individual validation gates
+  android-sdk, signing, android-build, android-evidence
+                            Android SDK, preview key, build/lint/test, XML gate
+  --with-deps               Install Chromium OS dependencies (Ubuntu; only
+                            for all or browser-install)
+Historical B6 and physical device validation are separate protocols.
+HELP
+}
+
+stage="${1:-all}"
+if (( $# > 0 )); then shift; fi
+if [[ "$stage" == "--help" || "$stage" == "-h" ]]; then usage; exit 0; fi
+browser_flags=()
+if (( $# > 0 )); then
+  if [[ ( "$stage" == all || "$stage" == browser-install ) && $# == 1 && "$1" == --with-deps ]]; then
+    browser_flags+=(--with-deps)
+  else
+    usage >&2
+    exit 2
+  fi
+fi
+
+printf '\n== ASTRA validation: %s ==\n' "$stage"
+case "$stage" in
+  all)
+    git rev-parse HEAD
+    git status --short
+    for part in standards dependencies assets lint-css engine; do
+      bash scripts/validate.sh "$part"
+    done
+    bash scripts/validate.sh browser-install "${browser_flags[@]}"
+    for part in smoke referential catalog responsive matrix visual \
+      rust-toolchain rust-format rust-lint rust-tests rust-wasm rust-parity \
+      android-sdk signing android-build android-evidence; do
+      bash scripts/validate.sh "$part"
+    done
+    ;;
+  standards)
+    bash -n scripts/validate.sh
+    node scripts/check-repository-standards.mjs
+    ;;
+  dependencies)
+    npm ci --no-audit --no-fund
+    ;;
+  assets)
+    npm run bundle
+    test -s app/src/main/assets/runtime.bundle.js
+    test -s app/src/main/assets/astra.bundle.css
+    ;;
+  lint-css)
+    npm run lint:css
+    ;;
+  engine)
+    npm test
+    node --check app/src/main/assets/app.js
+    grep_status=0
+    grep -R -E 'ASTRA_FORECASTS|p1-data.js|data.js.gz|PRESET=' app/src/main/assets astro || grep_status=$?
+    if [[ "$grep_status" == 0 ]]; then
+      echo 'Preview assets must not contain historical precomputed data.' >&2
+      exit 1
+    elif [[ "$grep_status" != 1 ]]; then
+      exit "$grep_status"
+    fi
+    ;;
+  browser-install)
+    python -m pip install playwright==1.56.0 Pillow==11.3.0
+    python -m playwright install "${browser_flags[@]}" chromium
+    ;;
+  smoke)
+    ASTRA_SCREENSHOT_DIR="${ASTRA_SCREENSHOT_DIR:-tests/artifacts/screenshots}" python tests/ui-smoke.py
+    ;;
+  referential)
+    python tests/ui-referential.py
+    ;;
+  catalog)
+    python tests/ui-catalog.py
+    ;;
+  responsive)
+    python tests/ui-responsive.py
+    ;;
+  matrix)
+    python tests/ui-final-matrix.py
+    ;;
+  visual)
+    python tests/visual-regression.py
+    ;;
+  rust-toolchain)
+    cd rust
+    rustup toolchain install 1.85.1 --profile minimal --component rustfmt --component clippy --target wasm32-unknown-unknown
+    ;;
+  rust-format)
+    cd rust
+    cargo fmt --all -- --check
+    ;;
+  rust-lint)
+    cd rust
+    cargo clippy --workspace --all-targets --locked -- -D warnings
+    ;;
+  rust-tests)
+    cd rust
+    cargo test --workspace --locked
+    ;;
+  rust-wasm)
+    cd rust
+    cargo build --workspace --locked --release --target wasm32-unknown-unknown
+    ;;
+  rust-parity)
+    node --test tests/rust-parity.mjs
+    ;;
+  android-sdk)
+    : "${ANDROID_HOME:?Set ANDROID_HOME to the Android SDK directory}"
+    sdkmanager="$(find "$ANDROID_HOME/cmdline-tools" -type f -path '*/bin/sdkmanager' | sort -V | tail -n 1)"
+    test -n "$sdkmanager"
+    # Ignore yes(1)'s SIGPIPE, not sdkmanager's exit status.
+    (set +o pipefail; yes | "$sdkmanager" --licenses > /dev/null)
+    "$sdkmanager" --install "platforms;android-37.0" "build-tools;37.0.0"
+    if [[ -d "$ANDROID_HOME/platforms/android-37.0" && ! -e "$ANDROID_HOME/platforms/android-37" ]]; then
+      ln -s "$ANDROID_HOME/platforms/android-37.0" "$ANDROID_HOME/platforms/android-37"
+    fi
+    ;;
+  signing)
+    # This is the repository's public preview/test key, never a production key.
+    base64 --decode ci/astra-preview-test-signing.p12.b64 > ci/astra-preview-test-signing.p12
+    test -s ci/astra-preview-test-signing.p12
+    keytool -list -storetype PKCS12 -keystore ci/astra-preview-test-signing.p12 -storepass 'astra-preview-TEST-only-2026' >/dev/null
+    ;;
+  android-build)
+    gradle --no-daemon :app:assembleDebug :app:lintDebug :app:testDebugUnitTest
+    ;;
+  android-evidence)
+    python3 scripts/check-android-test-results.py app/build/test-results/testDebugUnitTest
+    ;;
+  *)
+    usage >&2
+    exit 2
+    ;;
+esac
+printf 'PASS: %s\n' "$stage"

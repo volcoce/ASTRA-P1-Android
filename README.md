@@ -39,6 +39,25 @@ Open http://127.0.0.1:4173/. Bundles are generated on startup; restart after cha
 | `npm run test:ui` | Run browser integration tests (Python/Playwright required). |
 | `node scripts/check-repository-standards.mjs` | Validate onboarding documents and repository conventions. |
 
+### Reproduce current-version CI from a clean clone
+
+The shared [validation script](scripts/validate.sh) is the source of truth for the commands used by Android Preview, Rust core parity and Repository standards. Use Ubuntu 24.04 (or an equivalent Linux environment) with Bash and GNU utilities. On Windows, use an Ubuntu WSL environment with the Linux toolchains installed there. Install Git, Node.js 24.15+ (24 series), Python 3.12 with venv, rustup, JDK 17, Gradle 9.3.1 and Android command-line tools; set `JAVA_HOME` and `ANDROID_HOME` appropriately. The script installs locked npm dependencies, the pinned Python/browser packages, Rust 1.85.1 and its components, and the Android 37.0 platform/build-tools. SDK installation accepts the SDK licenses; Chromium OS dependency installation may require sudo.
+
+```bash
+git clone https://github.com/volcoce/Astra.git
+cd Astra
+git rev-parse HEAD
+python3.12 -m venv .venv
+source .venv/bin/activate
+bash scripts/validate.sh all --with-deps
+```
+
+Record the checkout SHA and tool versions in your reproduction report. For an already provisioned Linux host, omit `--with-deps`. The script stops at the first failing command; no partial run counts as a full pass. It builds assets once, runs repository checks, CSS/Node tests and the preset-data exclusion, all five browser suites and visual regression, Rust format/lint/tests/WASM parity, and the Android SDK setup, test signing, build, lint and unit-test XML evidence check. The Android SDK stage creates the `android-37` alias for the installed `android-37.0` platform when necessary. Use a fresh clone for auditable results rather than relying on previous build outputs.
+
+Run `bash scripts/validate.sh --help` for individual stages. For example, `bash scripts/validate.sh visual` requires fresh screenshots from the smoke stage, and `bash scripts/validate.sh android-evidence` requires XML reports from the Android build. CI calls the same stages while keeping separate jobs, artifact integrity verification and the final `debug` gate.
+
+The historical [B6 audit](docs/css-b6-validation.md) remains a separate immutable-reference protocol, not part of current-version build validation. Physical Android/TalkBack and manual B6 dispositions require separate evidence and cannot be inferred from this script.
+
 ### Browser integration tests
 
 The browser suite uses Python **3.12**, Playwright **1.56.0**, Pillow **11.3.0** and the Playwright-managed Chromium build, matching Android Preview CI. Install the pinned tools in an isolated environment before invoking `npm run test:ui`:
@@ -50,7 +69,8 @@ python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install playwright==1.56.0 Pillow==11.3.0
 python -m playwright install chromium
-npm run test:ui
+ASTRA_SCREENSHOT_DIR=tests/artifacts/screenshots npm run test:ui
+python tests/visual-regression.py
 ```
 
 On Ubuntu runners, install browser system packages using `python -m playwright install --with-deps chromium`, as in CI. On Windows, activate the virtual environment with its platform-specific script. Run the tests on synthetic fixtures only. This suite is browser-based and does not replace physical Android/TalkBack or the separate historical B6 audit.
@@ -80,8 +100,10 @@ Additional requirements: JDK **17**, Gradle **9.3.1**, Android SDK **37** and bu
 ```bash
 npm ci
 npm run bundle
-base64 -d < ci/astra-preview-test-signing.p12.b64 > ci/astra-preview-test-signing.p12
+bash scripts/validate.sh android-sdk
+bash scripts/validate.sh signing
 gradle --no-daemon :app:assembleDebug :app:lintDebug :app:testDebugUnitTest
+python3 scripts/check-android-test-results.py app/build/test-results/testDebugUnitTest
 ```
 
 The signing file is **for local and CI test builds only**. Never reuse the preview signing material for production. The preview package ID is `org.astra.publicapp.preview`.

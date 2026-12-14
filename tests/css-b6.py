@@ -9,6 +9,10 @@ import platform
 import shutil
 import subprocess
 import sys
+import tempfile
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from collections import Counter, defaultdict
 from pathlib import Path
 from PIL import Image, ImageChops
@@ -23,6 +27,8 @@ REFS = {
 }
 OUT = ROOT / 'tests/artifacts/b6'
 SHOT_DIRS = ('screenshots', 'p1-screenshots', 'ui-catalog')
+WORKTREE_LOCK = threading.Lock()
+HISTORICAL_SMOKE_BLOB = '2e1486cf8f1d101f07520416b8e66db78772486a'
 # Keep historical rendering on one CPU raster path. Rounded-border antialias
 # pixels varied by 1–2 RGB levels even with identical capture geometry.
 # This changes the capture environment, not the application or comparison.
@@ -52,6 +58,48 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+# The four historical refs contain exactly the same smoke fixture. Keep their
+# tracked sources untouched; adapt only the test's synchronization, never the
+# app, capture, assertions or gesture dispatch. Reject an unknown fixture.
+def synchronized_smoke_source(path):
+    raw = path.read_bytes()
+    blob = hashlib.sha1(f'blob {len(raw)}\x00'.encode() + raw).hexdigest()
+    if blob != HISTORICAL_SMOKE_BLOB:
+        raise RuntimeError(f'Unexpected historical smoke fixture: {blob}')
+    source = raw.decode('utf-8')
+    old = """            # Month gestures navigate months; daily gestures navigate civil days.
+            month_before=page.locator('.astra-calendar-month-head h2').inner_text()
+            swipe_surface('.astra-calendar-board',-110,5)
+            assert page.locator('.astra-calendar-month-head h2').inner_text()!=month_before
+            swipe_surface('.astra-calendar-board',110,5)
+            assert page.locator('.astra-calendar-month-head h2').inner_text()==month_before
+            swipe_surface('.astra-calendar-board',5,-120)
+            assert page.locator('.astra-calendar-month-head h2').inner_text()==month_before"""
+    new = """            # Month gestures navigate months; daily gestures navigate civil days.
+            # refresh() replaces #app synchronously, then again after calculation.
+            # Resolve the next gesture target only after the actual busy state ends.
+            def await_month_render():
+                expect(page.locator('#app .loading')).to_have_count(0)
+                expect(page.locator('.astra-calendar-board')).to_be_visible()
+            await_month_render()
+            month_before=page.locator('.astra-calendar-month-head h2').inner_text()
+            swipe_surface('.astra-calendar-board',-110,5)
+            assert page.locator('.astra-calendar-month-head h2').inner_text()!=month_before
+            await_month_render()
+            assert page.locator('.astra-calendar-month-head h2').inner_text()!=month_before
+            swipe_surface('.astra-calendar-board',110,5)
+            assert page.locator('.astra-calendar-month-head h2').inner_text()==month_before
+            await_month_render()
+            assert page.locator('.astra-calendar-month-head h2').inner_text()==month_before
+            swipe_surface('.astra-calendar-board',5,-120)
+            assert page.locator('.astra-calendar-month-head h2').inner_text()==month_before
+            await_month_render()
+            assert page.locator('.astra-calendar-month-head h2').inner_text()==month_before"""
+    if source.count(old) != 1:
+        raise RuntimeError('B6 monthly gesture adapter anchor is not unique')
+    return source.replace(old, new, 1)
+
+
 # Applied identically to all historical worktrees, without editing their sources.
 # A single screenshot is taken; no retry, mask, tolerance or best-of selection.
 def capture_worker(report_path):
@@ -78,6 +126,21 @@ def capture_worker(report_path):
     suite_errors = []
     def diagnostic_run_path(path, *args, **kwargs):
         try:
+            if Path(path).name == 'ui-smoke.py' and kwargs.get('run_name') == '__main__':
+                source = Path(path)
+                adapted = synchronized_smoke_source(source)
+                write(report_path.with_name('smoke-adapter.json'), {
+                    'original_blob': HISTORICAL_SMOKE_BLOB,
+                    'adapted_sha256': hashlib.sha256(adapted.encode()).hexdigest(),
+                    'change': 'Wait for calendar calculation between original touch gestures',
+                })
+                # A temporary sibling preserves the fixture's __file__-relative
+                # repository paths. No tracked file is edited.
+                with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8',
+                        dir=source.parent, prefix='b6-smoke-', suffix='.py') as fixture:
+                    fixture.write(adapted)
+                    fixture.flush()
+                    return original_run_path(fixture.name, *args, **kwargs)
             return original_run_path(path, *args, **kwargs)
         except Exception as exc:
             # The historical coverage harness catches suite exceptions and may
@@ -195,18 +258,34 @@ def capture_worker(report_path):
         raise RuntimeError('B6 capture: missing overview or disclosure diagnostics')
 
 
-def capture(label, ref, dest, repeat=False):
+def capture(label, ref, dest, workers=1):
     work = dest / 'checkout'
     dest.mkdir(parents=True)
-    run(['git','worktree','add','--detach',work,ref])
+    started = time.monotonic()
+    timings = {}
+    created = False
+    passed = False
+
+    def stage(name, args, cwd=ROOT, env=None):
+        begin = time.monotonic()
+        try:
+            run(args, cwd, env)
+        finally:
+            timings[name] = round(time.monotonic() - begin, 3)
+            print(f'B6 timing: {label} {name} {timings[name]}s', flush=True)
+
     try:
+        # Git worktree metadata is shared; browser processes and workdirs are not.
+        with WORKTREE_LOCK:
+            stage('worktree-add', ['git','worktree','add','--detach',work,ref])
+        created = True
         env = {**os.environ,'TZ':'UTC','LANG':'en_US.UTF-8',
                'ASTRA_SCREENSHOT_DIR':str(work/'tests/artifacts/screenshots')}
-        run(['npm','ci'],work,env)
-        run(['npm','run','lint:css'],work,env)
-        run(['npm','run','bundle'],work,env)
-        run(['npm','test'],work,env)
-        run([sys.executable, str(Path(__file__).resolve()), '--capture-worker', str(dest/'capture-diagnostics.json')],work,env)
+        stage('npm-ci', ['npm','ci'], work, env)
+        stage('lint-css', ['npm','run','lint:css'], work, env)
+        stage('bundle', ['npm','run','bundle'], work, env)
+        stage('node-tests', ['npm','test'], work, env)
+        stage('browser-capture', [sys.executable, str(Path(__file__).resolve()), '--capture-worker', str(dest/'capture-diagnostics.json')], work, env)
         art = work/'tests/artifacts'
         for name in SHOT_DIRS:
             shutil.copytree(art/name,dest/name)
@@ -227,9 +306,11 @@ def capture(label, ref, dest, repeat=False):
                   'python':sys.version,'playwright':version('playwright'),
                   'pillow':version('Pillow'),'platform':platform.platform(),
                   'capture_protocol_sha256':digest(Path(__file__).resolve()),
+                  'capture_workers':workers,
                   'raster_args':list(RASTER_ARGS),
                   'browser_versions':sorted({row['browser'] for row in read(dest/'capture-diagnostics.json')})}
         write(dest/'manifest.json',manifest)
+        passed = True
     except BaseException:
         # Never destroy the only evidence of a failed historical run.
         # Preserve partial outputs without treating them as successful captures.
@@ -245,7 +326,35 @@ def capture(label, ref, dest, repeat=False):
             print('B6 unmatched CDP ranges:', len(failure.get('unmatched_cdp_ranges', [])), flush=True)
         raise
     finally:
-        run(['git','worktree','remove','--force',work])
+        try:
+            if created:
+                with WORKTREE_LOCK:
+                    stage('worktree-remove', ['git','worktree','remove','--force',work])
+        finally:
+            write(dest/'timings.json', {'label':label, 'commit':ref, 'passed':passed,
+                  'stages_seconds':timings, 'wall_seconds':round(time.monotonic()-started,3)})
+
+def capture_all(refs, workers):
+    # Independent worktrees and browser processes; never reuse images or skip
+    # a historical check. Bound concurrency and retain every failed capture.
+    start = time.monotonic()
+    failures = {}
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = {pool.submit(capture, label, ref, OUT/label, workers):label
+                   for label,ref in refs.items()}
+        for future in as_completed(futures):
+            try:
+                future.result()
+            except Exception as exc:
+                failures[futures[future]] = str(exc)
+    elapsed = round(time.monotonic()-start,3)
+    write(OUT/'capture-timings.json', {'workers':workers, 'cpu_count':os.cpu_count(),
+          'wall_seconds':elapsed, 'failures':failures,
+          'captures':{label:read(OUT/label/'timings.json') for label in refs
+                      if (OUT/label/'timings.json').is_file()}})
+    print(f'B6 capture wall time: {elapsed}s; workers={workers}', flush=True)
+    if failures:
+        raise RuntimeError('B6 captures failed: '+json.dumps(failures, sort_keys=True))
 
 def images(root):
     return {p.relative_to(root).as_posix():p for d in SHOT_DIRS
@@ -325,6 +434,8 @@ def main():
     global OUT
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--reuse',action='store_true',help='Compare existing evidence, without rerunning suites')
+    parser.add_argument('--workers', type=int, choices=(1, 2), default=1,
+                        help='Independent captures on the same host; default serial')
     parser.add_argument('--output-dir', type=Path, default=OUT, help='New evidence directory; preserve prior runs')
     args=parser.parse_args()
     OUT=args.output_dir.resolve()
@@ -334,8 +445,7 @@ def main():
         for label,ref in refs.items():
             if (OUT/label).exists():
                 raise SystemExit(f'Existing evidence: {OUT/label}; move it aside or use --reuse')
-        for label,ref in refs.items():
-            capture(label,ref,OUT/label)
+        capture_all(refs,args.workers)
     manifests={label:read(OUT/label/'manifest.json') for label in refs}
     for label,ref in refs.items():
         if manifests[label]['commit']!=ref: raise RuntimeError('Wrong reference: '+label)
@@ -348,7 +458,7 @@ def main():
         if len({m[key] for m in manifests.values()})!=1:
             raise RuntimeError('Different environments: '+key)
     # Old evidence remains inspectable; do not mix different capture protocols.
-    for key in ('capture_protocol_sha256','browser_versions','raster_args'):
+    for key in ('capture_protocol_sha256','browser_versions','raster_args','capture_workers'):
         values={json.dumps(m.get(key),sort_keys=True) for m in manifests.values()}
         if len(values)!=1: raise RuntimeError('Different capture environments: '+key)
     pairs=[('baseline','baseline-repeat'),('b5','b5-repeat'),('baseline','b5'),

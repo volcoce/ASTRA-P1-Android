@@ -24,7 +24,14 @@ test('quality baseline: npm lockfile matches manifest and exact direct dependenc
 test('quality baseline: CI installs npm dependencies from the lockfile only', () => {
   for (const workflow of ['android.yml', 'css-b6.yml']) {
     const source = read('.github/workflows/' + workflow);
-    assert.match(source, /\bnpm\s+ci\b/, workflow);
+    if (workflow === 'android.yml') {
+      const validation = read('scripts/validate.sh');
+      assert.equal(source.match(/bash scripts\/validate\.sh dependencies\b/g)?.length, 2);
+      assert.match(validation, /dependencies\)\s+npm ci\b/);
+      assert.doesNotMatch(validation, /\bnpm\s+(?:install|i|update)\b/);
+    } else {
+      assert.match(source, /\bnpm\s+ci\b/, workflow);
+    }
     assert.doesNotMatch(source, /\bnpm\s+(?:install|i|update)\b/, workflow);
   }
 });
