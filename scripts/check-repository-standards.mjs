@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
 const requiredDocuments = [
@@ -70,6 +70,20 @@ if (ownedPaths.length < 5) errors.push('ARCHITECTURE.md has no usable module own
 for (const ownedPath of ownedPaths) {
   if (!existsSync(ownedPath)) {
     errors.push(`ARCHITECTURE.md describes missing module path: ${ownedPath}`);
+  }
+}
+
+// Guard the static JavaScript astronomy import boundary without a new parser or
+// dependency. The browser bridge remains in astro/runtime.mjs by design.
+for (const filename of readdirSync('astro').filter((name) => name.endsWith('.mjs'))) {
+  const source = readFileSync('astro/' + filename, 'utf8');
+  for (const match of source.matchAll(/^\s*import\s+(?:[^'"\n]*?\s+from\s+)?['"]([^'"]+)['"]/gm)) {
+    const specifier = match[1];
+    if (specifier === 'astronomy-engine') continue;
+    if (!specifier.startsWith('./') || specifier.includes('..') ||
+        !specifier.endsWith('.mjs') || !existsSync(resolve('astro', specifier))) {
+      errors.push('astro/' + filename + ' imports outside the engine boundary: ' + specifier);
+    }
   }
 }
 
