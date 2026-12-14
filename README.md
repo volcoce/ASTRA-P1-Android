@@ -82,7 +82,7 @@ To download an existing preview APK, open the [Android workflow](https://github.
 | [UI_ARCHITECTURE.md](UI_ARCHITECTURE.md) | UX structure, accessibility and navigation. |
 | [DESIGN.md](DESIGN.md) | Visual design requirements. |
 | [docs/rust-core-contract.md](docs/rust-core-contract.md) | Typed Rust core contract and numeric constraints. |
-| [CHANGELOG.md](CHANGELOG.md) | Published version history. |
+| [CHANGELOG.md](CHANGELOG.md) | Version history, maintained at release time. |
 | [SECURITY.md](SECURITY.md) | Vulnerability reporting and security boundaries. |
 
 ## Data, dependencies and distribution
