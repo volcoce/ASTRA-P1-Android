@@ -3,11 +3,11 @@
  * Measured astronomy and editorial symbolism stay separate. The symbolic
  * descriptions are conventions, never causal claims or personalised forecasts.
  */
-import {mod,signNames} from './core.mjs';
+import {BODY_IDS,mod,signNames} from './core.mjs';
 import {PLANET_THEMES,ASPECT_THEMES,DISCLAIMER} from './interpretations.mjs';
-import {describeAspectPair} from './aspect-readings.mjs';
+import {ASPECT_NAMES,describeAspectPair} from './aspect-readings.mjs';
 
-export const NATAL_ASPECT_FILTERS=Object.freeze(['all','Conjonction','Sextile','Carré','Trigone','Opposition']);
+export const NATAL_ASPECT_FILTERS = Object.freeze(['all', ...ASPECT_NAMES]);
 const SIGNS=Object.freeze([
   'initiative, élan et affirmation', 'continuité, matière et stabilité',
   'curiosité, circulation et échange', 'attachement, protection et mémoire',
@@ -60,16 +60,15 @@ export function describeNatalPillar(body,longitude){
     keywords:pillar.entries[index].split('|')};
 }
 
-// Count only the ten natal bodies, without weighting, angles or transits.
-const NATAL_BODIES=Object.freeze(['Sun','Moon','Mercury','Venus','Mars','Jupiter','Saturn','Uranus','Neptune','Pluto']);
 const ELEMENTS=Object.freeze(['fire','earth','air','water']);
 const MODALITIES=Object.freeze(['cardinal','fixed','mutable']);
+// Count only the ten natal bodies, without weighting, angles or transits.
 export function natalDistribution(positions){
   const elements=Object.fromEntries(ELEMENTS.map(key=>[key,0]));
   const modalities=Object.fromEntries(MODALITIES.map(key=>[key,0]));
   const members={elements:Object.fromEntries(ELEMENTS.map(key=>[key,[]])),modalities:Object.fromEntries(MODALITIES.map(key=>[key,[]]))};
   let total=0;
-  for(const body of NATAL_BODIES){
+  for(const body of BODY_IDS){
     const longitude=positions?.[body];
     if(!Number.isFinite(longitude))continue;
     const sign=Math.floor(mod(longitude)/30);
@@ -90,7 +89,7 @@ const CLASSICAL_DIGNITIES=Object.freeze({
   Mars:[[0,7],9],Jupiter:[[8,11],3],Saturn:[[9,10],6]
 });
 export function natalDignities(body,longitude){
-  if(!NATAL_BODIES.includes(body)||!Number.isFinite(longitude))throw Error('Position natale invalide');
+  if(!BODY_IDS.includes(body)||!Number.isFinite(longitude))throw Error('Position natale invalide');
   const sign=Math.floor(mod(longitude)/30),rule=CLASSICAL_DIGNITIES[body];
   if(!rule)return {traditional:false,statuses:[]};
   const [domiciles,exaltation]=rule,statuses=[];
