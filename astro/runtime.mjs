@@ -5,9 +5,11 @@ import {searchCities, normalizePlace} from './places.mjs';
 import {tropicalHouses,selectHouseSystem,HOUSE_SYSTEMS,houseOf,natalAspects} from './natal.mjs';
 import {layoutPlanetLabels,MIN_LABEL_SPACING_DEGREES,groupWheelPlanets} from './chart-layout.mjs';
 import {formatSignExact,formatOrbExact,filterNatalAspects,natalDistribution,natalDignities,describeNatalPillar,describeNatalPlanet,describeNatalHouse,describeNatalAspect,NATAL_ASPECT_FILTERS} from './natal-learning.mjs';
-import {ASPECTS,TARGETS,mod,signed,angularDistance,zodiacLongitude,lahiriApprox,formatSign,signNames,localToUtc,isoDay,validateProfile} from './core.mjs';
+import {ASPECTS,BODY_IDS,TARGETS,mod,signed,angularDistance,zodiacLongitude,lahiriApprox,formatSign,signNames,localToUtc,isoDay,validateProfile} from './core.mjs';
 export {ASPECTS,formatSign,localToUtc,validateProfile,describeEvent,describeAspectPair,PLANET_ROLES,DISCLAIMER,searchCities,normalizePlace,houseOf,layoutPlanetLabels,MIN_LABEL_SPACING_DEGREES,groupWheelPlanets,formatSignExact,formatOrbExact,filterNatalAspects,natalDistribution,natalDignities,describeNatalPillar,describeNatalPlanet,describeNatalHouse,describeNatalAspect,NATAL_ASPECT_FILTERS,selectHouseSystem,HOUSE_SYSTEMS};
-export const BODIES=['Sun','Moon','Mercury','Venus','Mars','Jupiter','Saturn','Uranus','Neptune','Pluto'];
+// Keep the mutable browser export independent of the shared body order.
+export const BODIES = [...BODY_IDS];
+const CONTACT_ANGLES = ASPECTS.map(({angle}) => angle);
 export const BODY_FR={Sun:'Soleil',Moon:'Lune',Mercury:'Mercure',Venus:'Vénus',Mars:'Mars',Jupiter:'Jupiter',Saturn:'Saturne',Uranus:'Uranus',Neptune:'Neptune',Pluto:'Pluton'};
 /* Automatic transit orbs: editorial astrological conventions, not astronomical constants. */
 export const TRANSIT_ORB_POLICY=Object.freeze({Sun:2,Moon:1,Mercury:1.5,Venus:1.5,Mars:1.5,Jupiter:2,Saturn:2,Uranus:1.5,Neptune:1.5,Pluto:1.5});
@@ -189,7 +191,7 @@ export function upcomingMoonPhases(start,zone='UTC',mode='tropical'){
  * Only call on explicit detail selection; never for every contact in a feed.
  */
 export function transitContactWindow(profile,instant,body,natal,angle,mode='tropical'){
-  if(!BODIES.includes(body)||!BODIES.includes(natal)||![0,60,90,120,180].includes(angle))
+  if(!BODIES.includes(body)||!BODIES.includes(natal)||!CONTACT_ANGLES.includes(angle))
     throw new Error('Contact astrologique inconnu');
   if(!['tropical','sidereal'].includes(mode))throw new Error('Zodiaque inconnu');
   const date=instant instanceof Date?new Date(instant):new Date(String(instant));

@@ -20,7 +20,7 @@ Le host JS résout les heures civiles IANA, les folds et le midi local avant con
 
 ## Inventaire de l'API JavaScript actuelle
 
-- astro/core.mjs : mod, signed, angularDistance, ASPECTS, TARGETS, lahiriApprox, zodiacLongitude, signNames, locationLabel, formatSign, wallFields, localToUtc, isoDay, validateProfile.
+- astro/core.mjs : mod, signed, angularDistance, BODY_IDS, ASPECTS, TARGETS, lahiriApprox, zodiacLongitude, signNames, locationLabel, formatSign, wallFields, localToUtc, isoDay, validateProfile.
 - astro/runtime.mjs : BODIES, BODY_FR, TRANSIT_ORB_POLICY, automaticTransitOrb, tropicalLongitude, longitude, natalChart, transitSnapshot, moonPhase, dailySky, sunSignIngress, moonSignChanges, upcomingMoonPhases, transitContactWindow, compositeMidpoints, secondaryProgressions, calculateMonth. Réexporte aussi les fonctions de présentation et de domaine listées ci-dessous.
 - astro/natal.mjs : tropicalHouses, houseOf, natalAspects, HOUSE_SYSTEMS, selectHouseSystem.
 - astro/chart-layout.mjs : MIN_LABEL_SPACING_DEGREES, layoutPlanetLabels, groupWheelPlanets.
@@ -28,6 +28,8 @@ Le host JS résout les heures civiles IANA, les folds et le midi local avant con
 - astro/places.mjs : GEOCODING_PROVIDER, GEOCODING_ENDPOINT, normalizePlace, searchCities.
 - astro/interpretations.mjs : PLANET_THEMES, ASPECT_THEMES, DISCLAIMER, describeEvent.
 - astro/aspect-readings.mjs : ASPECT_BODIES, ASPECT_NAMES, PLANET_ROLES, ASPECT_MODES, describeAspectPair.
+
+The JavaScript core owns the frozen `BODY_IDS` order and the five major `ASPECTS`. The runtime keeps a separate mutable `BODIES` copy for compatibility. Contact angles use the undirected 0–180° range. Only exact event searches use the additional mirrored targets on the 360° circle. [Catalog tests](../tests/engine-catalog.test.mjs) pin the order, labels, glyphs and angles independently.
 
 La frontière navigateur window.ASTRA_ENGINE est définie en fin de runtime.mjs. Elle reste intacte, notamment le stockage astra-public-v1 et les chaînes françaises. Aucun export JS n'est supprimé.
 

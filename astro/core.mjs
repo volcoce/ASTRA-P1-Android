@@ -2,6 +2,11 @@
 export const mod = (x, n=360) => ((x%n)+n)%n;
 export const signed = x => mod(x+180)-180;
 export const angularDistance = (a,b) => Math.abs(signed(a-b));
+// Pair keys, natal distributions and chart positions share this order.
+export const BODY_IDS = Object.freeze([
+  'Sun', 'Moon', 'Mercury', 'Venus', 'Mars', 'Jupiter', 'Saturn', 'Uranus', 'Neptune', 'Pluto',
+]);
+
 export const ASPECTS = [
   {angle:0,name:'Conjonction',glyph:'☌'},
   {angle:60,name:'Sextile',glyph:'⚹'},
@@ -9,11 +14,13 @@ export const ASPECTS = [
   {angle:120,name:'Trigone',glyph:'△'},
   {angle:180,name:'Opposition',glyph:'☍'}
 ];
-export const TARGETS = [
-  {angle:0,aspect:0},{angle:60,aspect:60},{angle:90,aspect:90},
-  {angle:120,aspect:120},{angle:180,aspect:180},
-  {angle:240,aspect:120},{angle:270,aspect:90},{angle:300,aspect:60}
-];
+// Exact event searches need both directions, except at conjunction and opposition.
+export const TARGETS = ASPECTS.flatMap(({angle}) => {
+  const direct = {angle, aspect: angle};
+  if (angle === 0 || angle === 180) return [direct];
+  return [direct, {angle: 360 - angle, aspect: angle}];
+}).sort((a, b) => a.angle - b.angle);
+
 export function lahiriApprox(date) {
   // Polynomial interpolated against Swiss Ephemeris Lahiri at 1900, J2000, 2050.
   // APPROXIMATE: not authoritative for a publishable sidereal ephemeris.

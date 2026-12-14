@@ -3,8 +3,10 @@
  * transit-to-natal contacts supported by ASTRA's five major aspects.
  * No calculated position, event, personal data or causal claim is stored here.
  */
-export const ASPECT_BODIES=Object.freeze(['Sun','Moon','Mercury','Venus','Mars','Jupiter','Saturn','Uranus','Neptune','Pluto']);
-export const ASPECT_NAMES=Object.freeze(['Conjonction','Sextile','Carré','Trigone','Opposition']);
+import {ASPECTS, BODY_IDS} from './core.mjs';
+
+export const ASPECT_BODIES = BODY_IDS;
+export const ASPECT_NAMES = Object.freeze(ASPECTS.map(({name}) => name));
 
 export const PLANET_ROLES=Object.freeze({
   Sun: {name:'Soleil',focus:'l’affirmation de soi',moving:'la visibilité et les choix personnels',natal:'la construction de l’identité'},
@@ -67,13 +69,16 @@ const PAIR_TOPICS=Object.freeze({
   'Uranus-Pluto':'la rupture avec l’ancien et la refonte des structures',
   'Neptune-Pluto':'les idéaux collectifs et les remises en question radicales'
 });
-export const ASPECT_MODES=Object.freeze({
-  Conjonction:{angle:0,label:'la conjonction',action:'fait converger les fonctions des deux astres',nuance:'L’association peut intensifier une qualité, mais aussi rendre plus difficile la prise de recul.',question:'Comment relier ces deux registres sans que l’un absorbe l’autre ?'},
-  Sextile:{angle:60,label:'le sextile',action:'ouvre une possibilité de coopération',nuance:'Cette facilité demande généralement une initiative pour devenir une ressource.',question:'Quel geste concret aiderait ces deux registres à coopérer ?'},
-  Carré:{angle:90,label:'le carré',action:'fait apparaître une friction entre deux fonctions',nuance:'La tension n’est pas une fatalité : elle demande d’identifier des besoins différents et un ajustement.',question:'Quelle contradiction apparaît, et quel ajustement serait possible ?'},
-  Trigone:{angle:120,label:'le trigone',action:'suggère une circulation plus fluide entre les fonctions',nuance:'Une aisance symbolique n’équivaut pas à un résultat automatique : elle peut aussi installer des habitudes.',question:'Quelle ressource semble naturelle, et comment l’utiliser consciemment ?'},
-  Opposition:{angle:180,label:'l’opposition',action:'met en regard deux pôles symboliques',nuance:'La recherche d’équilibre importe plus que le choix d’un camp ; chaque fonction peut éclairer l’autre.',question:'Comment donner une place aux deux pôles sans les confondre ?'}
-});
+const ASPECT_TEXT = {
+  Conjonction:{label:'la conjonction',action:'fait converger les fonctions des deux astres',nuance:'L’association peut intensifier une qualité, mais aussi rendre plus difficile la prise de recul.',question:'Comment relier ces deux registres sans que l’un absorbe l’autre ?'},
+  Sextile:{label:'le sextile',action:'ouvre une possibilité de coopération',nuance:'Cette facilité demande généralement une initiative pour devenir une ressource.',question:'Quel geste concret aiderait ces deux registres à coopérer ?'},
+  Carré:{label:'le carré',action:'fait apparaître une friction entre deux fonctions',nuance:'La tension n’est pas une fatalité : elle demande d’identifier des besoins différents et un ajustement.',question:'Quelle contradiction apparaît, et quel ajustement serait possible ?'},
+  Trigone:{label:'le trigone',action:'suggère une circulation plus fluide entre les fonctions',nuance:'Une aisance symbolique n’équivaut pas à un résultat automatique : elle peut aussi installer des habitudes.',question:'Quelle ressource semble naturelle, et comment l’utiliser consciemment ?'},
+  Opposition:{label:'l’opposition',action:'met en regard deux pôles symboliques',nuance:'La recherche d’équilibre importe plus que le choix d’un camp ; chaque fonction peut éclairer l’autre.',question:'Comment donner une place aux deux pôles sans les confondre ?'}
+};
+export const ASPECT_MODES = Object.freeze(Object.fromEntries(
+  ASPECTS.map(({name, angle}) => [name, {angle, ...ASPECT_TEXT[name]}])
+));
 
 function pairKey(a,b){
   const ai=ASPECT_BODIES.indexOf(a),bi=ASPECT_BODIES.indexOf(b);
