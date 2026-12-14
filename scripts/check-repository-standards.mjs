@@ -11,6 +11,10 @@ const requiredDocuments = [
   'DESIGN.md',
   'CHANGELOG.md',
 ];
+const additionalContractDocuments = [
+  'docs/rust-core-contract.md',
+  'docs/maintenance-inventory.md',
+];
 const errors = [];
 const requiredCommands = ['dev', 'bundle', 'lint:css', 'test', 'test:ui'];
 const packageJson = JSON.parse(readFileSync('package.json', 'utf8'));
@@ -21,7 +25,7 @@ for (const name of requiredCommands) {
 }
 
 
-for (const filename of requiredDocuments) {
+for (const filename of [...requiredDocuments, ...additionalContractDocuments]) {
   if (!existsSync(filename)) {
     errors.push(`Missing required document: ${filename}`);
     continue;
@@ -43,6 +47,36 @@ for (const filename of requiredDocuments) {
       errors.push(`Broken relative document link in ${filename}: ${target}`);
     }
   }
+}
+
+// Derive the developer commands from README rather than maintaining a second
+// manually curated list of their documentation requirements.
+const readme = readFileSync('README.md', 'utf8');
+for (const name of requiredCommands) {
+  const command = name === 'test' ? 'npm test' : `npm run ${name}`;
+  if (!readme.includes(`\`${command}\``)) {
+    errors.push(`README.md does not document required command: ${command}`);
+  }
+}
+if (!readme.includes('npm ci')) {
+  errors.push('README.md must document clean locked installation with npm ci');
+}
+
+// Validate the real paths declared by the canonical architecture ownership map.
+// This does not guess whether individual imports follow those boundaries.
+const architecture = readFileSync('ARCHITECTURE.md', 'utf8');
+const ownedPaths = [...architecture.matchAll(/^\\|\\s*\`([^\`]+\\/)\`\\s*\\|/gm)].map((match) => match[1]);
+if (ownedPaths.length < 5) errors.push('ARCHITECTURE.md has no usable module ownership table');
+for (const ownedPath of ownedPaths) {
+  if (!existsSync(ownedPath)) {
+    errors.push(`ARCHITECTURE.md describes missing module path: ${ownedPath}`);
+  }
+}
+
+const standardsWorkflow = readFileSync('.github/workflows/repository-standards.yml', 'utf8');
+if (!standardsWorkflow.includes('node scripts/check-repository-standards.mjs') ||
+    !standardsWorkflow.includes('PR_TITLE:')) {
+  errors.push('Repository-standards CI must run this gate with the PR title');
 }
 
 const title = process.env.PR_TITLE ?? '';
