@@ -1,4 +1,4 @@
-name: Repository standards
+name: Repository Standards
 
 on:
   pull_request:

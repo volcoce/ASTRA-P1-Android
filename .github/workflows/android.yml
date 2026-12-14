@@ -1,4 +1,4 @@
-name: ASTRA · Android Preview CI
+name: Android Preview
 on:
   push:
     branches: [main]
@@ -28,7 +28,7 @@ jobs:
           sha256sum runtime.bundle.js astra.bundle.css > "$RUNNER_TEMP/preview-assets/SHA256SUMS"
       - name: Share bundles with both consumers
         id: publish
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ASTRA-web-assets-${{ github.run_attempt }}
           path: ${{ runner.temp }}/preview-assets/
@@ -84,28 +84,28 @@ jobs:
         run: bash scripts/validate.sh matrix
       - name: Upload screen matrix
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ASTRA-P4-final-validation
           path: tests/artifacts/p4-final/
           if-no-files-found: warn
       - name: Upload responsive matrix
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ASTRA-P0-responsive-320-1920
           path: tests/artifacts/responsive/
           if-no-files-found: warn
       - name: Upload component catalog
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ASTRA-P2-component-catalog
           path: tests/artifacts/ui-catalog/
           if-no-files-found: warn
       - name: Upload accessibility report
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ASTRA-P1-UI-audit
           path: |
@@ -117,21 +117,21 @@ jobs:
         run: bash scripts/validate.sh visual
       - name: Upload smoke diagnostics
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ASTRA-smoke-diagnostics
           path: tests/artifacts/smoke-diagnostics/
           if-no-files-found: ignore
       - name: Upload visual report
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ASTRA-visual-test-report
           path: tests/artifacts/visual-report.json
           if-no-files-found: warn
       - name: Upload synthetic screenshots
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ASTRA-UI-regression-screenshots
           path: tests/artifacts/screenshots/*.png
@@ -153,7 +153,7 @@ jobs:
       - name: Install Android 17 SDK
         shell: bash
         run: bash scripts/validate.sh android-sdk
-      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
         with:
           gradle-version: '9.3.1'
       - name: Prepare the preview test signature
@@ -167,14 +167,14 @@ jobs:
         run: bash scripts/validate.sh android-evidence
       - name: Upload native unit test reports
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ASTRA-android-unit-tests
           path: app/build/test-results/testDebugUnitTest/
           if-no-files-found: warn
       - name: Upload preview APK pending final validation
         if: ${{ success() && steps.android.outcome == 'success' }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ASTRA-PREVIEW-debug-Android17-stable-signature
           path: app/build/outputs/apk/debug/*.apk
