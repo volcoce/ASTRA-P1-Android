@@ -78,8 +78,7 @@ pub fn tropical_houses(
     let a = phi.cos() * t.cos();
     let b = phi.cos() * t.sin() * e.cos() + phi.sin() * e.sin();
     let mut asc = norm((-a).atan2(b).to_degrees());
-    let east = -t.sin() * asc.to_radians().cos()
-        + t.cos() * e.cos() * asc.to_radians().sin();
+    let east = -t.sin() * asc.to_radians().cos() + t.cos() * e.cos() * asc.to_radians().sin();
     if east < 0.0 {
         asc = norm(asc + 180.0);
     }
