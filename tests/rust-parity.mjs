@@ -3,7 +3,7 @@ import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { mod, signed, angularDistance, lahiriApprox, zodiacLongitude } from '../astro/core.mjs';
 
-import { natalAspects, selectHouseSystem, houseOf } from '../astro/natal.mjs';
+import { natalAspects, selectHouseSystem, houseOf, tropicalHouses } from '../astro/natal.mjs';
 
 const file = new URL('../rust/target/wasm32-unknown-unknown/release/astra_core.wasm', import.meta.url);
 const { instance } = await WebAssembly.instantiate(await readFile(file), {});
@@ -99,4 +99,79 @@ test('R2.2: equal and whole-sign cusps and house membership match legacy JS', ()
   assert.equal(wasm.astra_house_of(0, 0, Infinity), 0);
   assert.equal(wasm.astra_house_of(0, 2, 0), 0);
   console.log(`ASTRA R2.2 cusp and membership comparisons: ${checked}`);
+});
+
+
+test('Placidus, ASC and MC agree with the existing JS engine across dates and latitudes', () => {
+  const fixtures = [
+    ['2006-08-22T07:23:00Z', 43.6045, 1.444, 5.4144312391291],
+    ['1994-05-12T16:40:00Z', 48.85, 2.35, 8.014798919353073],
+    ['2026-01-01T12:00:00Z', 40.7, -74, 18.743671574307402],
+    ['2000-06-01T00:00:00Z', -35, 149, 16.65213287099461],
+    ['1900-01-01T00:00:00Z', 0, 0, 0],
+    ['2100-12-31T23:59:59Z', 66.55, -179.999, 23.999],
+  ];
+  // Deterministic regression grid across the supported civil date range.
+  const epochs = [
+    '1900-01-01T00:00:00Z',
+    '1950-06-15T12:00:00Z',
+    '2000-01-01T12:00:00Z',
+    '2026-01-01T12:00:00Z',
+    '2050-06-15T00:00:00Z',
+    '2100-12-31T23:59:59Z',
+  ];
+  for (let i = 0; i < 128; i++) {
+    const latitude = ((i * 3719) % 13311) / 100 - 66.55;
+    const longitude = ((i * 7919) % 36000) / 100 - 180;
+    const gast = ((i * 1597) % 24000) / 1000;
+    fixtures.push([epochs[i % epochs.length], latitude, longitude, gast]);
+  }
+  for (const lat of [-89.999, -78, -66.56, 66.56, 78, 89.999]) {
+    fixtures.push(['2026-01-01T12:00:00Z', lat, 15, 18.7436715743]);
+  }
+
+  let checked = 0;
+  let placidus = 0;
+  let fallbacks = 0;
+  const angularDelta = (a, b) => Math.abs(mod(a - b + 180, 360) - 180);
+  for (const [iso, lat, lon, gast] of fixtures) {
+    const date = new Date(iso);
+    const expected = tropicalHouses(date, lat, lon, gast);
+    const args = [date.getTime(), lat, lon, gast];
+    const expectedValues = [
+      expected.ascendant,
+      expected.midheaven,
+      ...expected.cusps,
+      expected.polarFallback ? 1 : 0,
+    ];
+    expectedValues.forEach((value, field) => {
+      const actual = wasm.astra_tropical_house_value(...args, field);
+      assert.ok(Number.isFinite(actual), JSON.stringify({ iso, lat, lon, gast, field, actual }));
+      if (field === 14) {
+        assert.equal(actual, value, JSON.stringify({ iso, lat, lon, gast, field }));
+      } else {
+        assert.ok(
+          angularDelta(actual, value) <= 2e-6,
+          JSON.stringify({ iso, lat, lon, gast, field, actual, expected: value }),
+        );
+      }
+      checked++;
+    });
+    if (expected.polarFallback) fallbacks++;
+    else placidus++;
+  }
+
+  const epoch = Date.parse('2026-01-01T12:00:00Z');
+  for (const invalid of [
+    [NaN, 0, 0, 12, 0],
+    [epoch + 0.5, 0, 0, 12, 0],
+    [epoch, 90, 0, 12, 0],
+    [epoch, 0, 181, 12, 0],
+    [epoch, 0, 0, Infinity, 0],
+    [epoch, 0, 0, 12, 15],
+  ]) {
+    assert.ok(Number.isNaN(wasm.astra_tropical_house_value(...invalid)));
+  }
+  assert.ok(placidus > 0 && fallbacks > 0);
+  console.log(\`ASTRA Rust/JS house geometry: \${checked} comparisons (\${placidus} Placidus, \${fallbacks} polar fallback cases)\`);
 });
