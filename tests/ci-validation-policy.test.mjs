@@ -6,13 +6,64 @@ const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8'
 const workflows = readdirSync(new URL('../.github/workflows/', import.meta.url))
   .filter(name => /\.ya?ml$/.test(name));
 
-test('all workflows pin external actions by commit SHA', () => {
-  for (const name of workflows) {
-    const source = read('.github/workflows/' + name);
-    for (const [, action] of source.matchAll(/^\s*(?:-\s+)?uses:\s*(\S+)/gm)) {
-      if (!action.startsWith('./')) assert.match(action, /@[a-f0-9]{40}$/, name + ': ' + action);
+// Runtime baselines verified against upstream action.yml when adopting each
+// major. A new action or major requires review of its pinned manifest.
+const node24Minimum = new Map([
+  ['actions/checkout', 5],
+  ['actions/setup-node', 5],
+  ['actions/setup-python', 6],
+  ['actions/setup-java', 5],
+  ['actions/upload-artifact', 6],
+  ['actions/download-artifact', 7],
+  ['gradle/actions/setup-gradle', 5]
+]);
+
+test('workflows and composite actions use reviewed Node 24 release families and immutable pins', () => {
+  const sources = [
+    ...workflows.map(name => '.github/workflows/' + name),
+    ...readdirSync(new URL('../.github/actions/', import.meta.url), {recursive: true})
+      .filter(name => /(?:^|[\\/])action\.ya?ml$/.test(name))
+      .map(name => '.github/actions/' + name.replaceAll('\\', '/'))
+  ];
+  for (const path of sources) {
+    for (const [, action, comment = ''] of read(path).matchAll(/^\s*(?:-\s+)?uses:\s*(\S+)([^\r\n]*)/gm)) {
+      if (action.startsWith('./')) continue;
+      assert.match(action, /@[a-f0-9]{40}$/, path + ': ' + action);
+      const family = action.split('@')[0];
+      const minimum = node24Minimum.get(family);
+      assert.ok(minimum, 'Review runtime of new external action: ' + family);
+      const version = comment.match(/^\s*# v(\d+)(?:\.\d+){0,2}\s*$/);
+      assert.ok(version && Number(version[1]) >= minimum, path + ': expected reviewed Node 24 release of ' + family);
     }
   }
+});
+
+test('workflow display names are standardized and required job IDs remain stable', () => {
+  const expected = {
+    'android.yml': ['Android Preview', 'debug'],
+    'css-b6.yml': ['Historical Visual Regression', 'b6'],
+    'repository-standards.yml': ['Repository Standards', 'repository-standards'],
+    'rust-core.yml': ['Rust Core Parity', 'rust-core']
+  };
+  const names = new Set();
+  for (const filename of workflows) {
+    const source = read('.github/workflows/' + filename);
+    const name = source.match(/^name: (.+)$/m)?.[1];
+    assert.ok(name && !name.startsWith('ASTRA') && !names.has(name), filename);
+    names.add(name);
+    if (expected[filename]) {
+      assert.equal(name, expected[filename][0]);
+      assert.match(source, new RegExp('^  ' + expected[filename][1] + ':$', 'm'));
+    }
+  }
+  assert.equal(names.size, workflows.length);
+});
+
+test('shared artifact restore fails on digest mismatch before verifying bundle checksums', () => {
+  const restore = read('.github/actions/restore-web-assets/action.yml');
+  assert.match(restore, /digest-mismatch: error/);
+  assert.match(restore, /sha256sum --check --strict SHA256SUMS/);
+  assert.ok(restore.indexOf('digest-mismatch: error') < restore.indexOf('sha256sum --check'));
 });
 
 test('current Android, Rust and repository workflows target main without path filters', () => {

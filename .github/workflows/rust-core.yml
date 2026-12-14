@@ -1,4 +1,4 @@
-name: ASTRA · Rust core parity
+name: Rust Core Parity
 on:
   pull_request:
     branches: [main]

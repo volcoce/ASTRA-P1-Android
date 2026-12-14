@@ -41,7 +41,7 @@ Open http://127.0.0.1:4173/. Bundles are generated on startup; restart after cha
 
 ### Reproduce current-version CI from a clean clone
 
-The shared [validation script](scripts/validate.sh) is the source of truth for the commands used by Android Preview, Rust core parity and Repository standards. Use Ubuntu 24.04 (or an equivalent Linux environment) with Bash and GNU utilities. On Windows, use an Ubuntu WSL environment with the Linux toolchains installed there. Install Git, Node.js 24.15+ (24 series), Python 3.12 with venv, rustup, JDK 17, Gradle 9.3.1 and Android command-line tools; set `JAVA_HOME` and `ANDROID_HOME` appropriately. The script installs locked npm dependencies, the pinned Python/browser packages, Rust 1.85.1 and its components, and the Android 37.0 platform/build-tools. SDK installation accepts the SDK licenses; Chromium OS dependency installation may require sudo.
+The shared [validation script](scripts/validate.sh) is the source of truth for the commands used by Android Preview, Rust Core Parity and Repository Standards. Use Ubuntu 24.04 (or an equivalent Linux environment) with Bash and GNU utilities. On Windows, use an Ubuntu WSL environment with the Linux toolchains installed there. Install Git, Node.js 24.15+ (24 series), Python 3.12 with venv, rustup, JDK 17, Gradle 9.3.1 and Android command-line tools; set `JAVA_HOME` and `ANDROID_HOME` appropriately. The script installs locked npm dependencies, the pinned Python/browser packages, Rust 1.85.1 and its components, and the Android 37.0 platform/build-tools. SDK installation accepts the SDK licenses; Chromium OS dependency installation may require sudo.
 
 ```bash
 git clone https://github.com/volcoce/Astra.git
@@ -60,7 +60,7 @@ The historical [B6 audit](docs/css-b6-validation.md) remains a separate immutabl
 
 ### Browser integration tests
 
-The browser suite uses Python **3.12**, Playwright **1.56.0**, Pillow **11.3.0** and the Playwright-managed Chromium build, matching Android Preview CI. Install the pinned tools in an isolated environment before invoking `npm run test:ui`:
+The browser suite uses Python **3.12**, Playwright **1.56.0**, Pillow **11.3.0** and the Playwright-managed Chromium build, matching Android Preview. Install the pinned tools in an isolated environment before invoking `npm run test:ui`:
 
 ```bash
 npm ci
