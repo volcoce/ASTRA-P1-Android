@@ -60,6 +60,8 @@ Preserve the `astra-public-v1` data format, offline behavior, birth-time uncerta
 
 Update documentation **where the rule is owned**. README owns onboarding commands, this file owns contribution rules, ARCHITECTURE owns component boundaries, UI_ARCHITECTURE owns interaction contracts, DESIGN owns visual requirements, SECURITY owns disclosure instructions, and AGENTS owns concise agent execution rules. Cross-reference instead of copying.
 
+**Documentation maintenance gate:** any PR that changes public behavior, developer commands, module ownership, data contracts, security assumptions, CI/CD or release behavior must update its owning document in the same PR. The repository-standards workflow automatically verifies required files, internal document links, current repository URLs, declared npm commands and PR titles. Human review remains necessary to verify the meaning and correctness of documentation; an automated check cannot infer architectural intent. CHANGELOG is updated for user-visible releases, not rewritten on every commit.
+
 Historical project plans are evidence, not the current source of truth. If a historical statement contradicts a current contract, correct the current source and document the migration.
 
 ## Definition of done
