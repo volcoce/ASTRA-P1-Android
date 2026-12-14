@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
 const requiredDocuments = [
@@ -11,6 +11,10 @@ const requiredDocuments = [
   'DESIGN.md',
   'CHANGELOG.md',
 ];
+const additionalContractDocuments = [
+  'docs/rust-core-contract.md',
+  'docs/maintenance-inventory.md',
+];
 const errors = [];
 const requiredCommands = ['dev', 'bundle', 'lint:css', 'test', 'test:ui'];
 const packageJson = JSON.parse(readFileSync('package.json', 'utf8'));
@@ -21,7 +25,7 @@ for (const name of requiredCommands) {
 }
 
 
-for (const filename of requiredDocuments) {
+for (const filename of [...requiredDocuments, ...additionalContractDocuments]) {
   if (!existsSync(filename)) {
     errors.push(`Missing required document: ${filename}`);
     continue;
@@ -43,6 +47,64 @@ for (const filename of requiredDocuments) {
       errors.push(`Broken relative document link in ${filename}: ${target}`);
     }
   }
+}
+
+// Derive the developer commands from README rather than maintaining a second
+// manually curated list of their documentation requirements.
+const readme = readFileSync('README.md', 'utf8');
+for (const name of requiredCommands) {
+  const command = name === 'test' ? 'npm test' : `npm run ${name}`;
+  if (!readme.includes(`\`${command}\``)) {
+    errors.push(`README.md does not document required command: ${command}`);
+  }
+}
+if (!readme.includes('npm ci')) {
+  errors.push('README.md must document clean locked installation with npm ci');
+}
+
+// Validate the real paths declared by the canonical architecture ownership map.
+// This does not guess whether individual imports follow those boundaries.
+// The CI workflow owns the browser dependency pins; README must follow them.
+const androidWorkflow = readFileSync('.github/workflows/android.yml', 'utf8');
+const browserDependencies = androidWorkflow.match(/^\s*python -m pip install ([^\r\n]+)/m);
+if (!browserDependencies) {
+  errors.push('Android CI must declare pinned browser test dependencies');
+} else {
+  for (const dependency of browserDependencies[1].trim().split(/\s+/)) {
+    if (!/^[A-Za-z0-9._-]+==[0-9][A-Za-z0-9._-]*$/.test(dependency) ||
+        !readme.includes(dependency)) {
+      errors.push('README.md must document the CI browser dependency pin: ' + dependency);
+    }
+  }
+}
+
+const architecture = readFileSync('ARCHITECTURE.md', 'utf8');
+const ownedPaths = [...architecture.matchAll(/^\|\s*`([^`]+\/)`\s*\|/gm)].map((match) => match[1]);
+if (ownedPaths.length < 5) errors.push('ARCHITECTURE.md has no usable module ownership table');
+for (const ownedPath of ownedPaths) {
+  if (!existsSync(ownedPath)) {
+    errors.push(`ARCHITECTURE.md describes missing module path: ${ownedPath}`);
+  }
+}
+
+// Guard the static JavaScript astronomy import boundary without a new parser or
+// dependency. The browser bridge remains in astro/runtime.mjs by design.
+for (const filename of readdirSync('astro').filter((name) => name.endsWith('.mjs'))) {
+  const source = readFileSync('astro/' + filename, 'utf8');
+  for (const match of source.matchAll(/^\s*import\s+(?:[^'"\n]*?\s+from\s+)?['"]([^'"]+)['"]/gm)) {
+    const specifier = match[1];
+    if (specifier === 'astronomy-engine') continue;
+    if (!specifier.startsWith('./') || specifier.includes('..') ||
+        !specifier.endsWith('.mjs') || !existsSync(resolve('astro', specifier))) {
+      errors.push('astro/' + filename + ' imports outside the engine boundary: ' + specifier);
+    }
+  }
+}
+
+const standardsWorkflow = readFileSync('.github/workflows/repository-standards.yml', 'utf8');
+if (!standardsWorkflow.includes('node scripts/check-repository-standards.mjs') ||
+    !standardsWorkflow.includes('PR_TITLE:')) {
+  errors.push('Repository-standards CI must run this gate with the PR title');
 }
 
 const title = process.env.PR_TITLE ?? '';
