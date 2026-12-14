@@ -1,88 +1,92 @@
 # ASTRA
 
-**Ton atlas céleste personnel.** Application d’astrologie pour Android et navigateur, en français. Calculs astronomiques sur l’appareil, sans compte utilisateur.
+ASTRA is a private, experimental, offline-first astrology application for Android and the browser. The interface is currently in French. Astronomical computations run on the device; no user account is required.
 
-[![CI Android](https://github.com/volcoce/ASTRA-P1-Android/actions/workflows/android.yml/badge.svg?branch=main)](https://github.com/volcoce/ASTRA-P1-Android/actions/workflows/android.yml?query=branch%3Amain)
+[Android CI](https://github.com/volcoce/Astra/actions/workflows/android.yml) · [Rust CI](https://github.com/volcoce/Astra/actions/workflows/rust-core.yml) · [Engineering standards](CONTRIBUTING.md) · [Architecture](ARCHITECTURE.md)
 
-[**Télécharger l’APK Preview**](#android) · [Lancer sur ordinateur](#développement) · [Historique des versions](CHANGELOG.md)
+## Product
 
-## Fonctionnalités
+- **Today:** daily sky, lunar phases, sign changes and events.
+- **Calendar:** monthly views and personal events.
+- **Birth chart:** dynamic natal chart, planets, house systems, aspects and date comparisons.
+- **Settings:** birth profile, tropical/sidereal zodiac and appearance.
+- **Journal:** personal notes stored locally, alongside profile data and preferences.
 
-| Espace | Fonction |
-| --- | --- |
-| Ce jour | Ciel quotidien, phases et changements de signe de la Lune, événements. |
-| Calendrier | Vue mensuelle, phases lunaires, signes solaires et événements personnels. |
-| Mon ciel | Thème natal, roue interactive, planètes, maisons, aspects et comparaison de dates. |
-| Paramètres | Profil de naissance, préférences, système zodiacal et apparence. |
+The saved data format is `astra-public-v1`. Sidereal calculations use an approximate Lahiri ayanamsa. If the birth time is unknown, the application must not invent an ascendant or houses. Astrology interpretations are symbolic; astronomical precision and uncertainty must be represented accurately.
 
-Le journal personnel est accessible depuis les écrans concernés. ASTRA prend en charge les zodiaques tropical et sidéral (Lahiri approximatif), ainsi que la sauvegarde JSON des données locales.
+## Quick start
 
-## Android
-
-Version de développement : **0.8.17 Preview**.
-
-1. Ouvrir [Android CI sur la branche main](https://github.com/volcoce/ASTRA-P1-Android/actions/workflows/android.yml?query=branch%3Amain).
-2. Sélectionner une exécution réussie.
-3. Télécharger l’artifact `ASTRA-PREVIEW-debug-Android17-stable-signature`, extraire le ZIP et installer l’APK.
-
-Le dépôt est privé. L’APK Preview (`org.astra.publicapp.preview`) utilise une signature de test et n’est pas destiné à une distribution publique. Sauvegarder ses données avant toute désinstallation.
-
-## Développement
-
-Prérequis : Node.js **24.15 ou supérieur dans la série 24**, npm et un navigateur moderne.
+Requirements: Node.js **24.15+ (Node 24 series)**, npm and a modern browser.
 
 ```bash
-git clone https://github.com/volcoce/ASTRA-P1-Android.git
-cd ASTRA-P1-Android
-npm install
+git clone https://github.com/volcoce/Astra.git
+cd Astra
+npm ci
 npm run dev
 ```
 
-Ouvrir [http://127.0.0.1:4173/](http://127.0.0.1:4173/). Le serveur construit les bundles JavaScript et CSS au démarrage. Relancer après une modification des sources du moteur.
+Open http://127.0.0.1:4173/. Bundles are generated on startup; restart after changing astronomy engine sources.
 
-### Commandes
+## Common commands
 
-| Commande | Fonction |
+| Command | Purpose |
 | --- | --- |
-| `npm run dev` | Prévisualiser l’application. |
-| `npm test` | Exécuter les tests Node.js. |
-| `npm run check:css` | Contrôler et compiler les styles. |
-| `npm run bundle` | Générer les bundles JavaScript et CSS. |
-| `npm run test:ui` | Tester les parcours et composants dans le navigateur (Python, Playwright et Chromium requis). |
+| `npm ci` | Install exactly the locked npm dependencies. |
+| `npm run dev` | Run the local browser preview. |
+| `npm run bundle` | Build JavaScript and CSS assets. |
+| `npm run lint:css` | Validate CSS and source ownership. |
+| `npm test` | Run Node.js tests. |
+| `npm run test:ui` | Run browser integration tests (Python/Playwright required). |
+| `node scripts/check-repository-standards.mjs` | Validate onboarding documents and repository conventions. |
 
-La CI exécute également les tests visuels et les contrôles Android. Pour compiler l’APK localement, utiliser JDK 17, Gradle 9.3.1 et le SDK Android 37 (build-tools 37.0.0), puis :
+### Rust core
+
+The Rust core contains pure geometry and compatibility calculations. **It is not the active application engine yet.** The current JavaScript runtime remains authoritative for production behavior.
+
+Requirements: Rust **1.85.1** with `rustfmt`, `clippy` and the `wasm32-unknown-unknown` target.
 
 ```bash
+cd rust
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+cargo build --workspace --locked --release --target wasm32-unknown-unknown
+cd ..
+node --test tests/rust-parity.mjs
+```
+
+The parity tests compare compiled Rust/WASM with the legacy JavaScript engine. The compatibility ABI is experimental and must not be used by the app without a reviewed integration plan.
+
+## Android preview
+
+Additional requirements: JDK **17**, Gradle **9.3.1**, Android SDK **37** and build-tools **37.0.0**. Build the web assets before building Android.
+
+```bash
+npm ci
 npm run bundle
 base64 -d < ci/astra-preview-test-signing.p12.b64 > ci/astra-preview-test-signing.p12
 gradle --no-daemon :app:assembleDebug :app:lintDebug :app:testDebugUnitTest
 ```
 
-## Architecture
+The signing file is **for local and CI test builds only**. Never reuse the preview signing material for production. The preview package ID is `org.astra.publicapp.preview`.
 
-```text
-astro/                  Moteur astronomique et interprétations
-app/src/main/assets/    Interface web (HTML, CSS, JavaScript)
-app/src/main/java/      Conteneur Android WebView
-scripts/                Compilation et serveur local
-tests/                  Tests et contrôles de régression
-ci/                     Signature de test
-.github/workflows/      Intégration continue et APK
-```
+To download an existing preview APK, open the [Android workflow](https://github.com/volcoce/Astra/actions/workflows/android.yml), select a successful run on `main`, and download the `ASTRA-PREVIEW-debug-Android17-stable-signature` artifact. Back up local application data before uninstalling.
 
-L’interface utilise JavaScript natif, sans framework. Les sources CSS sont ordonnées dans `scripts/css-sources.mjs` et compilées dans une seule feuille `astra.bundle.css`. Les bundles générés ne sont pas versionnés.
+## Repository navigation
 
-## Documentation
+| Entry point | Source of truth |
+| --- | --- |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Components, boundaries and ownership. |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Engineering standards and change workflow. |
+| [AGENTS.md](AGENTS.md) | Self-contained operational instructions for coding agents. |
+| [UI_ARCHITECTURE.md](UI_ARCHITECTURE.md) | UX structure, accessibility and navigation. |
+| [DESIGN.md](DESIGN.md) | Visual design requirements. |
+| [docs/rust-core-contract.md](docs/rust-core-contract.md) | Typed Rust core contract and numeric constraints. |
+| [CHANGELOG.md](CHANGELOG.md) | Version history, maintained at release time. |
+| [SECURITY.md](SECURITY.md) | Vulnerability reporting and security boundaries. |
 
-- [Architecture UI](UI_ARCHITECTURE.md) — écrans, navigation et composants.
-- [Design](DESIGN.md) — principes graphiques et ergonomiques.
-- [Contribution](AGENTS.md) — règles techniques du projet.
-- [Changelog](CHANGELOG.md) — historique des évolutions.
+## Data, dependencies and distribution
 
-## Données et limites
+Data stays on the device unless explicitly exported. JSON backups may contain sensitive personal data. City lookup uses Open-Meteo Geocoding; no account or cloud synchronization is implemented. Generated CSS and JavaScript bundles are not tracked in Git.
 
-Les profils, préférences, événements et journaux sont stockés localement (`astra-public-v1`). La recherche de villes utilise Open-Meteo Geocoding ; aucune synchronisation cloud n’est implémentée. Les exports JSON peuvent contenir des données personnelles.
-
-Les calculs sidéraux et certains cas astronomiques ou de fuseaux historiques nécessitent encore une validation. Sans heure de naissance, les maisons et l’Ascendant ne sont pas calculés. Les interprétations astrologiques sont symboliques.
-
-**Projet privé et expérimental**, sans licence open source déclarée. Avant toute publication, auditer l’historique Git, les conditions d’utilisation des services externes et la signature Android.
+The repository is private and has no declared open-source license. Preview builds are not production releases. Validate release provenance, legal dependencies, signing keys, accessibility and physical-device behavior before any public distribution.
