@@ -196,7 +196,7 @@ mod tests {
 
     fn known(utc: &str) -> BirthTime {
         let unix_ms = match utc {
-            "2006" => 1_156_234_980_000,
+            "2006" => 1_156_231_380_000,
             "1994" => 768_760_800_000,
             "2026" => 1_767_268_800_000,
             "2000" => 959_817_600_000,
@@ -206,7 +206,7 @@ mod tests {
     }
 
     fn angular_error(a: f64, b: f64) -> f64 {
-        norm(a - b + 180.0).min(norm(b - a + 180.0))
+        (norm(a - b + 180.0) - 180.0).abs()
     }
 
     #[test]
