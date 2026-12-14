@@ -64,6 +64,20 @@ if (!readme.includes('npm ci')) {
 
 // Validate the real paths declared by the canonical architecture ownership map.
 // This does not guess whether individual imports follow those boundaries.
+// The CI workflow owns the browser dependency pins; README must follow them.
+const androidWorkflow = readFileSync('.github/workflows/android.yml', 'utf8');
+const browserDependencies = androidWorkflow.match(/^\s*python -m pip install ([^\r\n]+)/m);
+if (!browserDependencies) {
+  errors.push('Android CI must declare pinned browser test dependencies');
+} else {
+  for (const dependency of browserDependencies[1].trim().split(/\s+/)) {
+    if (!/^[A-Za-z0-9._-]+==[0-9][A-Za-z0-9._-]*$/.test(dependency) ||
+        !readme.includes(dependency)) {
+      errors.push('README.md must document the CI browser dependency pin: ' + dependency);
+    }
+  }
+}
+
 const architecture = readFileSync('ARCHITECTURE.md', 'utf8');
 const ownedPaths = [...architecture.matchAll(/^\|\s*`([^`]+\/)`\s*\|/gm)].map((match) => match[1]);
 if (ownedPaths.length < 5) errors.push('ARCHITECTURE.md has no usable module ownership table');
