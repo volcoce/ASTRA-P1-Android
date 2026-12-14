@@ -36,12 +36,7 @@ jobs:
       - name: Installer le moteur astronomique et construire le bundle hors ligne
         id: bundle
         run: |
-          if [ -f package-lock.json ]; then
-            npm ci --no-audit --no-fund
-          else
-            echo '::warning::No tracked package-lock.json; dependency resolution is not fully reproducible.'
-            npm install --no-audit --no-fund
-          fi
+          npm ci --no-audit --no-fund
           npm run bundle
           test -s app/src/main/assets/runtime.bundle.js
           test -s app/src/main/assets/astra.bundle.css

@@ -31,7 +31,7 @@ Do not create a new abstraction, dependency, configuration source or framework w
 - Name modules and functions by purpose, not by old project stage labels.
 - Keep platform dependencies outside pure astronomical/domain calculations.
 - Avoid hard-coded values without a named constant and a documented rationale.
-- Lock dependency versions and toolchains; justify additions and removals in the PR.
+- Lock dependency versions and toolchains. Explain additions and removals in the PR. Commit npm dependency changes together with `package-lock.json`. CI uses `npm ci` and must fail if the lockfile is missing or inconsistent with the manifest.
 - Use the existing configuration owner rather than creating duplicate config files.
 - Keep secrets out of tracked data, tests and logs. Test-only signing material must never be treated as a production secret.
 - Remove abandoned files, duplicated documentation and obsolete comments only after checking references and supported behavior.
