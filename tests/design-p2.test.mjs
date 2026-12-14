@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const asset=name=>readFileSync(new URL('../app/src/main/assets/'+name,import.meta.url),'utf8');
 const app=asset('app.js'),html=asset('index.html');
-const p2=asset('astra-p2-navigation.css'),p1=asset('astra-p1-screens.css');
+const p2=asset('astra-p2-navigation.css');
 const components=asset('astra-components.css'),solar=asset('solar-ribbon.css');
 test('P2 sub-screen stylesheet is loaded after P0 and P1',()=>{
   const links=['astra-tokens.css','astra-components.css','astra-p1-screens.css','astra-p2-navigation.css'];

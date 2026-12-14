@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const read=name=>readFileSync(new URL('../app/src/main/assets/'+name,import.meta.url),'utf8');
-const app=read('app.js'),html=read('index.html'),p1=read('astra-p1-screens.css');
+const app=read('app.js'),p1=read('astra-p1-screens.css');
 const solar=read('solar-ribbon.css');
 const slice=(start,end)=>app.slice(app.indexOf(start),app.indexOf(end,app.indexOf(start)));
 test('P1 theme layer loads last after P0 semantic tokens and components',()=>{
