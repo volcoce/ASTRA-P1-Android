@@ -173,5 +173,5 @@ test('Placidus, ASC and MC agree with the existing JS engine across dates and la
     assert.ok(Number.isNaN(wasm.astra_tropical_house_value(...invalid)));
   }
   assert.ok(placidus > 0 && fallbacks > 0);
-  console.log(\`ASTRA Rust/JS house geometry: \${checked} comparisons (\${placidus} Placidus, \${fallbacks} polar fallback cases)\`);
+  console.log(`ASTRA Rust/JS house geometry: ${checked} comparisons (${placidus} Placidus, ${fallbacks} polar fallback cases)`);
 });
