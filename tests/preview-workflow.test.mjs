@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 const workflow = read('.github/workflows/android.yml');
 const restore = read('.github/actions/restore-web-assets/action.yml');
+const validation = read('scripts/validate.sh');
 function job(name) {
   const block = workflow.split('\n  ' + name + ':\n')[1];
   assert.ok(block, 'Missing job ' + name);
@@ -13,11 +14,12 @@ function job(name) {
 
 test('preview consumers restore the same build before testing or packaging', () => {
   const producer = job('assets');
-  assert.equal(workflow.match(/npm run bundle\b/g)?.length, 1);
-  assert.ok(producer.includes('npm run bundle'));
+  assert.equal(workflow.match(/bash scripts\/validate\.sh assets\b/g)?.length, 1);
+  assert.ok(producer.includes('bash scripts/validate.sh assets'));
+  assert.match(validation, /assets\)\s+npm run bundle/);
   assert.ok(producer.includes('sha256sum runtime.bundle.js astra.bundle.css'));
   assert.ok(producer.includes('steps.publish.outputs.artifact-id'));
-  for (const [name, command] of [['web', 'npm test'], ['android', ':app:assembleDebug']]) {
+  for (const [name, command] of [['web', 'bash scripts/validate.sh engine'], ['android', 'bash scripts/validate.sh android-build']]) {
     const source = job(name);
     assert.match(source, /^    needs: assets$/m);
     const index = source.indexOf('uses: ./.github/actions/restore-web-assets');

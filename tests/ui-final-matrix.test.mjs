@@ -10,7 +10,8 @@ test('P4 final matrix is mandatory and publishes diagnostics even on failure',()
  assert.equal((rows.match(/^    \('/gm)||[]).length,11);
  assert.match(matrix,/set\(actual\)!=expected or len\(actual\)!=EXPECTED/);
  assert.match(matrix,/if report\['failures'\]:/);
- assert.match(ci,/run: python tests\/ui-final-matrix\.py/);
+ assert.match(ci,/run: bash scripts\/validate\.sh matrix/);
+ assert.match(read('scripts/validate.sh'),/matrix\)\s+python tests\/ui-final-matrix\.py/);
  assert.match(ci,/if: always\(\)[\s\S]*name: ASTRA-P4-final-validation/);
  assert.match(matrix,/axe\.run/);
  assert.match(matrix,/astra\.bundle\.css/);

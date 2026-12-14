@@ -20,11 +20,9 @@ jobs:
           node-version: '24'
       - name: Build locked web assets
         run: |
-          npm ci --no-audit --no-fund
-          npm run bundle
+          bash scripts/validate.sh dependencies
+          bash scripts/validate.sh assets
           cd app/src/main/assets
-          test -s runtime.bundle.js
-          test -s astra.bundle.css
           mkdir -p "$RUNNER_TEMP/preview-assets"
           cp runtime.bundle.js astra.bundle.css "$RUNNER_TEMP/preview-assets/"
           sha256sum runtime.bundle.js astra.bundle.css > "$RUNNER_TEMP/preview-assets/SHA256SUMS"
@@ -46,23 +44,17 @@ jobs:
         with:
           node-version: '24'
       - name: Install locked test dependencies
-        run: npm ci --no-audit --no-fund
+        run: bash scripts/validate.sh dependencies
       - uses: ./.github/actions/restore-web-assets
         id: restore
         with:
           artifact-id: ${{ needs.assets.outputs.artifact-id }}
       - name: Lint CSS and check style ownership
         if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
-        run: npm run lint:css
+        run: bash scripts/validate.sh lint-css
       - name: Test the engine and reject preset data
         if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
-        run: |
-          npm test
-          node --check app/src/main/assets/app.js
-          if grep -R -E 'ASTRA_FORECASTS|p1-data.js|data.js.gz|PRESET=' app/src/main/assets astro; then
-            echo 'Preview assets must not contain historical precomputed data.'
-            exit 1
-          fi
+        run: bash scripts/validate.sh engine
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         id: python
         if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
@@ -71,27 +63,25 @@ jobs:
       - name: Install pinned Chromium test dependencies
         id: browser
         if: ${{ !cancelled() && steps.python.outcome == 'success' }}
-        run: |
-          python -m pip install playwright==1.56.0 Pillow==11.3.0
-          python -m playwright install --with-deps chromium
+        run: bash scripts/validate.sh browser-install --with-deps
       - name: Test chart, modes and journal in Chromium
         id: smoke
         if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
         env:
           ASTRA_SCREENSHOT_DIR: tests/artifacts/screenshots
-        run: python tests/ui-smoke.py
+        run: bash scripts/validate.sh smoke
       - name: Check layout and accessibility
         if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
-        run: python tests/ui-referential.py
+        run: bash scripts/validate.sh referential
       - name: Test the component catalog
         if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
-        run: python tests/ui-catalog.py
+        run: bash scripts/validate.sh catalog
       - name: Check responsive layouts from 320 to 1920 px
         if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
-        run: python tests/ui-responsive.py
+        run: bash scripts/validate.sh responsive
       - name: Validate all 154 screen configurations
         if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
-        run: python tests/ui-final-matrix.py
+        run: bash scripts/validate.sh matrix
       - name: Upload screen matrix
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -124,7 +114,7 @@ jobs:
           if-no-files-found: warn
       - name: Check screenshots and palette pixels
         if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
-        run: python tests/visual-regression.py
+        run: bash scripts/validate.sh visual
       - name: Upload smoke diagnostics
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -162,30 +152,19 @@ jobs:
           java-version: '17'
       - name: Install Android 17 SDK
         shell: bash
-        run: |
-          set -euo pipefail
-          SDKMANAGER="$(find "${ANDROID_HOME}/cmdline-tools" -type f -path '*/bin/sdkmanager' | sort -V | tail -n 1)"
-          test -n "$SDKMANAGER"
-          yes | "$SDKMANAGER" --licenses > /dev/null || true
-          "$SDKMANAGER" --install "platforms;android-37.0" "build-tools;37.0.0"
-          if [ -d "$ANDROID_HOME/platforms/android-37.0" ] && [ ! -e "$ANDROID_HOME/platforms/android-37" ]; then
-            ln -s "$ANDROID_HOME/platforms/android-37.0" "$ANDROID_HOME/platforms/android-37"
-          fi
+        run: bash scripts/validate.sh android-sdk
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
         with:
           gradle-version: '9.3.1'
       - name: Prepare the preview test signature
         id: signing
-        run: |
-          base64 --decode ci/astra-preview-test-signing.p12.b64 > ci/astra-preview-test-signing.p12
-          test -s ci/astra-preview-test-signing.p12
-          keytool -list -storetype PKCS12 -keystore ci/astra-preview-test-signing.p12 -storepass 'astra-preview-TEST-only-2026' >/dev/null
+        run: bash scripts/validate.sh signing
       - name: Build, lint and test Android 17
         id: android
         if: ${{ !cancelled() && steps.signing.outcome == 'success' }}
-        run: gradle --no-daemon :app:assembleDebug :app:lintDebug :app:testDebugUnitTest
+        run: bash scripts/validate.sh android-build
       - name: Verify native unit tests actually ran
-        run: python3 scripts/check-android-test-results.py app/build/test-results/testDebugUnitTest
+        run: bash scripts/validate.sh android-evidence
       - name: Upload native unit test reports
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

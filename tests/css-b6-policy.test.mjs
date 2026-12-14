@@ -17,7 +17,12 @@ test('Current-version CI is not path filtered and keeps the UI and Android gates
  const triggers=y.slice(y.indexOf('on:'),y.indexOf('permissions:'));
  assert.match(triggers,/pull_request:/);
  assert.doesNotMatch(triggers,/paths(?:-ignore)?:/);
- for(const cmd of ['npm run lint:css','npm test','python tests/ui-smoke.py','python tests/ui-referential.py','python tests/ui-catalog.py','python tests/ui-responsive.py','python tests/visual-regression.py',':app:assembleDebug :app:lintDebug :app:testDebugUnitTest'])assert.ok(y.includes(cmd),cmd);
+ const validation=read('scripts/validate.sh');
+ for(const [stage,cmd] of [['lint-css','npm run lint:css'],['engine','npm test'],['smoke','python tests/ui-smoke.py'],['referential','python tests/ui-referential.py'],['catalog','python tests/ui-catalog.py'],['responsive','python tests/ui-responsive.py'],['matrix','python tests/ui-final-matrix.py'],['visual','python tests/visual-regression.py'],['android-build',':app:assembleDebug :app:lintDebug :app:testDebugUnitTest']]){
+  assert.ok(y.includes('bash scripts/validate.sh '+stage),stage);
+  const body=validation.split('  '+stage+')\n')[1]?.split('\n    ;;')[0];
+  assert.ok(body?.includes(cmd),cmd);
+ }
 });
 test('B6 keeps exact historical comparisons and fatal coverage errors',()=>{
  const s=read('tests/css-b6.py');

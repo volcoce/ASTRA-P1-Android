@@ -35,6 +35,7 @@ Avoid agent-specific delegation assumptions. A specialist agent may be used, but
 
 ## Useful entry points
 
+- Complete current-version validation: follow the [README clean-clone procedure](README.md#reproduce-current-version-ci-from-a-clean-clone) and run `bash scripts/validate.sh all` with the documented prerequisites. CI uses the same stages.
 - Browser/npm tests: `npm test`; UI/CSS: `npm run lint:css`, `npm run bundle`.
 - Rust: `cd rust && cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked`.
 - WASM: build the release target and run `node --test tests/rust-parity.mjs`.

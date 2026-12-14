@@ -38,7 +38,7 @@ Do not create a new abstraction, dependency, configuration source or framework w
 
 ## Validation
 
-Run checks appropriate to the edited area, and use CI as the canonical complete validation:
+Run checks appropriate to the edited area, and use CI as the canonical complete validation. The shared [validation entry point](scripts/validate.sh) owns the current-version commands; follow [README](README.md#reproduce-current-version-ci-from-a-clean-clone) for a clean-clone reproduction. Individual commands below are useful for targeted development:
 
 | Scope | Command or workflow |
 | --- | --- |
