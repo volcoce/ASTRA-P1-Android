@@ -41,7 +41,7 @@ jobs:
           npm ci
           node tests/css-b6-cascade.mjs
       - name: Run strict B6 reference and candidate comparisons
-        run: python tests/css-b6.py
+        run: python tests/css-b6.py --workers 2
       - name: Preserve B6 evidence even on failure
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

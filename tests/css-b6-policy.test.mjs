@@ -33,3 +33,16 @@ test('B6 keeps exact historical comparisons and fatal coverage errors',()=>{
  assert.match(s,/failed-evidence/);
  assert.match(s,/suite-errors\.json/);
 });
+
+test('B6 monthly gesture synchronization preserves the historical fixture and strict gate',()=>{
+ const s=read('tests/css-b6.py'), y=read('.github/workflows/css-b6.yml');
+ assert.match(s,/HISTORICAL_SMOKE_BLOB = '2e1486cf8f1d101f07520416b8e66db78772486a'/);
+ assert.match(s,/source\.count\(old\) != 1/);
+ assert.match(s,/expect\(page\.locator\('#app \.loading'\)\)\.to_have_count\(0\)/);
+ assert.match(s,/NamedTemporaryFile/);
+ assert.match(s,/ThreadPoolExecutor\(max_workers=workers\)/);
+ assert.match(s,/choices=\(1, 2\)/);
+ assert.match(s,/capture-timings\.json/);
+ assert.match(s,/stage\('browser-capture'/);
+ assert.match(y,/run: python tests\/css-b6\.py --workers 2/);
+});
