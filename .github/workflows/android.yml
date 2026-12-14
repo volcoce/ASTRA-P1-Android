@@ -1,9 +1,9 @@
 name: ASTRA · Android Preview CI
 on:
   push:
-    branches: [main, public-runtime]
+    branches: [main]
   pull_request:
-    branches: [main, public-runtime]
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -184,8 +184,17 @@ jobs:
         id: android
         if: ${{ !cancelled() && steps.signing.outcome == 'success' }}
         run: gradle --no-daemon :app:assembleDebug :app:lintDebug :app:testDebugUnitTest
+      - name: Verify native unit tests actually ran
+        run: python3 scripts/check-android-test-results.py app/build/test-results/testDebugUnitTest
+      - name: Upload native unit test reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ASTRA-android-unit-tests
+          path: app/build/test-results/testDebugUnitTest/
+          if-no-files-found: warn
       - name: Upload preview APK pending final validation
-        if: ${{ !cancelled() && steps.android.outcome == 'success' }}
+        if: ${{ success() && steps.android.outcome == 'success' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ASTRA-PREVIEW-debug-Android17-stable-signature

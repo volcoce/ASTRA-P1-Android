@@ -71,4 +71,6 @@ android {
 dependencies {
     // WebViewAssetLoader pour remplacer file:// par un domaine HTTPS virtuel.
     implementation("androidx.webkit:webkit:1.18.0")
+    // JVM-only tests for platform-independent Android shell calculations.
+    testImplementation("junit:junit:4.13.2")
 }
