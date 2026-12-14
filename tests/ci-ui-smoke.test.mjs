@@ -25,3 +25,8 @@ test('CI: chart uses an inline contextual sheet rather than obsolete fullscreen 
 test('CI: navigation smoke permits wrapping at large text sizes',()=>{
   assert.ok(smoke.includes("calendar_label['height']<=calendar_label['line']*2.2"));
 });
+
+test('UI consumes canonical planet labels and the synthetic engine provides them',()=>{
+  assert.match(app,/const planets = E\.BODY_FR;/);
+  assert.match(smoke,/BODY_FR:\{/);
+});
