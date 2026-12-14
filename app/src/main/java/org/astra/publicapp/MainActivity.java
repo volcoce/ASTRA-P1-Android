@@ -73,10 +73,10 @@ public final class MainActivity extends Activity {
     private void publishSafeArea() {
         if (webView == null || !(BASE + "index.html").equals(webView.getUrl())) return;
         float density = getResources().getDisplayMetrics().density;
-        int top = (int) Math.ceil(insetTop / density);
-        int bottom = (int) Math.ceil(insetBottom / density);
-        int left = (int) Math.ceil(insetLeft / density);
-        int right = (int) Math.ceil(insetRight / density);
+        int top = SafeAreaPixels.toCssPixels(insetTop, density);
+        int bottom = SafeAreaPixels.toCssPixels(insetBottom, density);
+        int left = SafeAreaPixels.toCssPixels(insetLeft, density);
+        int right = SafeAreaPixels.toCssPixels(insetRight, density);
         String signature = top + ":" + bottom + ":" + left + ":" + right;
         if (signature.equals(publishedSafeArea)) return;
         publishedSafeArea = signature;

@@ -62,6 +62,16 @@ The [preview workflow](.github/workflows/android.yml) builds JavaScript and CSS 
 
 The `debug` check requires all three jobs to succeed. An APK can be available while the web checks are still running or after a web failure. Use the [preview download instructions](README.md#android-preview) only after the workflow succeeds. To investigate a failure, start with the failed job and its reports. Rerun the whole workflow if the shared asset archive has expired.
 
+### CI scope and evidence
+
+Android Preview, Rust core parity and Repository standards run for pushes and pull requests targeting `main` without path filters. External GitHub Actions are pinned to full commit SHAs; retain the corresponding version comment. The Android JVM suite must execute at least one non-skipped test and produce successful XML evidence before the APK is uploaded. JUnit is a test-only dependency for the shell's pure JVM calculations; this is not instrumentation or a physical-device test.
+
+The [historical B6 audit](docs/css-b6-validation.md) compares immutable revisions, not the current application. Preserve its narrow audit-file triggers, manual dispatch, exact comparison rules and evidence. Current-version CSS/UI regression checks remain in Android Preview.
+
+For merge review, require the current `debug`, `rust-core` and `repository-standards` checks through repository branch protection or an equivalent ruleset. Historical B6 must pass when its audit protocol changes; do not make a path-filtered check universally required. Repository settings are external to this code.
+
+Record physical Galaxy A15 and TalkBack evidence using the [device validation protocol](docs/p0-android-validation.md). A green automated check does not replace the physical record.
+
 ## Documentation ownership
 
 Update documentation **where the rule is owned**. README owns onboarding commands, this file owns contribution rules, ARCHITECTURE owns component boundaries, UI_ARCHITECTURE owns interaction contracts, DESIGN owns visual requirements, SECURITY owns disclosure instructions, and AGENTS owns concise agent execution rules. Cross-reference instead of copying.

@@ -9,3 +9,6 @@ Prévisualisation signée de test uniquement, pas une version de production. Ins
 5. Le rapport final doit identifier les défauts restants, et confirmer la signature, la conservation des données et la fluidité.
 
 Optimisation native : pas de nouvelle injection de safe-area lorsque les valeurs CSS n'ont pas changé ; l'injection est rejouée en fin de chargement. Éviter les mises à jour redondantes de thème et de padding clavier. La mesure JS est opt-in et s'arrête quand l'animation se termine ou est annulée.
+## Commit-linked evidence
+
+For each physical validation, keep a separate dated report with the integrated commit SHA, workflow run URL, APK artifact name and SHA-256 digest, device model, Android version, WebView version, TalkBack version, and tester. Record PASS, FAIL, or NOT RUN for each original checklist item. For TalkBack, explicitly test focus order, accessible names, navigation, dialogs and closing actions, chart alternatives, enlarged text, and gesture/keyboard interactions where applicable. Attach reproducible steps and observations for failures. A missing report is NOT VERIFIED, never PASS. Avoid personal profiles and identifying information in captured evidence.
