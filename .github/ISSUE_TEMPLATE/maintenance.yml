@@ -1,0 +1,27 @@
+name: Maintenance task
+description: Track refactoring, documentation, CI or repository maintenance
+body:
+  - type: textarea
+    id: objective
+    attributes:
+      label: Objective and rationale
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope and constraints
+      description: Identify owning module, existing behavior and requirements to preserve.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Dependencies and evidence
+      description: Link parent issue, relevant PRs, CI and documentation.
