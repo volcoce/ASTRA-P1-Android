@@ -65,7 +65,7 @@ if (!readme.includes('npm ci')) {
 // Validate the real paths declared by the canonical architecture ownership map.
 // This does not guess whether individual imports follow those boundaries.
 const architecture = readFileSync('ARCHITECTURE.md', 'utf8');
-const ownedPaths = [...architecture.matchAll(/^\\|\\s*\`([^\`]+\\/)\`\\s*\\|/gm)].map((match) => match[1]);
+const ownedPaths = [...architecture.matchAll(/^\|\s*`([^`]+\/)`\s*\|/gm)].map((match) => match[1]);
 if (ownedPaths.length < 5) errors.push('ARCHITECTURE.md has no usable module ownership table');
 for (const ownedPath of ownedPaths) {
   if (!existsSync(ownedPath)) {
