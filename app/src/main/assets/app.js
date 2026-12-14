@@ -817,7 +817,6 @@
     try{sky=E.dailySky(selected,zone,state.mode);}catch{/* Position indisponible. */}
     try{moonChanges=E.moonSignChanges(selected,zone,state.mode);}catch{/* Transitions indisponibles. */}
     const moonSign=sky?zodiacSignAt(sky.moonLongitude):'indisponible';
-    const sunSign=sky?zodiacSignAt(sky.sunLongitude):'indisponible';
     const moonStage=sky?lunarLabel(sky.moonPhase):'Phase indisponible';
     const atTime=at=>new Intl.DateTimeFormat('fr-FR',
       {hour:'2-digit',minute:'2-digit',timeZone:zone}).format(new Date(at));
@@ -1233,8 +1232,6 @@
     const angle=(180-(longitude-asc))*Math.PI/180;
     return [210+r*Math.cos(angle),210+r*Math.sin(angle)];
   };
-  const loc=(longitude,r,asc)=>polar(longitude,r,asc).map(x=>x.toFixed(2)).join(',');
-
   // The display mode changes presentation only; astronomical positions stay identical.
   // The natal zodiac is independent of the transit zodiac selection.
   let natalSelection=null;
@@ -1519,8 +1516,8 @@
       '</article>';
   }
 
-  function renderAspectMatrix(chart){
-    const bodies=Object.keys(chart.positions),filtered=E.filterNatalAspects(chart.aspects||[],state.natalAspectFilter);
+  function renderAspectMatrix(chart,filtered){
+    const bodies=Object.keys(chart.positions);
     const cells=Object.fromEntries(filtered.map(a=>[a.a+'-'+a.b,a]));
     const head='<tr><th scope="col" class="matrix-corner" aria-label="Planètes">☉</th>'+
       bodies.map(b=>'<th scope="col" title="'+safe(planets[b])+'" aria-label="'+safe(planets[b])+'">'+natalGlyphs[b]+'</th>').join('')+'</tr>';
@@ -1631,7 +1628,6 @@
     const isOverview=profileScreen==='overview',isSettings=profileScreen==='settings',isCompare=profileScreen==='compare';
     const h=chart.houses,isFull=state.natalView==='complete'||profileScreen==='explore',isTropical=state.natalZodiac==='tropical';
     const uncertain=chart.approximateNoon===true;
-    const fmt=lng=>safe(uncertain?'≈ '+E.formatSign(lng):isFull?E.formatSignExact(lng):E.formatSign(lng));
     const house=lng=>h?E.houseOf(lng,h.cusps):null;
     const controls='<div class="natal-control-stack">'+
       '<div class="natal-control"><span>Affichage</span><div role="group" aria-label="Niveau de détail du thème natal" class="natal-segments">'+
@@ -1671,14 +1667,6 @@
       (_,rest)=>'class="natal-wheel'+rest+'" style="width:calc(100% * '+state.natalZoom+');min-width:0;max-width:none"');
     const selectedDetail=transitSnapshot&&['transit','contact'].includes(natalSelection?.kind)?transitDetail(transitSnapshot):natalDetail(chart);
     const filtered=E.filterNatalAspects(chart.aspects||[],state.natalAspectFilter);
-    const highlights=[['Soleil',chart.positions.Sun,'Sun'],['Lune',chart.positions.Moon,'Moon']];
-    if(h)highlights.push(['Ascendant',h.ascendant,'H1'],['Milieu du Ciel',h.midheaven,'H10']);
-    const blocks=highlights.map(([label,lng,key])=>{
-      const data=key.startsWith('H')?'data-natal-house="'+key.slice(1)+'"':'data-natal-body="'+key+'"';
-      return '<button type="button" class="natal-highlight" '+data+'><span>'+safe(label)+'</span><b>'+fmt(lng)+'</b></button>';
-    }).join('');
-    const signLabels=['Bélier','Taureau','Gémeaux','Cancer','Lion','Vierge',
-      'Balance','Scorpion','Sagittaire','Capricorne','Verseau','Poissons'];
     const roman=['','I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII'];
     const showDegrees=state.showNatalDegrees;
     const bodyButtons=Object.entries(chart.positions).map(([body,lng])=>{
@@ -1687,7 +1675,7 @@
       const degree=pad(Math.floor(minutes/60))+'°'+pad(minutes%60);
       const retro=chart.retrogrades?.[body]===true;
       const approx=uncertain&&body==='Moon';
-      const signName=signLabels[signIndex];
+      const signName=zodiacNames[signIndex];
       const houseNumber=house(lng);
       return '<button type="button" class="natal-position" data-natal-body="'+body+'" aria-pressed="'+(natalSelection?.kind==='planet'&&natalSelection.id===body)+'" aria-label="'+safe(planets[body]+(retro?', rétrograde':'')+', '+signName+(showDegrees?', '+degree:'')+(houseNumber?', maison '+houseNumber:'')+(approx?', position indicative':''))+'">'+
         '<span class="position-planet"><span class="position-glyph" aria-hidden="true">'+natalGlyphs[body]+'\uFE0E</span><span>'+safe(planets[body])+'</span></span>'+
@@ -1713,18 +1701,13 @@
       '<span>'+safe(a.aspect)+' · '+safe(E.formatOrbExact(a.orb))+'</span></button>').join('');
     const notice=uncertain?
       '<div class="natal-warning" role="status"><b>Heure de naissance inconnue</b><p>Les positions sont calculées à midi local à titre indicatif. La Lune peut avoir sensiblement changé de place ou de signe pendant la journée. Ascendant et maisons non calculés ; aspects natals à la Lune et transits personnalisés exacts exclus.</p></div>':'';
-    const full=isFull?
-      '<h3 class="natal-subtitle">Positions planétaires'+(uncertain?' indicatives':' précises')+'</h3>'+
-      planetTable+
-      (h?'<h3 class="natal-subtitle">Maisons</h3><div class="natal-houses">'+houseButtons+'</div>':'')+
-      '<h3 class="natal-subtitle">Aspects natals ('+filtered.length+')</h3>'+
-      '<div class="natal-aspects">'+(aspects||'<p class="muted">Aucun aspect avec ce filtre.</p>')+'</div>'+renderAspectMatrix(chart):'';
     // Prioritise understanding: three native anchors and the wheel, with no
     // advanced configuration above the fold. All complex tools remain available
     // on a separate, explicitly named screen.
     // One compact, accessible line: ☉♌︎ | ☾♓︎ | ↑♋︎ (actual signs
     // always come from the astronomical natal chart, never hardcoded).
-    const summaryItems=highlights.filter(([,,key])=>key!=='H10');
+    const summaryItems=[['Soleil',chart.positions.Sun,'Sun'],['Lune',chart.positions.Moon,'Moon']];
+    if(h)summaryItems.push(['Ascendant',h.ascendant,'H1']);
     const quickCards=summaryItems.map(([label,lng,key])=>{
       const isAngle=key==='H1';
       const signIndex=Math.floor(((lng%360)+360)%360/30);
@@ -1734,11 +1717,11 @@
       const chosen=natalSelection?.kind===(isAngle?'house':'planet')&&String(natalSelection.id)===(isAngle?'1':key);
       const approx=uncertain&&key==='Moon';
       return '<button type="button" class="natal-summary-item" '+attr+' aria-pressed="'+chosen+'"'+
-        ' aria-label="'+safe(label+' en '+signLabels[signIndex]+(approx?', position indicative':''))+'">'+
+        ' aria-label="'+safe(label+' en '+zodiacNames[signIndex]+(approx?', position indicative':''))+'">'+
         '<span class="natal-summary-icon" aria-hidden="true">'+glyph+'</span>'+
         '<span class="natal-summary-name">'+safe(label)+'</span>'+
         '<span class="natal-summary-sign" data-element="'+['fire','earth','air','water'][signIndex%4]+'" aria-hidden="true">'+sign+'</span>'+
-        '<span class="natal-summary-value">'+safe(signLabels[signIndex])+(approx?' ≈':'')+'</span>'+
+        '<span class="natal-summary-value">'+safe(zodiacNames[signIndex])+(approx?' ≈':'')+'</span>'+
         '</button>';
     }).join('');
     const contextSheet=natalSelection?
@@ -1818,8 +1801,8 @@
       sections.map(([id,label])=>
         '<button type="button" data-explore-section="'+id+'" aria-pressed="'+(choice===id)+'" class="'+(choice===id?'selected':'')+'">'+label+'</button>').join('')+
       '</div>';
-    const matrixDetails='<details class="natal-matrix-disclosure astra-disclosure"'+(aspectMatrixOpen?' open':'')+'>'+
-      '<summary>Comparer les aspects dans un tableau</summary><div class="astra-disclosure-body">'+renderAspectMatrix(chart)+'</div></details>';
+    const matrixDetails=choice==='aspects'?'<details class="natal-matrix-disclosure astra-disclosure"'+(aspectMatrixOpen?' open':'')+'>'+
+      '<summary>Comparer les aspects dans un tableau</summary><div class="astra-disclosure-body">'+renderAspectMatrix(chart,filtered)+'</div></details>':'';
     const aspectsList='<section class="natal-explore-list"><h3>Aspects natals</h3>'+
       filterBar+'<div class="natal-aspects">'+(aspects||'<p class="natal-contact-empty">Aucun aspect avec ce filtre.</p>')+'</div>'+
       matrixDetails+'</section>';

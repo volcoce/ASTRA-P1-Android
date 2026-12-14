@@ -915,6 +915,8 @@ if __name__ == '__main__':
             page.locator('[data-close-natal-detail]').click()
             page.locator('[data-natal-aspect-filter="Sextile"]').click()
             assert page.locator('#natalChart .natal-aspect').count()==0
+            assert page.locator('#natalChart .natal-matrix').count()==1
+            assert page.locator('#natalChart .natal-matrix button').count()==0
             page.locator('[data-natal-aspect-filter="all"]').click()
             assert page.locator('#natalChart .natal-aspect').count()==1
             # P2: matrix, house systems, double wheel and graphic exports.
@@ -2039,6 +2041,9 @@ if __name__ == '__main__':
             assert page.locator('#natalChart .zodiac-symbol').count()==12
             assert 'Heure de naissance inconnue' in page.locator('#natalChart').inner_text()
             assert 'Ascendant' not in page.locator('.natal-primary-cards').inner_text()
+            assert page.locator('.natal-summary-name').all_text_contents()==['Soleil','Lune']
+            moon_summary=page.locator('.natal-summary-item[data-natal-body="Moon"]')
+            assert moon_summary.get_attribute('aria-label')=='Lune en Bélier, position indicative'
             assert 'indicatives' in page.locator('.natal-distribution-caption').inner_text()
             page.locator('.natal-wheel [data-natal-body="Moon"]').click()
             reading=page.locator('#natalSelectionInfo .natal-reading-more')

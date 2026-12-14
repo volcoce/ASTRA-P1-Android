@@ -132,7 +132,6 @@ test('Four-element palette has one source and no duplicates in feature CSS',()=>
 });
 
 test('Responsive widths use only the shared breakpoint contract',()=>{
- const html=read('index.html');
  const styles=[...CSS_SOURCES];
  const allowed=new Set([360,400,480,799,800,1100]);
  for(const file of styles){
@@ -168,7 +167,6 @@ test('Feature styles do not repaint generic Journal and detail card surfaces',()
 });
 
 test('Cascade layers cover every linked stylesheet in a stable order',()=>{
- const html=read('index.html');
  const styles=[...CSS_SOURCES];
  const legacy=new Set(['style.css','atlas-ui.css','theme.css','wheel-ui.css',
    'solar-ribbon.css','calendar-p0.css','personal-calendar.css']);
