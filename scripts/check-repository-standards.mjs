@@ -7,8 +7,19 @@ const requiredDocuments = [
   'CONTRIBUTING.md',
   'ARCHITECTURE.md',
   'SECURITY.md',
+  'UI_ARCHITECTURE.md',
+  'DESIGN.md',
+  'CHANGELOG.md',
 ];
 const errors = [];
+const requiredCommands = ['dev', 'bundle', 'lint:css', 'test', 'test:ui'];
+const packageJson = JSON.parse(readFileSync('package.json', 'utf8'));
+for (const name of requiredCommands) {
+  if (!Object.hasOwn(packageJson.scripts ?? {}, name)) {
+    errors.push(`Documented npm command is missing: ${name}`);
+  }
+}
+
 
 for (const filename of requiredDocuments) {
   if (!existsSync(filename)) {
