@@ -1,0 +1,9 @@
+name,kind,first,second,degrees,center_utc_ms,half_width_hours
+full-moon,separation,301,10,180,1767434640000,2
+last-quarter,separation,301,10,270,1768060200000,2
+new-moon,separation,301,10,0,1773883500000,2
+first-quarter,separation,301,10,90,1782078960000,2
+solar-ingress,longitude,10,0,0,1774017960000,24
+solar-orb-entry,longitude,10,0,359,1773931560000,24
+solar-orb-exit,longitude,10,0,1,1774104360000,24
+mercury-station,station,199,0,0,1772107200000,72

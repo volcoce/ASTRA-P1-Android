@@ -14,6 +14,8 @@ pub mod geometry;
 pub mod houses;
 #[cfg(feature = "jpl-apparent-probe")]
 pub mod jpl_apparent_probe;
+#[cfg(feature = "jpl-apparent-probe")]
+pub mod jpl_events;
 pub mod spk_probe;
 pub mod time_scales;
 
