@@ -5,12 +5,12 @@ cd -- "$(dirname -- "$0")/.."
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 base=https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets
-for entry in 'de440s 3917ee56769db332790c751e2168843d' 'de442s cc49327e06088124c0e39d8dde9f0b58'; do
-  read -r name md5 <<< "$entry"
+for entry in 'de440s 3917ee56769db332790c751e2168843d c1c7feeab882263fc493a9d5a5b2ddd71b54826cdf65d8d17a76126b260a49f2' 'de442s cc49327e06088124c0e39d8dde9f0b58 54d97562a5b094d298b1b8eafa5a2e17e3e010ce85e1a366d07f003ad159323c'; do
+  read -r name md5 sha <<< "$entry"
   curl --fail --location --retry 2 --connect-timeout 15 --max-time 120 --max-filesize 50000000 \
     "$base/$name.bsp" --output "$work/$name.bsp"
   printf '%s  %s\n' "$md5" "$work/$name.bsp" | md5sum --check
-  sha256sum "$work/$name.bsp"
+  printf '%s  %s\n' "$sha" "$work/$name.bsp" | sha256sum --check
   wc -c "$work/$name.bsp"
   (cd rust && cargo run --quiet --release --locked --example spk_probe -- "$work/$name.bsp") > "$work/$name.csv"
 done
@@ -26,3 +26,17 @@ python -m venv "$work/venv"
 (cd rust && cargo run --quiet --locked --release --example jpl_apparent_probe --features jpl-apparent-probe -- "$work/de442s.bsp") > "$work/apparent.csv"
 "$work/venv/bin/python" -m pip install --disable-pip-version-check pyerfa==2.0.1.5
 "$work/venv/bin/python" scripts/check-jpl-apparent.py "$work/de442s.bsp" "$work/apparent.csv"
+
+# Explicitly bracketed research events, not a calendar discovery API.
+(cd rust && cargo run --quiet --locked --release --example jpl_event_probe --features jpl-apparent-probe -- "$work/de442s.bsp") > "$work/events.csv"
+"$work/venv/bin/python" scripts/check-jpl-events.py "$work/de442s.bsp" "$work/events.csv"
+
+# Research-only host resource measurements; no APK or device claim.
+if [[ -n "${ASTRA_JPL_EVIDENCE_DIR:-}" ]]; then
+  mkdir -p "$ASTRA_JPL_EVIDENCE_DIR"
+  cp "$work/"*.csv "$ASTRA_JPL_EVIDENCE_DIR/"
+  wc -c "$work/"*.bsp rust/target/wasm32-unknown-unknown/release/astra_core.wasm | tee "$ASTRA_JPL_EVIDENCE_DIR/sizes.txt"
+  /usr/bin/time -v rust/target/release/examples/jpl_apparent_probe "$work/de442s.bsp" > /dev/null 2> "$ASTRA_JPL_EVIDENCE_DIR/native-resources.txt"
+  cat "$ASTRA_JPL_EVIDENCE_DIR/native-resources.txt"
+  "$work/venv/bin/python" scripts/check-jpl-horizons.py "$work/apparent.csv" "$ASTRA_JPL_EVIDENCE_DIR/horizons"
+fi

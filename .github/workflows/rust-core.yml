@@ -30,6 +30,3 @@ jobs:
         run: bash scripts/validate.sh rust-wasm
       - name: Compare WASM and existing JavaScript
         run: bash scripts/validate.sh rust-parity
-      - name: Research only — verify JPL kernels and compare states
-        if: github.event_name == 'pull_request' && github.head_ref == 'research/r3-ephemeris'
-        run: bash scripts/probe-jpl-kernels.sh

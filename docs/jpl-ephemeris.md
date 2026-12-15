@@ -135,3 +135,38 @@ An opt-in research feature `jpl-apparent-probe` evaluates [sofars 0.6.1](https:/
 The research path evaluates DE442 target and geocenter barycentric positions at emission/reception, converges Newtonian light time, applies finite-distance solar deflection (SOFA ld, no solar self-deflection, documented limiter), annual aberration using kernel Earth velocity (SOFA ab), IAU 2006/2000A bias-precession-nutation and true obliquity to true ecliptic/equinox of date. Solar deflection uses Sun at reception and target emission as an explicit approximation; no planetary deflection, Shapiro delay, observer topocentric/refraction, occultation handling or additional physical planet centers yet. Targets 4–9 are system barycenters. This is a geocentric research convention, not a claim of exact Horizons equivalence.
 
 The research CI compares 257 explicit TT instants and 65 confirmed UTC instants × ten targets (3,220 positions) with CSPICE converged Newtonian light time and Python ERFA's separately implemented SOFA routines. The 0.0001 arcsec longitude/latitude and 2 microsecond dynamical/light-time tolerances are implementation-comparison targets, not observational error. Both implementations share DE442, IAU models and declared correction choices. Independent Horizons apparent reference, historical/future UT1, sidereal time, full uncertainty and event roots remain open. No result claimed before CI. Do not select or distribute the dependency/kernel until reviewed.
+
+## Validation continuation — 2026-12-15
+
+DE442s remains the preferred **research** candidate. PR #87 revalidated 5,140
+geometric states and 3,220 apparent positions at identical reported residual
+maxima to #82. No production selection or activation follows from this.
+Both kernel byte identities are now pinned by SHA-256 as well as publisher MD5.
+
+The branch-specific research step is superseded by JPL Research Validation
+(path-triggered PR workflow and explicit dispatch); the required offline Rust
+gate remains unchanged. This workflow is additional research evidence, not a
+new branch protection rule. Raw Horizons responses and request metadata are
+retained as CI artifacts, not included in the application.
+
+Horizons quantity 31 uses IAU 1976/1980 according to the official manual; it
+cannot directly certify the IAU 2006/2000A output. Quantity 45 supplies apparent
+inertial ICRF RA/Dec, independently rotated with ERFA to the research frame.
+Nine explicit TT samples for each of the ten **same target IDs** (including
+outer-planet barycenters) are requested serially. Report both raw 31 and
+matched 45 errors; predeclared matched-frame screening target 0.1 arcsec,
+not a physical error guarantee. Inspect kernel/model and correction differences
+if the screen fails. No network fallback or fabricated fixtures.
+
+The experimental event API refines one explicitly isolated sign-changing TT
+bracket, with <= 1 ms bracket width and <= 1e-6 degree residual (degree/day
+for stations). The station convention is a centered 120 s finite difference.
+Eight synthetic brackets cover four lunar phases (existing published DE405
+minute-rounded references, 90 s screening limit), an ingress, two oriented
+orb boundaries, and a Mercury station. Independent CSPICE/ERFA bisection
+uses 0.01 s comparison tolerance (0.1 s for station); sampling the bracket
+does not prove uniqueness. This is not exhaustive discovery of contacts,
+grazing roots, stations or transit windows, and TT is not civil UTC.
+Host resource evidence is diagnostic only: kernel and WASM sizes, native
+elapsed time and peak RSS for the 3,220-position probe. Galaxy A15 benchmarks
+remain #54; APK distribution and SOFA license review remain open.
