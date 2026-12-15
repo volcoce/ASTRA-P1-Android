@@ -1,0 +1,82 @@
+{
+  "files": {
+    "c04-0h.txt": {
+      "bytes": 5189934,
+      "first": [
+        "1962",
+        "1",
+        "1",
+        "0",
+        "37665.00"
+      ],
+      "header": [
+        "# EARTH ORIENTATION PARAMETER (EOP) PRODUCT CENTER CENTER (PARIS OBSERVATORY) - INTERNATIONAL EARTH ROTATION AND REFERENCE SYSTEMS SERVICE  ",
+        "# EOP (IERS) 20 C04 TIME SERIES  consistent with ITRF 2020 - sampled at 0h UTC     ",
+        "# Description: https://hpiers.obspm.fr/eoppc/eop/eopc04/readme        Contact: christian.bizouard@obspm.fr                              ",
+        "# Reference Precession-Nutation Model: IAU 2000",
+        "# format(4(i4),f10.2,2(f12.6),f12.7,2(f12.6),2(f12.6),f12.7,2(f12.6),f12.7,2(f12.6),2(f12.6),f12.7)",
+        "# YR  MM  DD  HH       MJD        x(\")        y(\")  UT1-UTC(s)       dX(\")       dY(\")  xrt(\"/day)  yrt(\"/day)      LOD(s)        x Er        y Er  UT1-UTC Er       dX Er       dY Er      xrt Er      yrt Er      LOD Er"
+      ],
+      "last": [
+        "2026",
+        "11",
+        "15",
+        "0",
+        "61359.00"
+      ],
+      "retrieved_utc": "2026-12-15T23:42:29.442628+00:00",
+      "rows": 23695,
+      "sha256": "060e95f92397ad6a0fa646c4cb2e6b6eab96d23f6b57ea602d6d831893c0c59d",
+      "url": "https://datacenter.iers.org/products/eop/long-term/c04_20u24/eopc04_20u24.1962-now"
+    },
+    "c04-12h.txt": {
+      "bytes": 3430271,
+      "first": [
+        "1984",
+        "1",
+        "1",
+        "12",
+        "45700.50"
+      ],
+      "header": [
+        "# EARTH ORIENTATION PARAMETER (EOP) PRODUCT CENTER CENTER (PARIS OBSERVATORY) - INTERNATIONAL EARTH ROTATION AND REFERENCE SYSTEMS SERVICE  ",
+        "# EOP (IERS) 20 C04 TIME SERIES consistent with ITRF 2020 - sampled at 12h UTC       ",
+        "# Description: https://hpiers.obspm.fr/eoppc/eop/eopc04/readme        Contact: christian.bizouard@obspm.fr                              ",
+        "# Reference Precession-Nutation Model: IAU 2000",
+        "# format(4(i4),f10.2,2(f12.6),f12.7,2(f12.6),2(f12.6),f12.7,2(f12.6),f12.7,2(f12.6),2(f12.6),f12.7)",
+        "# YR  MM  DD  HH       MJD        x(\")        y(\")  UT1-UTC(s)       dX(\")       dY(\")  xrt(\"/day)  yrt(\"/day)      LOD(s)        x Er        y Er  UT1-UTC Er       dX Er       dY Er      xrt Er      yrt Er      LOD Er"
+      ],
+      "last": [
+        "2026",
+        "11",
+        "15",
+        "12",
+        "61359.50"
+      ],
+      "retrieved_utc": "2026-12-15T23:42:35.328195+00:00",
+      "rows": 15660,
+      "sha256": "baae727b8257563bb2577b320ae7ff34853b89f63940d9edbc0a3ae588d57497",
+      "url": "https://datacenter.iers.org/products/eop/long-term/c04_20u24/eopc04_20u24.12h.1984-now"
+    },
+    "metadata-0h.txt": {
+      "bytes": 6882,
+      "retrieved_utc": "2026-12-15T23:42:37.511632+00:00",
+      "sha256": "1e7ec9f3040e9918ef1604c262e65fde9424d9b53a4a6155f9c524a29d46e362",
+      "url": "https://datacenter.iers.org/versionMetadata.php?filename=latestVersionMeta/254_EOP_C04_20u24.62-NOW254.txt"
+    },
+    "metadata-12h.txt": {
+      "bytes": 6939,
+      "retrieved_utc": "2026-12-15T23:42:38.407005+00:00",
+      "sha256": "eca7fa5b874a3bf7172cf04f6e817d8ea48f1da83754e045f9902989ce71fc38",
+      "url": "https://datacenter.iers.org/versionMetadata.php?filename=latestVersionMeta/255_EOP_C04_20u24.12h.84-NOW255.txt"
+    },
+    "producer-readme.txt": {
+      "bytes": 10197,
+      "retrieved_utc": "2026-12-15T23:42:36.010383+00:00",
+      "sha256": "054438ac1a9214be458d94d315aa2730c48b9966d8a778f4361e730f7cc444ec",
+      "url": "https://hpiers.obspm.fr/eoppc/eop/eopc04/readme"
+    }
+  },
+  "model": "IERS C04 20u24 IAU2000A dX/dY",
+  "schema": "astra-c04-source-v1"
+}

@@ -9,6 +9,7 @@ on:
       - 'tests/fixtures/jpl-*'
       - 'tests/fixtures/jpl-eop-full/**'
       - 'tests/fixtures/jpl-iers-subdaily/**'
+      - 'tests/fixtures/jpl-c04/**'
       - '.gitattributes'
       - '.github/workflows/jpl-research.yml'
       - 'docs/jpl-ephemeris.md'

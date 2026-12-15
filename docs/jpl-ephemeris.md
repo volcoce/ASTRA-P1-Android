@@ -796,3 +796,55 @@ epoch checks remain intact. Added regression checks fixed-epoch corners
 against zero-width combined sampling and unknown/missing evidence.
 Exact-head validation pending. C04 residual uncertainty and production
 activation remain separate; no closure of #52 or #23.
+
+## C04 paired interpolation study — #52
+
+Main cc3e250 passed all nine applicable post-merge gates. Archived
+IERS 20u24 C04, IAU 2006/2000A dX/dY products 254 (0h UTC) and
+255 (12h UTC), via isolated [acquisition run](https://github.com/volcoce/Astra/actions/runs/49676347541).
+[Archive commit](https://github.com/volcoce/Astra/commit/971e1a28e962ca98b2a62f953a2e73c8a5940364)
+preserves exact source bytes, producer README, metadata responses and
+retrieval timestamps in `tests/fixtures/jpl-c04/2026-12-16/source.json`.
+Fetched 2026-12-15 23:42 UTC (December 16 in France). Both actual
+files end 2026-11-15; 23,695 0h rows (1962-01-01 onward) and 15,660
+12h rows (1984-01-01 onward). Raw SHA-256:
+0h 060e95f92397ad6a0fa646c4cb2e6b6eab96d23f6b57ea602d6d831893c0c59d;
+12h baae727b8257563bb2577b320ae7ff34853b89f63940d9edbc0a3ae588d57497.
+Source manifest Git blob pinned; byte lengths and all five SHA-256
+digests verified offline. Data origin: IERS Earth Orientation Centre,
+Paris Observatory. Raw header and producer README agree UT1-UTC in
+seconds, despite conflicting unit prose in metadata; x/y and dX/dY
+arcseconds, rates arcseconds/day, LOD seconds. The source solution is
+ITRF2020-u2024 as identified by product metadata; historical
+realizations and shared inputs vary (see archived producer README).
+
+`scripts/check-jpl-c04.py` compares linear interpolation between
+adjacent midnights with four-point Lagrange over d-1,d,d+1,d+2, on
+exactly the same 15,658 noon dates (1984-01-01 through 2026-11-13).
+Last two noons excluded for missing future nodes; no extrapolation.
+Checks daily cadence, calendar/MJD/hour, column count, finite fields,
+nonnegative formal errors and exact frozen coverage. Interpolation
+uses continuous SI time from ERFA TAI-UTC offsets; UT1-TAI interpolated
+and UTC offset restored at target noon. Synthetic polynomial,
+leap-boundary, invalid-node and quantile checks run before study.
+Eight parameters reported in microarcseconds, microseconds or
+microarcseconds/day, signed bias, RMS, median absolute residual,
+absolute p95/p99 (type 7), maximum and date; period strata 1984-93,
+1994-2020, 2021-24, 2025-26 and leap-day/stencil subsets. Formal
+error magnitudes at same-date 0h and 12h are reported separately
+(including zero counts, not interpreted as exact physical truth).
+
+Run offline with installed pinned pyerfa dependency:
+```bash
+/path/to/venv/bin/python -E scripts/check-jpl-c04.py /tmp/astra-c04
+```
+Outputs residuals.csv and report.json in CI evidence; generated data
+are not committed. All prior JPL gates retained. This is a retrospective
+same-solution interpolation study, not validation of Rust's provider
+against C04 or comparison of operational forecasts. The producer
+uses shared observations, UT1/LOD smoothing from 1984, and interpolated
+0h polar motion from ITRF2020-u2024 for 2021-24. Neither series is
+independent ground truth; no subdaily tide restoration applied to
+either side. No physical confidence interval, no automatic model
+selection, no fixed residual gate on empirical magnitudes, no
+production code change. Exact-head study results pending.

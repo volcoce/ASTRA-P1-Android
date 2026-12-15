@@ -3,3 +3,8 @@ tests/fixtures/jpl-eop-full/**/finals2000A.all -text -diff
 
 # Original IERS fixed-form sources contain mixed upstream line endings.
 tests/fixtures/jpl-iers-subdaily/reference/*.F -text
+
+# Frozen C04 source bytes; inspect via pinned source manifest.
+tests/fixtures/jpl-c04/**/c04-*.txt -text -diff
+tests/fixtures/jpl-c04/**/metadata-*.txt -text
+tests/fixtures/jpl-c04/**/producer-readme.txt -text
