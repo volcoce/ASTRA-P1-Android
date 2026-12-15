@@ -43,10 +43,12 @@ impl Longitude {
         Ok(Self(normalize_angle(degrees)))
     }
 
-    pub fn degrees(self) -> f64 {
+    #[must_use]
+    pub const fn degrees(self) -> f64 {
         self.0
     }
 
+    #[must_use]
     pub fn in_zodiac(self, at: UtcInstant, mode: Zodiac) -> Self {
         Self(zodiac_longitude(self.0, at.0 as f64, mode))
     }
@@ -67,7 +69,8 @@ impl UtcInstant {
         Ok(Self(unix_ms))
     }
 
-    pub fn unix_ms(self) -> i64 {
+    #[must_use]
+    pub const fn unix_ms(self) -> i64 {
         self.0
     }
 }
@@ -93,11 +96,13 @@ impl GeoPosition {
         })
     }
 
-    pub fn latitude(self) -> f64 {
+    #[must_use]
+    pub const fn latitude(self) -> f64 {
         self.latitude
     }
 
-    pub fn longitude(self) -> f64 {
+    #[must_use]
+    pub const fn longitude(self) -> f64 {
         self.longitude
     }
 }
@@ -177,16 +182,19 @@ pub enum BirthTime {
 }
 
 impl BirthTime {
-    pub fn instant(self) -> UtcInstant {
+    #[must_use]
+    pub const fn instant(self) -> UtcInstant {
         match self {
             Self::Known(at) | Self::EstimatedLocalNoon(at) => at,
         }
     }
 
-    pub fn allows_angles_and_houses(self) -> bool {
+    #[must_use]
+    pub const fn allows_angles_and_houses(self) -> bool {
         matches!(self, Self::Known(_))
     }
 
+    #[must_use]
     pub fn allows_natal_contact(self, body: Body) -> bool {
         self.allows_angles_and_houses() || body != Body::Moon
     }

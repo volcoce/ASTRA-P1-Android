@@ -19,11 +19,13 @@ pub struct HouseDivision {
 
 impl HouseDivision {
     /// House cusps in degrees, house 1 first.
-    pub fn cusps(&self) -> &[f64; 12] {
+    #[must_use]
+    pub const fn cusps(&self) -> &[f64; 12] {
         &self.cusps
     }
 
     /// The start cusp belongs to its house; the end cusp does not.
+    #[must_use]
     pub fn house_of(&self, longitude: Longitude) -> Option<u8> {
         locate_house(longitude.degrees(), &self.cusps)
     }
@@ -89,6 +91,10 @@ fn test_division(ascendant: f64, system: u32) -> Option<[f64; 12]> {
     divide(ascendant, system).ok()
 }
 
+#[expect(
+    unsafe_code,
+    reason = "Stable scalar WASM ABI requires an unmangled export"
+)]
 #[no_mangle]
 pub extern "C" fn astra_house_cusp(ascendant: f64, system: u32, house: u32) -> f64 {
     let Some(cusps) = test_division(ascendant, system) else {
@@ -100,6 +106,10 @@ pub extern "C" fn astra_house_cusp(ascendant: f64, system: u32, house: u32) -> f
     cusps[(house - 1) as usize]
 }
 
+#[expect(
+    unsafe_code,
+    reason = "Stable scalar WASM ABI requires an unmangled export"
+)]
 #[no_mangle]
 pub extern "C" fn astra_house_of(ascendant: f64, system: u32, longitude: f64) -> u32 {
     if !longitude.is_finite() {

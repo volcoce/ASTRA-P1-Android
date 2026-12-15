@@ -27,8 +27,8 @@ fn equatorial(lon: f64, eps: f64) -> (f64, f64) {
 }
 
 fn bisect(fn_value: impl Fn(f64) -> f64, first: f64, last: f64) -> Option<f64> {
-    let mut a = first + 0.000001;
-    let mut b = last - 0.000001;
+    let mut a = first + 0.000_001;
+    let mut b = last - 0.000_001;
     let mut fa = fn_value(a);
     let fb = fn_value(b);
     if !fa.is_finite() || !fb.is_finite() || fa * fb > 0.0 {
@@ -66,10 +66,10 @@ pub fn tropical_houses(
     if lat.abs() > 89.999 {
         return Err(GeometryError::GeographicPole);
     }
-    let jd = birth.instant().unix_ms() as f64 / 86400000.0 + 2440587.5;
-    let centuries = (jd - 2451545.0) / 36525.0;
+    let jd = birth.instant().unix_ms() as f64 / 86_400_000.0 + 2_440_587.5;
+    let centuries = (jd - 2_451_545.0) / 36525.0;
     let eps = (84381.448 - 46.8150 * centuries - 0.00059 * centuries * centuries
-        + 0.001813 * centuries * centuries * centuries)
+        + 0.001_813 * centuries * centuries * centuries)
         / 3600.0;
     let t = norm(gast * 15.0 + location.longitude()).to_radians();
     let phi = lat.to_radians();
@@ -220,7 +220,7 @@ mod tests {
                 "2006",
                 43.6045,
                 1.444,
-                5.4144312391291,
+                5.414_431_239_129_1,
                 [
                     174.3394, 199.3089, 229.2715, 263.2604, 297.5949, 328.3247, 354.3394, 19.3089,
                     49.2715, 83.2604, 117.5949, 148.3247,
@@ -230,7 +230,7 @@ mod tests {
                 "1994",
                 48.85,
                 2.35,
-                8.014798919353073,
+                8.014_798_919_353_073,
                 [
                     203.6669, 230.56, 263.34, 300.3757, 334.53, 2.11, 23.6669, 50.56, 83.34,
                     120.3757, 154.53, 182.11,
@@ -240,7 +240,7 @@ mod tests {
                 "2026",
                 40.7,
                 -74.0,
-                18.743671574307402,
+                18.743_671_574_307_402,
                 [
                     274.9215, 314.95, 356.46, 29.2082, 53.88, 74.53, 94.9215, 134.95, 176.46,
                     209.2082, 233.88, 254.53,
@@ -250,7 +250,7 @@ mod tests {
                 "2000",
                 -35.0,
                 149.0,
-                16.65213287099461,
+                16.652_132_870_994_61,
                 [
                     110.8032, 151.6, 190.62, 221.2106, 245.44, 267.26, 290.8032, 331.6, 10.62,
                     41.2106, 65.44, 87.26,
@@ -289,7 +289,7 @@ mod tests {
             let result = tropical_houses(
                 date,
                 GeoPosition::new(latitude, 15.0).unwrap(),
-                18.7436715743,
+                18.743_671_574_3,
             );
             if latitude.abs() > 89.999 {
                 assert_eq!(result, Err(GeometryError::GeographicPole));

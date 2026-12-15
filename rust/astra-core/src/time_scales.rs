@@ -47,6 +47,7 @@ const TAI_UTC: &[(i64, i32)] = &[
 /// Conventional TT - UTC in seconds, for ordinary POSIX milliseconds.
 /// The inserted 23:59:60 itself is not representable by UtcInstant.
 /// Outside the confirmed interval return None, never assume future offsets.
+#[must_use]
 pub fn known_tt_minus_utc_seconds(at: UtcInstant) -> Option<f64> {
     let mjd = at.unix_ms().div_euclid(DAY_MS) + UNIX_EPOCH_MJD;
     if !(FIRST_MJD..END_MJD).contains(&mjd) {

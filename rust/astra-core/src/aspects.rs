@@ -20,7 +20,8 @@ impl Aspect {
         Self::Opposition,
     ];
 
-    pub fn angle(self) -> f64 {
+    #[must_use]
+    pub const fn angle(self) -> f64 {
         match self {
             Self::Conjunction => 0.0,
             Self::Sextile => 60.0,
@@ -30,7 +31,7 @@ impl Aspect {
         }
     }
 
-    fn code(self) -> i32 {
+    const fn code(self) -> i32 {
         match self {
             Self::Conjunction => 0,
             Self::Sextile => 1,
@@ -94,6 +95,7 @@ fn match_raw(first: f64, second: f64, limit: OrbLimit) -> Result<Option<AspectMa
     clippy::expect_used,
     reason = "Validated Longitude inputs guarantee a finite separation"
 )]
+#[must_use]
 pub fn match_aspect(first: Longitude, second: Longitude, limit: OrbLimit) -> Option<AspectMatch> {
     // Validated longitudes are finite and bounded.
     match_raw(first.degrees(), second.degrees(), limit)

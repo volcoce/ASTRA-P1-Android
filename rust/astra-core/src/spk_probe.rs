@@ -17,7 +17,7 @@ pub struct State {
 }
 
 impl State {
-    fn zero() -> Self {
+    const fn zero() -> Self {
         Self {
             position_km: [0.0; 3],
             velocity_km_s: [0.0; 3],
@@ -189,6 +189,7 @@ impl<'a> Kernel<'a> {
         Ok(kernel)
     }
 
+    #[must_use]
     pub fn segment_count(&self) -> usize {
         self.segments.len()
     }
@@ -203,7 +204,7 @@ impl<'a> Kernel<'a> {
             return Err(SpkError::Format);
         }
         let x = (et - midpoint) / radius;
-        if !(-1.000000000001..=1.000000000001).contains(&x) {
+        if !(-1.000_000_000_001..=1.000_000_000_001).contains(&x) {
             return Err(SpkError::Format);
         }
         let size = (segment.record_size - 2) / 3;
