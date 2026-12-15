@@ -20,7 +20,7 @@ Do not create a new abstraction, dependency, configuration source or framework w
 
 ## Project management
 
-Follow the [project management policy](docs/project-management.md) for issue scope, ownership, priority, native Projects, milestones and delivery traceability. Use the repository issue forms and PR template; preserve the distinction between an implementation PR and completion of an umbrella issue.
+Follow the [project management policy](docs/project-management.md) for issue scope, ownership, work selection, native Projects, milestones and delivery traceability. Use the repository issue forms and PR template; preserve the distinction between an implementation PR and completion of an umbrella issue.
 
 ## Branches, commits and review
 
