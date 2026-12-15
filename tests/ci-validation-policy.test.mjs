@@ -84,6 +84,8 @@ test('Android verifies unit-test evidence before uploading the preview APK', () 
   const validation = read('scripts/validate.sh');
   assert.match(validation, /android-build\)\s+gradle --no-daemon :app:assembleDebug :app:lintDebug :app:testDebugUnitTest/);
   assert.match(validation, /android-evidence\)\s+python3 scripts\/check-android-test-results\.py app\/build\/test-results\/testDebugUnitTest/);
+  assert.match(validation, /python3 tests\/test_apk_assets\.py/);
+  assert.match(validation, /python3 scripts\/check-apk-assets\.py app\/build\/outputs\/apk\/debug\/app-debug\.apk/);
   assert.ok(verify > source.indexOf('bash scripts/validate.sh android-build') && verify < source.indexOf('Upload preview APK pending final validation'));
   assert.ok(source.includes('ASTRA-android-unit-tests'));
   assert.match(source, /Upload preview APK pending final validation\s+if: \$\{\{ success\(\) && steps\.android\.outcome == 'success' \}\}/);
@@ -109,4 +111,19 @@ test('local full validation and CI share every current-version stage', () => {
   }
   assert.ok(all.includes('android-build android-evidence'));
   assert.ok(all.includes('matrix visual'));
+});
+
+test('Android runtime manifest includes the HTML dependencies and excludes CSS sources', () => {
+  const names = read('app/runtime-assets.txt').trim().split(/\r?\n/);
+  const assets = 'app/src/main/assets/';
+  const html = read(assets + 'index.html');
+  assert.equal(new Set(names).size, names.length);
+  assert.ok(names.includes('index.html'));
+  assert.ok(names.includes('THIRD_PARTY_NOTICES.txt'));
+  for (const [, asset] of html.matchAll(/(?:src|href)="([^"]+)"/g)) {
+    assert.ok(names.includes(asset), 'Missing HTML runtime asset: ' + asset);
+  }
+  assert.deepEqual(names.filter(name => name.endsWith('.css')), ['astra.bundle.css']);
+  assert.ok(!names.includes('manifest.webmanifest'));
+  assert.ok(read(assets + 'manifest.webmanifest').length > 0);
 });

@@ -2,7 +2,33 @@ plugins {
     id("com.android.application")
 }
 
+// The browser and CSS builder keep the original sources. Android packages
+// only the synchronized runtime files, never the source stylesheets.
+val runtimeAssetManifest = layout.projectDirectory.file("runtime-assets.txt")
+val runtimeAssetNames = runtimeAssetManifest.asFile.readLines()
+require(runtimeAssetNames.isNotEmpty() &&
+    runtimeAssetNames.distinct().size == runtimeAssetNames.size &&
+    runtimeAssetNames.all { it.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]*")) }) {
+    "Invalid runtime asset manifest"
+}
+val webAssetDirectory = layout.projectDirectory.dir("src/main/assets")
+val runtimeAssetDirectory = layout.buildDirectory.dir("generated/astra/runtime-assets")
+val prepareRuntimeAssets by tasks.registering(Sync::class) {
+    inputs.file(runtimeAssetManifest)
+    from(webAssetDirectory) {
+        include(runtimeAssetNames)
+    }
+    into(runtimeAssetDirectory)
+    doFirst {
+        runtimeAssetNames.forEach { name ->
+            val source = webAssetDirectory.file(name).asFile
+            check(source.isFile && source.length() > 0) { "Missing or empty runtime asset: $name" }
+        }
+    }
+}
+
 android {
+    sourceSets.getByName("main").assets.setSrcDirs(listOf(runtimeAssetDirectory))
     namespace = "org.astra.publicapp"
     compileSdk = 37
 
@@ -66,6 +92,11 @@ android {
     lint {
         abortOnError = true
     }
+}
+
+// All Android variants use the same staged asset directory.
+tasks.named("preBuild") {
+    dependsOn(prepareRuntimeAssets)
 }
 
 dependencies {

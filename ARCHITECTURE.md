@@ -32,6 +32,8 @@ ASTRA currently distributes an Android WebView shell and a browser UI. The astro
 | `.github/workflows/` | Required automation, Android preview and Rust parity | Least privilege, traceability and controlled dependencies. |
 | `docs/` | Focused design records, validation protocols and historical evidence | Current normative rules live in the owning root document. |
 
+Android runtime packaging is owned by [app/runtime-assets.txt](app/runtime-assets.txt) and the [Android build](app/build.gradle.kts). Source CSS and browser-only assets remain available to development, but only the runtime manifest is staged into the APK. The [development guide](docs/development.md#android-preview) describes the byte-for-byte package gate.
+
 ## Engine dependency enforcement
 
 The flat JavaScript engine modules in `astro/` may import other existing local `.mjs` modules using explicit `./` paths, and the approved external package `astronomy-engine`. Module dependency cycles are forbidden. This rule protects the engine from UI, platform, test and build-tool coupling.

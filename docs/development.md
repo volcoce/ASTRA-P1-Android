@@ -84,6 +84,8 @@ bash scripts/validate.sh android-build
 bash scripts/validate.sh android-evidence
 ```
 
-The build assembles `org.astra.publicapp.preview`, runs lint and JVM tests, then checks the XML results. Use the preview key only for local and CI tests. Never use it to sign a release.
+The build assembles `org.astra.publicapp.preview`, runs lint and JVM tests, then checks the XML results and APK runtime assets. The asset gate runs synthetic ZIP tests and requires the actual APK to contain exactly the files in [the Android runtime manifest](../app/runtime-assets.txt), with bytes identical to the built web inputs. Use the preview key only for local and CI tests. Never use it to sign a release.
+
+Gradle synchronizes the manifest-listed assets into its generated build directory for all Android variants. The 16 CSS sources remain in the repository and browser development directory; Android receives only `astra.bundle.css`. The unlinked `manifest.webmanifest` is retained for browser consumers but is not part of the Android runtime. Preserve notices and icons. Re-run `npm run bundle` after source edits; do not edit the staged assets. Any new Android runtime asset requires updating the manifest.
 
 To install an existing APK, see [Android preview](../README.md#android-preview). Before public distribution, review provenance, licenses, signing, accessibility and device evidence. The repository is private and has no declared open-source license.
