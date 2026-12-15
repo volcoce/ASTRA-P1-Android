@@ -12,6 +12,7 @@ const requiredDocuments = [
   'CHANGELOG.md',
 ];
 const additionalContractDocuments = [
+  'docs/development.md',
   'docs/rust-core-contract.md',
   'docs/maintenance-inventory.md',
   'docs/project-management.md',
@@ -50,22 +51,26 @@ for (const filename of [...requiredDocuments, ...additionalContractDocuments]) {
   }
 }
 
-// Derive the developer commands from README rather than maintaining a second
-// manually curated list of their documentation requirements.
+// Keep onboarding in the README and verify detailed commands in the linked guide.
 const readme = readFileSync('README.md', 'utf8');
+const development = existsSync('docs/development.md') ? readFileSync('docs/development.md', 'utf8') : '';
 for (const name of requiredCommands) {
   const command = name === 'test' ? 'npm test' : `npm run ${name}`;
-  if (!readme.includes(`\`${command}\``)) {
-    errors.push(`README.md does not document required command: ${command}`);
+  if (!development.includes(`\`${command}\``)) {
+    errors.push(`docs/development.md does not document required command: ${command}`);
   }
 }
-if (!readme.includes('npm ci')) {
-  errors.push('README.md must document clean locked installation with npm ci');
+const readmeLines = readme.split(/\r?\n/);
+for (const command of ['npm ci', 'npm run dev']) {
+  if (!readmeLines.includes(command)) {
+    errors.push(`README.md must include the quick-start command: ${command}`);
+  }
+}
+if (!readme.includes('](docs/development.md)')) {
+  errors.push('README.md must link to docs/development.md');
 }
 
-// Validate the real paths declared by the canonical architecture ownership map.
-// This does not guess whether individual imports follow those boundaries.
-// The shared validation script owns the browser dependency pins; README must follow them.
+// The shared validation script owns the browser dependency pins.
 const validation = readFileSync('scripts/validate.sh', 'utf8');
 const androidWorkflow = readFileSync('.github/workflows/android.yml', 'utf8');
 if (!androidWorkflow.includes('run: bash scripts/validate.sh browser-install --with-deps')) {
@@ -77,12 +82,13 @@ if (!browserDependencies) {
 } else {
   for (const dependency of browserDependencies[1].trim().split(/\s+/)) {
     if (!/^[A-Za-z0-9._-]+==[0-9][A-Za-z0-9._-]*$/.test(dependency) ||
-        !readme.includes(dependency)) {
-      errors.push('README.md must document the CI browser dependency pin: ' + dependency);
+        !development.includes(dependency)) {
+      errors.push('docs/development.md must document the CI browser dependency pin: ' + dependency);
     }
   }
 }
 
+// Validate the real paths declared by the canonical architecture ownership map.
 const architecture = readFileSync('ARCHITECTURE.md', 'utf8');
 const ownedPaths = [...architecture.matchAll(/^\|\s*`([^`]+\/)`\s*\|/gm)].map((match) => match[1]);
 if (ownedPaths.length < 5) errors.push('ARCHITECTURE.md has no usable module ownership table');

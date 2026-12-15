@@ -1,0 +1,89 @@
+# Building and testing ASTRA
+
+For the browser preview, follow the [quick start](../README.md#quick-start). Run commands from the repository root unless indicated otherwise.
+
+## Common commands
+
+| Command | Purpose |
+| --- | --- |
+| `npm ci` | Install dependencies from the lockfile. |
+| `npm run dev` | Build the web assets and start the preview server. Restart after editing the astronomy engine. |
+| `npm run bundle` | Rebuild the generated JavaScript and CSS assets. |
+| `npm run lint:css` | Check CSS and source ownership. |
+| `npm test` | Run the Node.js tests. |
+| `npm run test:ui` | Run the five [browser suites](#browser-integration-tests). |
+| `bash scripts/validate.sh standards` | Check shell syntax, documentation and repository conventions. |
+
+## Reproduce current-version CI from a clean clone
+
+[Android Preview](https://github.com/volcoce/Astra/actions/workflows/android.yml), [Rust Core Parity](https://github.com/volcoce/Astra/actions/workflows/rust-core.yml) and [Repository Standards](../.github/workflows/repository-standards.yml) share [scripts/validate.sh](../scripts/validate.sh).
+
+Use Ubuntu 24.04 or an equivalent Linux environment with Bash and GNU utilities. On Windows, install the Linux toolchains inside Ubuntu on WSL.
+
+- Install Git, Node.js 24.15 or later in the 24.x series, npm, Python 3.12 with venv and rustup.
+- Install JDK 17, Gradle 9.3.1 and the Android SDK command-line tools. Set `JAVA_HOME` and `ANDROID_HOME`.
+
+The script installs locked npm dependencies, browser tools, Rust 1.85.1 and Android SDK packages. The Android stage accepts SDK licenses automatically. Chromium system dependencies may require sudo. Omit `--with-deps` if they are already installed.
+
+```bash
+git clone https://github.com/volcoce/Astra.git
+cd Astra
+git rev-parse HEAD
+python3.12 -m venv .venv
+source .venv/bin/activate
+bash scripts/validate.sh all --with-deps
+```
+
+Record the checkout SHA and tool versions. The script stops at the first failure. Only a complete run counts as a pass. GitHub Actions also verifies artifact transfers and enforces the final `debug` gate.
+
+List individual stages with `bash scripts/validate.sh --help`. Run `smoke` before `visual` to generate fresh screenshots and `android-build` before `android-evidence` to generate test reports.
+
+The [historical B6 audit](css-b6-validation.md) compares immutable revisions. It requires separate evidence, as do [physical Android and TalkBack checks](p0-android-validation.md).
+
+## Browser integration tests
+
+Use synthetic fixtures. The `browser-install` stage installs `playwright==1.56.0`, `Pillow==11.3.0` and Playwright's Chromium build. Add `--with-deps` to that stage on a fresh Ubuntu host.
+
+```bash
+npm ci
+npm run bundle
+python3.12 -m venv .venv
+source .venv/bin/activate
+bash scripts/validate.sh browser-install
+ASTRA_SCREENSHOT_DIR=tests/artifacts/screenshots npm run test:ui
+python tests/visual-regression.py
+```
+
+## Rust core
+
+The app uses JavaScript. The [experimental Rust core](rust-core-contract.md) runs separately for parity testing. Keep its WASM interface out of the app until integration has been reviewed.
+
+With rustup installed, run the following stages to install Rust 1.85.1, rustfmt, Clippy and the `wasm32-unknown-unknown` target, then compare the compiled module with JavaScript.
+
+```bash
+bash scripts/validate.sh rust-toolchain
+cd rust
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+cargo build --workspace --locked --release --target wasm32-unknown-unknown
+cd ..
+node --test tests/rust-parity.mjs
+```
+
+## Android preview
+
+Use the [Linux prerequisites](#reproduce-current-version-ci-from-a-clean-clone) above. The SDK stage installs platform 37.0 and build-tools 37.0.0, accepts SDK licenses and creates the `android-37` alias when needed.
+
+```bash
+npm ci
+npm run bundle
+bash scripts/validate.sh android-sdk
+bash scripts/validate.sh signing
+bash scripts/validate.sh android-build
+bash scripts/validate.sh android-evidence
+```
+
+The build assembles `org.astra.publicapp.preview`, runs lint and JVM tests, then checks the XML results. Use the preview key only for local and CI tests. Never use it to sign a release.
+
+To install an existing APK, see [Android preview](../README.md#android-preview). Before public distribution, review provenance, licenses, signing, accessibility and device evidence. The repository is private and has no declared open-source license.
