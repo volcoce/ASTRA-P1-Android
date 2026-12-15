@@ -3,6 +3,32 @@ use astra_core::contract::{BirthTime, GeoPosition, UtcInstant};
 use astra_core::jpl_eop::{Policy, Provider};
 use astra_core::jpl_geometry::{birth_input_spread, BirthUncertainty, Orientation};
 
+fn birth_spread_csv(
+    provider: &Provider<'_>,
+    at: UtcInstant,
+    location: GeoPosition,
+    time_ms: u32,
+) -> Result<String, Box<dyn std::error::Error>> {
+    let spread = birth_input_spread(
+        provider,
+        Policy::AllowPrediction,
+        BirthTime::Known(at),
+        location,
+        BirthUncertainty {
+            time_ms: Some(time_ms),
+            latitude_deg: Some(0.01),
+            longitude_deg: Some(0.02),
+        },
+    )
+    .map_err(|e| format!("{e:?}"))?
+    .ok_or("missing birth input spread")?;
+    let cusps = spread.cusps_deg.map(|v| format!("{v:.12}")).join(",");
+    Ok(format!(
+        "{:.12},{:.12},{cusps}",
+        spread.ascendant_deg, spread.midheaven_deg
+    ))
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let path = std::env::args().nth(1).ok_or("EOP snapshot required")?;
     let text = std::fs::read_to_string(path)?;
@@ -66,24 +92,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 } else {
                     60_000
                 };
-                let birth_spread = birth_input_spread(
-                    &provider,
-                    Policy::AllowPrediction,
-                    BirthTime::Known(at),
-                    location,
-                    BirthUncertainty {
-                        time_ms: Some(time_ms),
-                        latitude_deg: Some(0.01),
-                        longitude_deg: Some(0.02),
-                    },
-                )
-                .map_err(|e| format!("{e:?}"))?
-                .ok_or("missing birth input spread")?;
-                let birth_cusps = birth_spread.cusps_deg.map(|v| format!("{v:.12}")).join(",");
-                let birth_spread = format!(
-                    "{:.12},{:.12},{birth_cusps}",
-                    birth_spread.ascendant_deg, birth_spread.midheaven_deg
-                );
+                let birth_spread = birth_spread_csv(&provider, at, location, time_ms)?;
                 let angles = orientation
                     .nominal_angles(location)
                     .map_err(|e| format!("{e:?}"))?;
