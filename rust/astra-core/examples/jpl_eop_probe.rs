@@ -1,0 +1,35 @@
+//! Research EOP oracle emitter.
+use astra_core::contract::UtcInstant;
+use astra_core::jpl_eop::{Parameter, Policy, Provider};
+
+fn param(p: Option<Parameter>) -> String {
+    p.map_or_else(|| "-,-,-".to_owned(), |v| {
+        let err = v.source_error.map_or_else(|| "-".to_owned(), |x| format!("{x:.12}"));
+        format!("{:.12},{err},{:?}", v.value, v.quality)
+    })
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let file = std::env::args().nth(1).ok_or("EOP snapshot required")?;
+    let text = std::fs::read_to_string(file)?;
+    let p = Provider::parse(&text).map_err(|e| format!("{e:?}"))?;
+    for day in [57_752_i64,57_753,57_754,57_755,61_388,61_389,61_390,61_391,61_392,61_393,61_394] {
+        for ms in [0_i64, 1, 21_600_000,43_200_000,86_399_999] {
+            let value = day.checked_sub(40_587).and_then(|d| d.checked_mul(86_400_000))
+                .and_then(|d| d.checked_add(ms)).ok_or("epoch")?;
+            let at = UtcInstant::new(value)?;
+            match p.sample(at,Policy::AllowPrediction) {
+                Ok(s) => {
+                    let e = s.epoch().map_err(|e| format!("{e:?}"))?;
+                    let ut = e.ut1.ok_or("UT1")?;
+                    let err = ut.uncertainty().map_or_else(|| "-".to_owned(),|v|format!("{v:.12}"));
+                    println!("{day},{ms},{},{},{},{},{},{},{},{:.12},{err}",
+                        s.left_mjd,s.right_mjd,param(Some(s.values.x)),param(Some(s.values.y)),
+                        param(Some(s.values.dut1)),param(s.values.dx),param(s.values.dy),param(s.values.lod),ut.seconds());
+                }
+                Err(e) => println!("{day},{ms},{e:?}"),
+            }
+        }
+    }
+    Ok(())
+}

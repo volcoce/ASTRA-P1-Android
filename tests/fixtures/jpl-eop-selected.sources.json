@@ -1,0 +1,29 @@
+{
+  "version": "iers-usno-2026-12-15-selected-v1",
+  "schema": "astra-eop-v1",
+  "retrieved": "2026-12-15",
+  "source_format": "https://maia.usno.navy.mil/ser7/readme.finals2000A",
+  "sources": [
+    {
+      "url": "https://maia.usno.navy.mil/ser7/finals2000A.all",
+      "mjd": [
+        57752,
+        57755
+      ]
+    },
+    {
+      "url": "https://maia.usno.navy.mil/ser7/finals2000A.daily",
+      "mjd_ranges": [
+        [
+          61388,
+          61394
+        ],
+        [
+          61405,
+          61406
+        ]
+      ]
+    }
+  ],
+  "notes": "Selected official fixed-column rows transcribed from web retrieval; not full raw snapshots. Full download unavailable. CI regenerates normalized snapshot and SHA-256 manifest from selected lines."
+}

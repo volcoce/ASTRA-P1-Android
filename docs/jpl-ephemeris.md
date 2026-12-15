@@ -358,3 +358,48 @@ https://docs.rs/sofars/0.6.1/sofars/ts/fn.dat.html; mini-leap convention:
 https://docs.rs/sofars/0.6.1/sofars/ts/fn.dtf2d.html. Bulletin C72:
 https://datacenter.iers.org/data/html/bulletinc-072.html. The 1960 segment
 must not be attributed to the USNO table alone.
+
+## Offline EOP research provider
+
+The optional jpl_eop module parses a versioned normalized daily snapshot of
+IERS/USNO Bulletin A (IAU 2000A), with bounded input size and row count,
+strict date ordering, finite values and nonnegative source-error magnitudes.
+Retain separate I/P flags for polar motion, UT1-UTC and celestial pole offsets;
+LOD is optional and uses the UT1 flag (no distinct LOD flag in this format).
+Bulletin B columns are not substituted for A values or their uncertainties.
+Units: x/y arcseconds, DUT1 seconds, dX/dY milliarcseconds, LOD milliseconds.
+The offline importer accepts an explicitly acquired local finals2000A file,
+produces the normalized v1 snapshot and a raw/normalized SHA-256 manifest.
+Source identity and approval remain packaging responsibilities, not a runtime
+cryptographic authentication claim.
+
+The committed selected fixture (iers-usno-2026-12-15-selected-v1) is a transcription of
+13 official rows retrieved on 2026-12-15: MJD 57752–57755 from finals2000A.all,
+61388–61394 and 61405–61406 from finals2000A.daily. The full raw-file download
+was unavailable during development; this is deliberately not a complete
+historical or forecast dataset. Raw selected lines, normalized rows and
+provenance are preserved. Obtain the full file separately before release.
+Sources: https://maia.usno.navy.mil/ser7/finals2000A.all,
+https://maia.usno.navy.mil/ser7/finals2000A.daily and fixed-column specification
+https://maia.usno.navy.mil/ser7/readme.finals2000A.
+
+Exact UTC midnights preserve source values. Between adjacent days only,
+interpolate UT1-TAI on elapsed SI seconds (including known leap seconds),
+then restore TAI-UTC. Other fields use the same time fraction; missing optional
+endpoints remain missing. Reject gaps, extrapolation, unsupported UTC offsets
+(including the post-C72 horizon) and predictions under observed-only policy.
+Predicted endpoints taint the interpolated parameter; observed-only policy
+rejects a sample if any available field is predicted. This is intentionally
+conservative, including celestial pole prediction when DUT1 is observed.
+Published error magnitude uses max of the two endpoints, not a certified
+confidence bound. The subdaily interpolation error is unknown; interpolated
+UT1/Delta T total uncertainty is therefore None, not zero. Exact daily
+samples propagate their published error magnitude. No subdaily tidal
+corrections or production house/horizon integration in this increment.
+
+The independent ERFA check validates UTC-to-UT1 against the selected rows,
+including the 2016 positive leap, I/P transitions, optional missing LOD,
+exact boundaries and deliberate coverage gaps. Unit tests also enforce
+unknown future UTC offsets and malformed input rejection. Numerical agreement
+is not an independent measurement of Earth rotation or a physical error bound.
+The 13-row snapshot is research evidence only; no APK, new dependency or ABI.
