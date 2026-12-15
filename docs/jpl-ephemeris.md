@@ -358,3 +358,73 @@ https://docs.rs/sofars/0.6.1/sofars/ts/fn.dat.html; mini-leap convention:
 https://docs.rs/sofars/0.6.1/sofars/ts/fn.dtf2d.html. Bulletin C72:
 https://datacenter.iers.org/data/html/bulletinc-072.html. The 1960 segment
 must not be attributed to the USNO table alone.
+
+## Offline EOP research provider
+
+The optional jpl_eop module parses a versioned normalized daily snapshot of
+IERS/USNO Bulletin A (IAU 2000A), with bounded input size and row count,
+strict date ordering, finite values and nonnegative source-error magnitudes.
+Retain separate I/P flags for polar motion, UT1-UTC and celestial pole offsets;
+LOD is optional and uses the UT1 flag (no distinct LOD flag in this format).
+Bulletin B columns are not substituted for A values or their uncertainties.
+Units: x/y arcseconds, DUT1 seconds, dX/dY milliarcseconds, LOD milliseconds.
+The offline importer accepts an explicitly acquired local finals2000A file,
+produces the normalized v1 snapshot and a raw/normalized SHA-256 manifest.
+Source identity and approval remain packaging responsibilities, not a runtime
+cryptographic authentication claim.
+
+The committed selected fixture (iers-usno-2026-12-15-selected-v1) is a transcription of
+13 official rows retrieved on 2026-12-15: MJD 57752–57755 from finals2000A.all,
+61388–61394 and 61405–61406 from finals2000A.daily. The full raw-file download
+was unavailable during development; this is deliberately not a complete
+historical or forecast dataset. Raw selected lines, normalized rows and
+provenance are preserved. Obtain the full file separately before release.
+Sources: https://maia.usno.navy.mil/ser7/finals2000A.all,
+https://maia.usno.navy.mil/ser7/finals2000A.daily and fixed-column specification
+https://maia.usno.navy.mil/ser7/readme.finals2000A.
+
+Exact UTC midnights preserve source values. Between adjacent days only,
+interpolate UT1-TAI on elapsed SI seconds (including known leap seconds),
+then restore TAI-UTC. Other fields use the same time fraction; missing optional
+endpoints remain missing. Reject gaps, extrapolation, unsupported UTC offsets
+(including the post-C72 horizon) and predictions under observed-only policy.
+Predicted endpoints taint the interpolated parameter; observed-only policy
+rejects a sample if any available field is predicted. This is intentionally
+conservative, including celestial pole prediction when DUT1 is observed.
+Published error magnitude uses max of the two endpoints, not a certified
+confidence bound. The subdaily interpolation error is unknown; interpolated
+UT1/Delta T total uncertainty is therefore None, not zero. Exact daily
+samples propagate their published error magnitude. No subdaily tidal
+corrections or production house/horizon integration in this increment.
+
+The independent ERFA check validates UTC-to-UT1 against the selected rows,
+including the 2016 positive leap, I/P transitions, optional missing LOD,
+exact boundaries and deliberate coverage gaps. Unit tests also enforce
+unknown future UTC offsets and malformed input rejection. Numerical agreement
+is not an independent measurement of Earth rotation or a physical error bound.
+The 13-row snapshot is research evidence only; no APK, new dependency or ABI.
+
+### Import reproducibility and format validation
+
+The selected raw lines and importer were independently reconstructed and
+matched against their Git blob identities. Two separate local imports
+produced identical 1,344-byte normalized CSVs, matching the committed blob,
+and identical manifests. The SHA-256 of the 1,959-byte selected raw input is
+`a7fe054726fce6fb74858b24787210c6c75cdae3d855f10e645b098c9112c244`;
+normalized CSV SHA-256 is
+`80a479df29dd8b87387da68656cae0654b05eff816c70429c95ef38dacfbf693`.
+The generated manifest is now committed and compared byte-for-byte in CI;
+the CI artifact preserves it alongside normalized results. This pins the
+selected transcription, not the complete upstream file. Review rechecked
+all 13 selected rows against the USNO published .all/.daily products and
+the fixed-column specification on 2026-12-15.
+
+The review also found that the first importer silently skipped arbitrary
+short lines and rows with optional data but no primary parameters, and
+accepted mismatched calendar/MJD fields. The corrected importer verifies
+the civil date against MJD, orders all date records (including placeholders),
+rejects malformed or partial rows and values outside the provider limits,
+and skips only genuinely empty/date-only records. Eleven malformed-input
+regressions plus a legitimate date-only gap and two byte-identical imports
+are checked offline. The normalized fixture and scientific thresholds are
+unchanged. Full upstream snapshot acquisition and validation remain open.

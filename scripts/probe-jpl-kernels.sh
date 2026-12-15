@@ -34,11 +34,19 @@ python -m venv "$work/venv"
 (cd rust && cargo run --quiet --locked --release --example jpl_time_probe --features jpl-apparent-probe -- ../tests/fixtures/jpl-time-cases.csv) > "$work/time-results.csv"
 "$work/venv/bin/python" scripts/check-jpl-time.py tests/fixtures/jpl-time-cases.csv "$work/time-results.csv"
 
+# Frozen official EOP rows; verify normalization and independent UT1 oracle.
+python scripts/test-jpl-eop-import.py
+python scripts/import-jpl-eop.py tests/fixtures/jpl-eop-selected.finals "$work/eop-selected.csv" --version iers-usno-2026-12-15-selected-v1 --source 'USNO finals2000A.all and finals2000A.daily selected rows'
+cmp tests/fixtures/jpl-eop-selected.csv "$work/eop-selected.csv"
+cmp tests/fixtures/jpl-eop-selected.provenance.json "$work/eop-selected.provenance.json"
+(cd rust && cargo run --quiet --locked --release --example jpl_eop_probe --features jpl-apparent-probe -- ../tests/fixtures/jpl-eop-selected.csv) > "$work/eop-results.csv"
+"$work/venv/bin/python" scripts/check-jpl-eop.py "$work/eop-selected.csv" "$work/eop-results.csv"
+
 # Explicitly bracketed research events, not a calendar discovery API.
 (cd rust && cargo run --quiet --locked --release --example jpl_event_probe --features jpl-apparent-probe -- "$work/de442s.bsp") > "$work/events.csv"
 if [[ -n "${ASTRA_JPL_EVIDENCE_DIR:-}" ]]; then
   mkdir -p "$ASTRA_JPL_EVIDENCE_DIR"
-  cp "$work/"*.csv "$ASTRA_JPL_EVIDENCE_DIR/"
+  cp "$work/"*.csv "$work/eop-selected.provenance.json" "$ASTRA_JPL_EVIDENCE_DIR/"
 fi
 "$work/venv/bin/python" scripts/check-jpl-events.py "$work/de442s.bsp" "$work/events.csv"
 
