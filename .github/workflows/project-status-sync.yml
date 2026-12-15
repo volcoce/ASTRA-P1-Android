@@ -2,32 +2,60 @@ name: Project Status Sync
 on:
   issue_comment:
     types: [created]
+  issues:
+    types: [closed, reopened]
+  pull_request_target:
+    branches: [main]
+    types: [opened, reopened, ready_for_review, converted_to_draft, synchronize, edited, closed]
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/project-status-sync.yml'
+      - 'scripts/update-project-status.mjs'
+      - 'tests/project-status-sync.test.mjs'
+  schedule:
+    - cron: '17 3 * * *'
   workflow_dispatch:
     inputs:
+      mode:
+        description: Explicit command, read-only audit, or reconcile existing cards
+        type: choice
+        options: [status, audit, reconcile]
+        default: status
       issue:
-        description: ASTRA issue number
-        required: true
+        description: ASTRA issue number (status mode)
+        required: false
         type: string
       status:
-        description: Explicit maintainer status
-        required: true
+        description: Explicit maintainer status (status mode)
         type: choice
         options: [backlog, ready, in-progress, in-review, blocked, done]
+        default: backlog
 permissions:
   contents: read
 jobs:
   project-status:
-    if: github.actor == 'volcoce' && ((github.event_name == 'issue_comment' && !github.event.issue.pull_request && github.event.comment.user.login == 'volcoce' && startsWith(github.event.comment.body, '/board ')) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+    if: >-
+      github.actor == 'volcoce' &&
+      ((github.event_name == 'issue_comment' && !github.event.issue.pull_request &&
+      github.event.comment.user.login == 'volcoce' && startsWith(github.event.comment.body, '/board ')) ||
+      github.event_name == 'issues' ||
+      (github.event_name == 'pull_request_target' && github.event.pull_request.user.login == 'volcoce' &&
+      github.event.pull_request.head.repo.full_name == github.repository) ||
+      ((github.event_name == 'workflow_dispatch' || github.event_name == 'push' || github.event_name == 'schedule') &&
+      github.ref == 'refs/heads/main'))
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
+          # Never checkout the PR head or merge ref in this privileged workflow.
+          ref: refs/heads/main
           persist-credentials: false
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: '24'
-      - name: Validate explicit board command
+      - name: Validate board policy
         run: node --test tests/project-status-sync.test.mjs
       - name: Apply and verify project status
         env:
