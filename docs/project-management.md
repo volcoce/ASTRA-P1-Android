@@ -33,10 +33,10 @@ Maintain three views: [Backlog](https://github.com/users/volcoce/projects/2/view
 - Item reopened: move issues to Ready.
 - Keep Item closed, Auto-close issue, Pull request merged, Pull request linked to issue, review-driven status workflows, Auto-archive items and Sync with issue status disabled. Do not infer completion from a merge or closure reason alone.
 
-Update In Progress, In Review and Blocked deliberately. Mark accepted completed work Done and confirm that the issue is closed; do not treat duplicates or abandoned work as successful delivery. The Project status and issue state are intentionally independent. Keep PRs linked to issues rather than creating duplicate draft cards.
+Update status from trusted lifecycle evidence and explicit maintainer decisions. Preserve Blocked until deliberately unblocked. Mark accepted completed work Done only after issue closure as completed; automatic Done additionally requires a nonempty, fully checked task checklist. Do not treat duplicates or abandoned work as successful delivery. The Project status and issue state are intentionally independent. Keep PRs linked to issues rather than creating duplicate draft cards.
 
 
-### Explicit status synchronization (opt-in)
+### Lifecycle and explicit status synchronization
 
 The project remains the source of truth. The [status command](../scripts/update-project-status.mjs) makes a deliberate status decision repeatable without drag-and-drop. It is not a second status database. It queries the user-owned ProjectV2 directly via GitHub GraphQL, verifies the token's owner, project identity and live Status options, accepts only existing unarchived ASTRA issue cards, defaults to dry run, and verifies a write. The initial GitHub CLI generic owner lookup returned `unknown owner type` in the first live run; direct user lookup avoids resolving an unrelated organization and exposes GraphQL authorization failures. No additional permission is requested. The bounded query refuses incomplete listings above 100 fields or cards; add pagination before expanding that limit. It never changes issue state, creates cards, adds PR cards or moves abandoned/duplicate issues to Done. Before requesting Done, verify acceptance criteria, evidence and completed issue closure according to this policy.
 
@@ -47,7 +47,18 @@ node scripts/update-project-status.mjs 52 in-progress
 node scripts/update-project-status.mjs 52 in-progress --apply
 ```
 
-The [Project Status Sync workflow](../.github/workflows/project-status-sync.yml) accepts exact owner-authored issue comments, for example `/board in-progress`, or an owner-only manual dispatch on main. Allowed keys: backlog, ready, in-progress, in-review, blocked, done. Ordinary comments, PR comments, non-owner commands and other repositories are ignored. It uses only trusted default-branch code for issue-comment events; no PR checkout, no shell interpolation of comment text. Existing four native workflows and non-closing references remain unchanged.
+The [Project Status Sync workflow](../.github/workflows/project-status-sync.yml) accepts exact owner-authored issue comments, for example `/board in-progress`, or an owner-only manual dispatch on main. Allowed keys: backlog, ready, in-progress, in-review, blocked, done. Ordinary comments, PR comments, non-owner commands and other repositories are ignored.
+
+Lifecycle policy:
+- A same-repository, owner-authored PR targeting main with a standalone non-closing `Refs #52` line moves the issue to In Progress while draft and In Review when ready. Multiple PRs are evaluated together; any ready PR takes precedence.
+- When a PR ends or its explicit reference is removed, an open issue returns to In Progress if no other active PR remains. A merge alone never marks Done or closes an issue.
+- Closed-as-completed issues with a nonempty fully checked task checklist move to Done. Other closures are reported for manual disposition. Reopened issues without active PRs become Ready. Blocked is preserved for open issues until an explicit maintainer command unblocks them.
+- No assignment-only or branch-name inference. Unrelated backlog and ready decisions are preserved. Missing statuses initialize to Backlog; open Done cards are corrected.
+- A push changing this workflow or its policy script/tests on main, and a daily scheduled run, reconcile all existing active cards against live issues and open PRs. Exact owner comment `/board audit` on #23 produces a read-only inventory; `/board reconcile` applies safe transitions. Equivalent manual dispatch modes are available. Missing cards, archived and non-issue items, and incomplete closures are reported, not created, deleted or silently accepted. Manual evidence-review statuses without an active PR are preserved on whole-board reconciliation.
+
+Automated writes re-read the live status and skip a detected conflict with a newer maintainer decision; automatic Done rechecks the issue checklist before mutation. GitHub does not expose a compare-and-swap status mutation, so this is not an atomic lock.
+
+Every privileged event uses only the trusted main checkout (including pull_request_target); no PR head checkout, no shell interpolation of comment text, no secret access for foreign PRs. The existing project credential and four native workflows remain unchanged. No issue state or repository protections are changed by the script.
 
 Activation requires owner setup after review and merge: create a dedicated authorized user-project credential following [GitHub's Projects automation guidance](https://docs.github.com/en/issues/planning-and-tracking-with-projects/automating-your-project/automating-projects-using-actions), with project write and private repository read access (the documented classic PAT route uses project and repo scopes; these are broad, review the scope/expiry before choosing it). Store it directly as the repository Actions secret `ASTRA_PROJECT_TOKEN`; never paste the token into chat, issues, code or logs. The default repository GITHUB_TOKEN does not have personal project access. A missing secret causes a clear failure on a valid command, not a claimed update. No token or permissions are provisioned by this PR. Test an owner-approved real transition and verify the Board before declaring activation complete. Revoke the credential and disable the workflow to stop automatic updates. The local CLI command remains available without the Actions secret.
 
