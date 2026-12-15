@@ -1,8 +1,8 @@
 # ASTRA — Socle technique stable (0.9 / 1.0)
 
-Statut : plan de travail, non certification. Objectif : préserver le produit actuel et rendre les évolutions sûres. Aucun ajout fonctionnel ni changement de framework avant la validation du socle. Le comportement, les données locales `astra-public-v1`, la géométrie des roues et les références historiques B6 restent protégés.
+Status: historical quality planning record, not certification or a current priority list. The Q0–Q8 and P4 identifiers below record the original quality scope and sequencing; the [ASTRA Project](https://github.com/users/volcoce/projects/2) and issue acceptance criteria own active work. The owner decision recorded in [#52](https://github.com/volcoce/Astra/issues/52) permits Rust research and development before final physical acceptance, which remains a release gate. The original objective was to preserve the product and make changes safe. Le comportement, les données locales `astra-public-v1`, la géométrie des roues et les références historiques B6 restent protégés.
 
-## Ordre de livraison
+## Original delivery sequence (historical)
 
 | Lot | Priorité | Travail | Preuve de validation |
 | --- | --- | --- | --- |
@@ -16,12 +16,16 @@ Statut : plan de travail, non certification. Objectif : préserver le produit ac
 | Q7 | Haute | Builds reproductibles, verrouillage des dépendances, versions des outils, provenance des artefacts, revue CI, protection main, rollback | build propre, rapport de contrôles, procédure de récupération testée |
 | Q8 | Bloquant pour publication | Documenter contrats, architecture, décisions et guide contribution; versionner, signer avec clé de production distincte, vérifier migration et distribution | checklist release et rapport signé par le responsable du projet |
 
-## État initial vérifié
+## Initial verified state (historical)
 - npm lockfile présent, dépendances directes épinglées, Stylelint et tests Node intégrés à Android CI; Gradle et versions Playwright fixés. Le fallback npm install sans lockfile dans CI doit être supprimé après P4.
 - Android utilise un package Preview distinct et une signature de test connue; jamais les distribuer comme version de production.
 - Manifest actuel : permission INTERNET seule, cleartext et backup désactivés. Ce ne sont pas des preuves d'un audit de sécurité complet.
 - B6 historique reste strict, sans tolérance, masque ni réécriture des références. P4 ajoute une matrice de 154 états/configurations à la matrice responsive de 638.
 - Le test de contrat ajouté dans ce lot protège la cohérence de version, le lockfile, les dépendances directes exactes et les limites manifest actuelles. Toute évolution légitime de ces contrats nécessite une mise à jour explicite et une revue.
+
+## Current issue references
+
+Current validation scope is tracked in [repository maintenance (#23)](https://github.com/volcoce/Astra/issues/23), [physical Android validation (#37)](https://github.com/volcoce/Astra/issues/37), [data integrity and astronomical accuracy (#47)](https://github.com/volcoce/Astra/issues/47), [accessibility (#48)](https://github.com/volcoce/Astra/issues/48), [security and privacy (#49)](https://github.com/volcoce/Astra/issues/49), [performance and recovery (#50)](https://github.com/volcoce/Astra/issues/50), [stable internal release (#51)](https://github.com/volcoce/Astra/issues/51) and [public release (#78)](https://github.com/volcoce/Astra/issues/78). These links do not assert completion or change acceptance criteria.
 
 ## Référentiels
 - [WCAG 2.2](https://www.w3.org/TR/WCAG22/), niveau AA applicable.
