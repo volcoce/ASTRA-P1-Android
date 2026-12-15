@@ -62,6 +62,17 @@ if [[ -n "${ASTRA_JPL_EVIDENCE_DIR:-}" ]]; then
 fi
 "$work/venv/bin/python" scripts/check-jpl-geometry.py "$work/eop-selected.csv" "$work/geometry-results.csv"
 
+# Original IERS Fortran oracle for deterministic subdaily EOP deltas.
+subdaily_status=0
+bash scripts/probe-jpl-subdaily.sh "$work/subdaily" "$work/venv/bin/python" || subdaily_status=$?
+if [[ -n "${ASTRA_JPL_EVIDENCE_DIR:-}" ]]; then
+  mkdir -p "$ASTRA_JPL_EVIDENCE_DIR/subdaily"
+  cp "$work/subdaily/"* "$ASTRA_JPL_EVIDENCE_DIR/subdaily/"
+fi
+if [[ "$subdaily_status" -ne 0 ]]; then
+  exit "$subdaily_status"
+fi
+
 # Explicitly bracketed research events, not a calendar discovery API.
 (cd rust && cargo run --quiet --locked --release --example jpl_event_probe --features jpl-apparent-probe -- "$work/de442s.bsp") > "$work/events.csv"
 if [[ -n "${ASTRA_JPL_EVIDENCE_DIR:-}" ]]; then

@@ -3,6 +3,7 @@
 //! The nominal model is preserved; explicit dX/dY correction is available. No refraction, parallax, diurnal aberration or production ABI.
 use crate::contract::{BirthTime, GeoPosition, UtcInstant};
 use crate::jpl_eop::{EopError, Policy, Provider, Sample};
+use crate::jpl_subdaily::{evaluate_for_sample, EpochSubdaily, SubdailyError};
 use sofars::erst::{era00, gmst06, gst06a};
 use sofars::pnp::{c2ixys, c2t06a, c2tcio, nut06a, obl06, pnm06a, pom00, sp00, xys06a};
 
@@ -13,6 +14,7 @@ const ERA_ARCSEC_PER_SECOND: f64 = 360.0 * 3600.0 * 1.002_737_811_911_354_6 / DA
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GeometryError {
     Eop(EopError),
+    Subdaily(SubdailyError),
     MissingUt1,
     MissingCelestialPoleOffsets,
     InvalidDirection,
@@ -33,6 +35,8 @@ pub enum GeometryError {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Orientation<'a> {
     sample: Sample<'a>,
+    subdaily: Option<EpochSubdaily<'a>>,
+    effective_ut1_seconds: f64,
     matrix: [[f64; 3]; 3],
     corrected_pole_itrs: Option<[f64; 3]>,
     era_deg: f64,
@@ -120,7 +124,10 @@ pub fn birth_input_spread(
     site: GeoPosition,
     uncertainty: BirthUncertainty,
 ) -> Result<Option<BirthInputSpread>, GeometryError> {
-    Ok(birth_grid_spread(provider, policy, birth, site, uncertainty, false)?.map(|v| v.spread))
+    Ok(
+        birth_grid_spread(provider, policy, birth, site, uncertainty, GridMode::Birth)?
+            .map(|v| v.spread),
+    )
 }
 
 /// Combined sampled sensitivity, not a total physical uncertainty bound.
@@ -149,7 +156,48 @@ pub fn combined_input_spread(
     site: GeoPosition,
     uncertainty: BirthUncertainty,
 ) -> Result<Option<CombinedInputSpread>, GeometryError> {
-    birth_grid_spread(provider, policy, birth, site, uncertainty, true)
+    birth_grid_spread(
+        provider,
+        policy,
+        birth,
+        site,
+        uncertainty,
+        GridMode::Combined,
+    )
+}
+
+/// Combined birth and EOP sensitivity with explicit subdaily restoration.
+///
+/// The caller attests the daily source excludes the modeled subdaily terms.
+/// Recompute corrections at every trial epoch before applying source-error
+/// corners. Missing widths or source magnitudes return None, as for the
+/// daily model. Physical subdaily residual and interpolation uncertainties
+/// remain unknown; this sampled spread is not a confidence interval.
+///
+/// # Errors
+/// Invalid input width, unavailable EOP or invalid nominal/trial geometry.
+pub fn combined_regularized_input_spread(
+    provider: &Provider<'_>,
+    policy: Policy,
+    birth: BirthTime,
+    site: GeoPosition,
+    uncertainty: BirthUncertainty,
+) -> Result<Option<CombinedInputSpread>, GeometryError> {
+    birth_grid_spread(
+        provider,
+        policy,
+        birth,
+        site,
+        uncertainty,
+        GridMode::RestoredCombined,
+    )
+}
+
+#[derive(Clone, Copy)]
+enum GridMode {
+    Birth,
+    Combined,
+    RestoredCombined,
 }
 
 fn published_eop_errors(sample: Sample<'_>) -> Option<[f64; 5]> {
@@ -201,8 +249,9 @@ fn birth_grid_spread(
     birth: BirthTime,
     site: GeoPosition,
     uncertainty: BirthUncertainty,
-    combined: bool,
+    mode: GridMode,
 ) -> Result<Option<CombinedInputSpread>, GeometryError> {
+    let combined = !matches!(mode, GridMode::Birth);
     if !birth.allows_angles_and_houses() {
         return Ok(None);
     }
@@ -226,7 +275,10 @@ fn birth_grid_spread(
         provider
             .sample(instant, policy)
             .map_err(GeometryError::Eop)
-            .and_then(Orientation::from_sample)
+            .and_then(|sample| match mode {
+                GridMode::Birth | GridMode::Combined => Orientation::from_sample(sample),
+                GridMode::RestoredCombined => Orientation::from_regularized_sample(sample),
+            })
             .and_then(Orientation::with_celestial_pole_offsets)
     };
     let nominal = rotation_at(at)?.corrected_placidus(site)?;
@@ -454,10 +506,33 @@ impl<'a> Orientation<'a> {
     /// # Errors
     /// Invalid time evidence or missing UT1.
     pub fn from_sample(sample: Sample<'a>) -> Result<Self, GeometryError> {
+        Self::from_model(sample, None)
+    }
+
+    /// Restore subdaily tides and librations to regularized daily EOP.
+    ///
+    /// The caller attests the source excludes these terms, as in daily
+    /// IERS Bulletin A. Never use already restored or instantaneous EOP.
+    /// The original sample is retained; construction is not cumulative.
+    /// LOD is not used for orientation and ocean LOD is not modeled.
+    ///
+    /// # Errors
+    /// Invalid source time or model domain, or missing UT1.
+    pub fn from_regularized_sample(sample: Sample<'a>) -> Result<Self, GeometryError> {
+        let correction = evaluate_for_sample(sample).map_err(GeometryError::Subdaily)?;
+        Self::from_model(sample, Some(&correction))
+    }
+
+    fn from_model(
+        sample: Sample<'a>,
+        subdaily: Option<&EpochSubdaily<'a>>,
+    ) -> Result<Self, GeometryError> {
         let epoch = sample.epoch().map_err(GeometryError::Eop)?;
         let ut1 = epoch.ut1.ok_or(GeometryError::MissingUt1)?;
         let tt_days = epoch.tt.seconds() / DAY;
-        let ut_days = ut1.seconds() / DAY;
+        let [rotation, polar_x, polar_y] = Self::model_shifts(subdaily);
+        let effective_ut1_seconds = ut1.seconds() + rotation;
+        let ut_days = effective_ut1_seconds / DAY;
         let values = sample.values();
         let (_, deps) = nut06a(J2000, tt_days);
         let matrix = c2t06a(
@@ -465,11 +540,13 @@ impl<'a> Orientation<'a> {
             tt_days,
             J2000,
             ut_days,
-            (values.x.value / 3600.0).to_radians(),
-            (values.y.value / 3600.0).to_radians(),
+            ((values.x.value + polar_x) / 3600.0).to_radians(),
+            ((values.y.value + polar_y) / 3600.0).to_radians(),
         );
         Ok(Self {
             sample,
+            subdaily: subdaily.copied(),
+            effective_ut1_seconds,
             matrix,
             corrected_pole_itrs: None,
             era_deg: degrees(era00(J2000, ut_days)),
@@ -478,6 +555,31 @@ impl<'a> Orientation<'a> {
             true_obliquity_deg: (obl06(J2000, tt_days) + deps).to_degrees(),
             era_source_error_arcsec: ut1.uncertainty().map(|u| u * ERA_ARCSEC_PER_SECOND),
         })
+    }
+
+    fn model_shifts(subdaily: Option<&EpochSubdaily<'_>>) -> [f64; 3] {
+        subdaily.map_or([0.0; 3], |model| {
+            let d = model.deltas();
+            let [ocean_x, ocean_y] = d.ocean_polar_uas;
+            let [libration_x, libration_y] = d.libration_polar_uas;
+            [
+                (d.ocean_ut1_us + d.libration_ut1_us) / 1_000_000.0,
+                (ocean_x + libration_x) / 1_000_000.0,
+                (ocean_y + libration_y) / 1_000_000.0,
+            ]
+        })
+    }
+
+    /// Explicit epoch-bound deterministic correction, if requested.
+    #[must_use]
+    pub const fn subdaily(&self) -> Option<EpochSubdaily<'a>> {
+        self.subdaily
+    }
+
+    /// Effective UT1 seconds from J2000 noon; not a new source estimate.
+    #[must_use]
+    pub const fn effective_ut1_seconds(&self) -> f64 {
+        self.effective_ut1_seconds
     }
 
     /// Apply both celestial pole offsets to the nominal IAU model.
@@ -495,6 +597,7 @@ impl<'a> Orientation<'a> {
     // Private numerical scenario, never returned as epoch-bound evidence.
     fn apply_pole_offsets(&mut self, shifts: [f64; 5]) -> Result<(), GeometryError> {
         let [rotation, polar_x, polar_y, offset_x, offset_y] = shifts;
+        let [_, model_x, model_y] = Self::model_shifts(self.subdaily.as_ref());
         let values = self.sample.values();
         let dx = values
             .dx
@@ -503,9 +606,8 @@ impl<'a> Orientation<'a> {
             .dy
             .ok_or(GeometryError::MissingCelestialPoleOffsets)?;
         let epoch = self.sample.epoch().map_err(GeometryError::Eop)?;
-        let ut1 = epoch.ut1.ok_or(GeometryError::MissingUt1)?;
         let tt_days = epoch.tt.seconds() / DAY;
-        let ut_days = (ut1.seconds() + rotation) / DAY;
+        let ut_days = (self.effective_ut1_seconds + rotation) / DAY;
         let (x, y, s) = xys06a(J2000, tt_days);
         let rc2i = c2ixys(
             x + ((dx.value + offset_x) / 3_600_000.0).to_radians(),
@@ -513,8 +615,8 @@ impl<'a> Orientation<'a> {
             s,
         );
         let rpom = pom00(
-            ((values.x.value + polar_x) / 3600.0).to_radians(),
-            ((values.y.value + polar_y) / 3600.0).to_radians(),
+            ((values.x.value + model_x + polar_x) / 3600.0).to_radians(),
+            ((values.y.value + model_y + polar_y) / 3600.0).to_radians(),
             sp00(J2000, tt_days),
         );
         self.matrix = c2tcio(&rc2i, era00(J2000, ut_days), &rpom);
@@ -522,19 +624,19 @@ impl<'a> Orientation<'a> {
         Ok(())
     }
 
-    /// Nominal Earth rotation angle, in degrees.
+    /// Earth rotation angle using effective UT1, in degrees.
     #[must_use]
     pub const fn era_deg(&self) -> f64 {
         self.era_deg
     }
 
-    /// Nominal Greenwich mean sidereal time, in degrees.
+    /// Greenwich mean sidereal time using effective UT1, in degrees.
     #[must_use]
     pub const fn gmst_deg(&self) -> f64 {
         self.gmst_deg
     }
 
-    /// Nominal Greenwich apparent sidereal time, in degrees.
+    /// Greenwich apparent sidereal time using effective UT1, in degrees.
     #[must_use]
     pub const fn gast_deg(&self) -> f64 {
         self.gast_deg
@@ -758,6 +860,37 @@ mod tests {
     const DATA: &str = include_str!("../../../tests/fixtures/jpl-eop-selected.csv");
 
     #[test]
+    fn subdaily_restoration_is_explicit_and_idempotent() -> Result<(), String> {
+        let provider = Provider::parse(DATA).map_err(|e| format!("{e:?}"))?;
+        let at = UtcInstant::new(1_483_228_800_000).map_err(|e| format!("{e:?}"))?;
+        let sample = provider
+            .sample(at, Policy::ObservedOnly)
+            .map_err(|e| format!("{e:?}"))?;
+        let nominal = Orientation::from_sample(sample).map_err(|e| format!("{e:?}"))?;
+        let restored =
+            Orientation::from_regularized_sample(sample).map_err(|e| format!("{e:?}"))?;
+        check!(nominal.subdaily().is_none());
+        check_eq!(restored.sample(), sample);
+        check_eq!(
+            restored.era_source_error_arcsec(),
+            nominal.era_source_error_arcsec()
+        );
+        check!(restored.subdaily().is_some());
+        check!(restored.celestial_to_terrestrial() != nominal.celestial_to_terrestrial());
+        let corrected = restored
+            .with_celestial_pole_offsets()
+            .map_err(|e| format!("{e:?}"))?;
+        let repeated = corrected
+            .with_celestial_pole_offsets()
+            .map_err(|e| format!("{e:?}"))?;
+        check_eq!(corrected, repeated);
+        let site = GeoPosition::new(48.0, 2.0).map_err(|e| format!("{e:?}"))?;
+        check!(corrected.corrected_placidus(site).is_ok());
+        check!(corrected.placidus_eop_spread(site).is_ok());
+        Ok(())
+    }
+
+    #[test]
     fn nonfinite_orientation_is_refused() -> Result<(), String> {
         let p = Provider::parse(DATA).map_err(|e| format!("{e:?}"))?;
         let at = UtcInstant::new(1_483_228_800_000).map_err(|e| format!("{e:?}"))?;
@@ -929,7 +1062,67 @@ mod tests {
                 combined_input_spread(&provider, Policy::ObservedOnly, birth, site, widths),
                 Ok(None)
             );
+            check_eq!(
+                combined_regularized_input_spread(
+                    &provider,
+                    Policy::ObservedOnly,
+                    birth,
+                    site,
+                    widths
+                ),
+                Ok(None)
+            );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn restored_combined_matches_fixed_epoch_corners() -> Result<(), String> {
+        let p = Provider::parse(DATA).map_err(|e| format!("{e:?}"))?;
+        let at = UtcInstant::new(1_483_228_800_000).map_err(|e| format!("{e:?}"))?;
+        let site = GeoPosition::new(48.0, 2.0).map_err(|e| format!("{e:?}"))?;
+        let widths = BirthUncertainty {
+            time_ms: Some(0),
+            latitude_deg: Some(0.0),
+            longitude_deg: Some(0.0),
+        };
+        let sample = p
+            .sample(at, Policy::ObservedOnly)
+            .map_err(|e| format!("{e:?}"))?;
+        let orientation = Orientation::from_regularized_sample(sample)
+            .and_then(Orientation::with_celestial_pole_offsets)
+            .map_err(|e| format!("{e:?}"))?;
+        let fixed = orientation
+            .placidus_eop_spread(site)
+            .map_err(|e| format!("{e:?}"))?
+            .ok_or("missing daily errors")?;
+        let grid = combined_regularized_input_spread(
+            &p,
+            Policy::ObservedOnly,
+            BirthTime::Known(at),
+            site,
+            widths,
+        )
+        .map_err(|e| format!("{e:?}"))?
+        .ok_or("missing combined spread")?;
+        check!(!grid.interpolated_eop);
+        for (a, b) in grid.spread.cusps_deg.into_iter().zip(fixed.cusps_deg) {
+            check!((a - b).abs() <= 1e-12);
+        }
+        let unknown = BirthUncertainty {
+            time_ms: None,
+            ..widths
+        };
+        check_eq!(
+            combined_regularized_input_spread(
+                &p,
+                Policy::ObservedOnly,
+                BirthTime::Known(at),
+                site,
+                unknown
+            ),
+            Ok(None)
+        );
         Ok(())
     }
 

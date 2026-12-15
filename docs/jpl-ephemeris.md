@@ -650,3 +650,149 @@ populated day, not across every possible instant. The time/geometry
 research remains experimental; subdaily error, physical uncertainty,
 production packaging and activation remain open. No new dependency
 or closure of #52 or #23.
+
+## Deterministic subdaily EOP model research — #52
+
+Main 488a807 passed all nine applicable post-merge checks. Based on
+IERS Technical Note 36 (2010), chapters 5 and 8, ASTRA ports the published
+software routines ORTHO_EOP/CNMTX, PMSDNUT2, UTLIBR and FUNDARG.
+The [chapter 5](https://iers-conventions.obspm.fr/chapter5.php) and
+[chapter 8](https://iers-conventions.obspm.fr/chapter8.php) software links
+identify the official routines; the PMSDNUT2 header correction is dated
+October 2011. This is the explicitly archived published routine set,
+not a claim that the updated website is an approved new edition.
+
+The original Fortran files and their intact IERS Conventions Software
+License notices are preserved under
+`tests/fixtures/jpl-iers-subdaily/reference/`, with a SHA-256 manifest.
+They were fetched over HTTPS and archived at
+[8434362](https://github.com/volcoce/Astra/commit/8434362219f2a93f8c3db4838ae8f4e333c02b9f)
+via one-shot workflow 49665378027, which removed its own file from the
+archive branch tip. A Git attribute preserves original line endings.
+No bootstrap workflow enters this PR. Copyright (C) 2008 IERS Conventions
+Center; ASTRA's renamed Rust routines are derived from the official
+algorithms and are not IERS software or endorsed by the Center. See the
+intact notices in the reference source. Original software is used for
+the comparison. Differences: typed values and finite-domain checks,
+safe iterators, explicit rounding of default Fortran REAL DATA amplitudes,
+and fused arithmetic where appropriate. 71 ocean potential lines
+(41 diurnal, 30 semidiurnal), 10 quasi-diurnal polar libration terms
+(default IBAND=1), 11 semidiurnal axial libration terms, five Delaunay
+polynomials.
+
+The `jpl_subdaily` module, behind the existing research feature, exposes
+`evaluate_model_mjd` and `evaluate_for_sample`. Ocean xp/yp are in
+microarcseconds and UT1 in microseconds; libration additionally reports
+LOD in microseconds per day (routine convention). Ocean LOD is not
+computed. Scalar evaluation preserves the original single-MJD argument;
+the sample adapter uses TT MJD following the documented
+[USNO matrix calculator](https://maia.usno.navy.mil/information/what-is-the-matrix-calculator)
+convention. It retains the immutable source sample; it does not change
+UT1, ERA, matrices, ASC/MC, houses or reported errors. The 1900–2100 guard
+is a numerical software domain, not an observational accuracy claim.
+The output is a deterministic model delta, not an error magnitude.
+Subdaily residual uncertainty is unknown.
+
+After installing pinned Rust dependencies and GNU Fortran, run:
+
+```bash
+bash scripts/probe-jpl-subdaily.sh /tmp/astra-subdaily /path/to/venv/bin/python
+```
+
+The independent comparator compiles the original, unmodified IERS
+Fortran with contraction disabled, calls it through a separate ASTRA
+driver and compares all seven native-unit outputs at 16 dates x 24 hours,
+plus two published fractional examples and the final domain endpoint
+(387 distinct epochs, 2,709 component comparisons). All four official
+example epochs are separately checked in both implementations. Absolute
+tolerance 1e-5 in each native micro-unit; all earlier thresholds unchanged.
+CSVs, compiler version, source hashes and report are CI evidence.
+The Fortran compiler is a research-only validation tool; no new Rust
+dependency or production ABI change. Source pinned offline; no fetch
+during subdaily comparison. Exact-head tests pending at authoring.
+
+Before applying corrections, verify the daily product regularization
+policy (including exact midnight restoration and long-period zonal
+terms), phase/time convention and no double correction. Recompute
+UT1/ERA and orientation consistently; validate against independent
+corrected matrices. Separately study C04 0h/12h interpolation residuals,
+observations versus predictions and remaining model uncertainty. No
+physical accuracy certification, automatic restoration, production
+activation or closure of #52/#23.
+
+### Explicit restoration in orientation
+
+Head 1d274b5 passed Rust and JPL, 56 tests including doctest, 387
+Fortran epochs / 2,709 components and four published reference epochs;
+maximum difference 2.66020183659e-9 in native micro-units.
+[Rust evidence](https://github.com/volcoce/Astra/actions/runs/49670972091)
+and [JPL evidence](https://github.com/volcoce/Astra/actions/runs/49670972073).
+
+IERS TN36 sections 5.5.1.1 and 5.5.3.1 prescribe restoration after
+interpolation for regularized daily IERS pole and UT1 data, including
+daily epochs. The USNO matrix calculator uses finals2000A with explicit
+tide/libration options. New Orientation::from_regularized_sample is
+an explicit caller assertion of this convention, not a classifier of
+arbitrary input products. It evaluates the frozen single-TT-MJD model
+once, adds ocean plus libration to xp/yp (microarcseconds / 1e6) and
+DUT1 (microseconds / 1e6), and derives UT1, ERA, GMST, GAST and nominal
+rotation from the restored values. Explicit dX/dY correction uses the
+same effective UT1 and restored polar motion; repeated pole correction
+is idempotent. Local corrected ASC, MC and Placidus use that matrix
+and pole. No long-period/secular libration or zonal-tide change.
+LOD is not used for instantaneous orientation; ocean LOD remains absent.
+
+The source sample and published errors are unchanged. Effective UT1
+seconds are a deterministic value, not a new observational estimate.
+The existing source-error corner spread preserves the deterministic
+correction at the same epoch. The original birth and combined grid functions retain the daily model;
+the explicit restored combined function below is separate. No claim of
+subdaily physical uncertainty or automatic application. Existing API
+and production paths unchanged.
+
+A separate Fortran/ERFA oracle evaluates 12 TT epochs and three sites:
+36 cases, 432 cusps, both matrices, effective UT1, sidereal angles,
+ASC/MC, opposition, order and independent semi-arc roots. Existing
+8e-6 s, 2e-10 matrix, 1e-7 degree and 1e-6 degree residual gates are
+unchanged. The next section records the validated result and restored
+combined sensitivity. Physical residual study with C04 remains open.
+
+### Combined sensitivity with deterministic subdaily restoration
+
+Head fe11440 passed [Rust](https://github.com/volcoce/Astra/actions/runs/49672198264)
+and [JPL](https://github.com/volcoce/Astra/actions/runs/49672198114):
+57 tests including compile-fail doctest, 2,709 original Fortran comparisons,
+36 restored geometry cases / 432 cusps. Maximum UT1 discrepancy
+1.19209289551e-7 s, matrix 1.09070530385e-11, angle
+1.30978605739e-9 degree and Placidus semi-arc residual 6.28876506426e-10
+degree. All prior gates pass.
+
+New combined_regularized_input_spread explicitly selects the restored
+model while the original daily birth and combined functions remain
+unchanged. For each of three ordinary UTC birth times, resample the
+provider, evaluate the deterministic ocean/libration terms at that
+sample's TT MJD, then apply 32 published-error corners and nine
+geographic offsets. The same restored nominal center is the reference.
+The model is not cumulatively applied and the original source sample
+and errors are retained. The interpolated flag denotes endpoint
+envelopes, not physical interpolation uncertainty. Missing birth
+widths or published EOP magnitudes return None; unsupported geometry
+or coverage remain errors. No stochastic or physical bound is claimed.
+
+The independent original Fortran/ERFA oracle uses 18 TT epochs (the
+12 previous geometry epochs plus six noncentral trials). Three center
+epochs (MJD 57753 midnight, 57754 midnight, 61390 noon) and three sites
+use +/-60 s, +/-0.01 degree latitude and +/-0.02 degree longitude:
+9 x 864 = 7,776 distinct trial configurations per combined grid set.
+The 2016 leap transition is crossed using ordinary POSIX milliseconds
+and SI-axis interpolation; the leap-second label itself is not sampled.
+All 14 reported maximum circular displacements per configuration are
+checked independently at the existing 2e-8 degree gate. Original
+Fortran supplies corrections at each trial instant; ERFA supplies time
+and matrices, and separate vector intersections/dense semi-arc root
+refinement supply cusps. This compares the reduced maxima, not each
+individual Rust trial output. The original 36 geometry and 387-model
+epoch checks remain intact. Added regression checks fixed-epoch corners
+against zero-width combined sampling and unknown/missing evidence.
+Exact-head validation pending. C04 residual uncertainty and production
+activation remain separate; no closure of #52 or #23.

@@ -8,6 +8,7 @@ on:
       - 'scripts/*spk*'
       - 'tests/fixtures/jpl-*'
       - 'tests/fixtures/jpl-eop-full/**'
+      - 'tests/fixtures/jpl-iers-subdaily/**'
       - '.gitattributes'
       - '.github/workflows/jpl-research.yml'
       - 'docs/jpl-ephemeris.md'
