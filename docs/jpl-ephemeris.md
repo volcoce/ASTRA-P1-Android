@@ -502,3 +502,35 @@ no corrected Placidus, no claim of total physical angular uncertainty.
 The same 36 ERFA cases now also check corrected ASC/MC, meridian normals,
 plane residuals and branch selection with the existing angular and matrix
 comparison thresholds. The new comparison is pending CI.
+
+### Corrected Placidus semi-arc research
+
+Head b13542d passed JPL (47 all-feature tests and 36/36 corrected
+meridian cases; maximum angle difference 1.05251274363e-9 degree,
+normal difference 5.55111512313e-16). Rust Core Parity failed only the
+format of the corrected_angles signature; this increment applies that
+exact formatting fix.
+
+The corrected local frame is shared by ASC/MC and Placidus: the CIP,
+geodetic zenith, eastward meridian normal, upper equatorial direction,
+and model true-ecliptic axes. For each ecliptic longitude compute
+its declination and eastward hour angle from the upper meridian. The
+diurnal semi-arc is acos(-tan(latitude)*tan(declination)), with latitude
+relative to the corrected CIP. Divide that arc into thirds for houses
+11/12, and the nocturnal semi-arc into thirds for houses 2/3. Solve in
+the MC–ASC and ASC–IC intervals by bracketed bisection; opposite cusps
+follow by 180 degrees. Require ordered cusps, finite bracketed roots
+and residual <= 1e-10 radian. Refuse circumpolar/grazing geometry for
+any point on the ecliptic, geographic poles, missing applied pole
+offsets and failed roots; never silently substitute equal houses.
+The known-epoch research API leaves birth-time policy to its caller.
+
+The independent ERFA/NumPy oracle computes 36 corrected Placidus cases
+using dense sign-crossing grids and iterative grid refinement, checking
+all 12 cusps, opposition, order, and temporal semi-arc residuals.
+Predeclared angle agreement <= 1e-7 degree (unchanged); semi-arc
+residual <= 1e-6 degree. Both hemispheres and the equator are included;
+Rust tests additionally refuse high latitudes and missing corrections.
+These are numerical conventions, not total physical accuracy bounds.
+No external house-system dependency, no production changes; scientific
+and strict Rust CI are pending on the new head.

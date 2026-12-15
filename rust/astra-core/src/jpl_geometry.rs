@@ -17,6 +17,8 @@ pub enum GeometryError {
     MissingCelestialPoleOffsets,
     InvalidDirection,
     UndefinedAngles,
+    CircumpolarPlacidus,
+    NoPlacidusRoot,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -54,6 +56,148 @@ pub struct CorrectedAngles {
     pub midheaven_deg: f64,
     /// Unit normal of the astronomical meridian, eastward in ITRS.
     pub meridian_normal_itrs: [f64; 3],
+}
+
+/// Corrected Placidus cusps in zodiac order, houses 1 through 12.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CorrectedPlacidus {
+    pub angles: CorrectedAngles,
+    pub cusps_deg: [f64; 12],
+}
+
+struct LocalFrame {
+    pole: [f64; 3],
+    zenith: [f64; 3],
+    east: [f64; 3],
+    upper: [f64; 3],
+    axes: [[f64; 3]; 2],
+}
+
+impl LocalFrame {
+    fn angles(&self) -> Result<CorrectedAngles, GeometryError> {
+        Ok(CorrectedAngles {
+            ascendant_deg: intersection(self.zenith, self.east, self.axes)?,
+            midheaven_deg: intersection(self.east, self.upper, self.axes)?,
+            meridian_normal_itrs: self.east,
+        })
+    }
+
+    fn direction(&self, longitude: f64) -> [f64; 3] {
+        let (sin, cos) = longitude.sin_cos();
+        let [[x, y, z], [other_x, other_y, other_z]] = self.axes;
+        [
+            cos.mul_add(x, sin * other_x),
+            cos.mul_add(y, sin * other_y),
+            cos.mul_add(z, sin * other_z),
+        ]
+    }
+
+    // Hour angle eastward from the upper meridian, in radians.
+    // The target divides the diurnal or nocturnal semi-arc into thirds.
+    fn residual(
+        &self,
+        longitude: f64,
+        fraction: f64,
+        below: bool,
+    ) -> Result<f64, GeometryError> {
+        let v = self.direction(longitude);
+        let eastward = dot(v, self.east);
+        let meridian = dot(v, self.upper);
+        let sin_decl = dot(v, self.pole);
+        let cos_decl = eastward.hypot(meridian);
+        let tan_lat = dot(self.zenith, self.pole) / dot(self.zenith, self.upper);
+        let ratio = -tan_lat * sin_decl / cos_decl;
+        if !(-1.0..1.0).contains(&ratio) || ratio <= -1.0 {
+            return Err(GeometryError::CircumpolarPlacidus);
+        }
+        let semi = ratio.acos();
+        let target = if below {
+            (std::f64::consts::PI - semi).mul_add(fraction, semi)
+        } else {
+            semi * fraction
+        };
+        // At the two meridian endpoints, numerical noise must not wrap
+        // the intended 0 or pi branch to a different revolution.
+        let ra = eastward.atan2(meridian);
+        let ra = if ra < -std::f64::consts::FRAC_PI_2 {
+            ra + std::f64::consts::TAU
+        } else {
+            ra
+        };
+        Ok(ra - target)
+    }
+
+    fn cusp(
+        &self,
+        mc: f64,
+        bounds: (f64, f64),
+        fraction: f64,
+        below: bool,
+    ) -> Result<f64, GeometryError> {
+        let (mut lo, mut hi) = bounds;
+        if self.residual(mc + lo, fraction, below)? >= 0.0
+            || self.residual(mc + hi, fraction, below)? <= 0.0
+        {
+            return Err(GeometryError::NoPlacidusRoot);
+        }
+        for _ in 0..60 {
+            let mid = (lo + hi) / 2.0;
+            if self.residual(mc + mid, fraction, below)? < 0.0 {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        let root = mc + (lo + hi) / 2.0;
+        if self.residual(root, fraction, below)?.abs() > 1e-10 {
+            return Err(GeometryError::NoPlacidusRoot);
+        }
+        Ok(degrees(root))
+    }
+
+    fn placidus(&self) -> Result<CorrectedPlacidus, GeometryError> {
+        // Require rising and setting for the entire model ecliptic. This
+        // rejects circumpolar or grazing cases, rather than inventing cusps.
+        let [axis_x, axis_y] = self.axes;
+        let max_sin_decl = dot(axis_x, self.pole).hypot(dot(axis_y, self.pole));
+        let sin_lat = dot(self.zenith, self.pole);
+        if sin_lat.hypot(max_sin_decl) >= 1.0 - 1e-12 {
+            return Err(GeometryError::CircumpolarPlacidus);
+        }
+        let angles = self.angles()?;
+        let asc = angles.ascendant_deg;
+        let mc = angles.midheaven_deg;
+        let span = (asc - mc).rem_euclid(360.0).to_radians();
+        let pi = std::f64::consts::PI;
+        if span <= 0.0 || span >= pi {
+            return Err(GeometryError::NoPlacidusRoot);
+        }
+        let meridian = mc.to_radians();
+        let h11 = self.cusp(meridian, (0.0, span), 1.0 / 3.0, false)?;
+        let h12 = self.cusp(meridian, (0.0, span), 2.0 / 3.0, false)?;
+        let h2 = self.cusp(meridian, (span, pi), 1.0 / 3.0, true)?;
+        let h3 = self.cusp(meridian, (span, pi), 2.0 / 3.0, true)?;
+        let opposite = |v: f64| (v + 180.0).rem_euclid(360.0);
+        let cusps_deg = [
+            asc,
+            h2,
+            h3,
+            opposite(mc),
+            opposite(h11),
+            opposite(h12),
+            opposite(asc),
+            opposite(h2),
+            opposite(h3),
+            mc,
+            h11,
+            h12,
+        ];
+        let offsets = cusps_deg.map(|v| (v - asc).rem_euclid(360.0));
+        if !offsets.windows(2).all(|pair| matches!(pair, [a, b] if a < b)) {
+            return Err(GeometryError::NoPlacidusRoot);
+        }
+        Ok(CorrectedPlacidus { angles, cusps_deg })
+    }
 }
 
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
@@ -219,7 +363,27 @@ impl<'a> Orientation<'a> {
     ///
     /// # Errors
     /// Missing applied pole offsets, polar site or degenerate intersection.
-    pub fn corrected_angles(&self, location: GeoPosition) -> Result<CorrectedAngles, GeometryError> {
+    pub fn corrected_angles(
+        &self,
+        location: GeoPosition,
+    ) -> Result<CorrectedAngles, GeometryError> {
+        self.corrected_frame(location)?.angles()
+    }
+
+    /// Divide diurnal and nocturnal semi-arcs in the corrected local frame.
+    /// No fallback to a different house system. Callers must supply a known
+    /// epoch and enforce birth-time precision policy separately.
+    ///
+    /// # Errors
+    /// Missing pole corrections, polar or circumpolar geometry, or no root.
+    pub fn corrected_placidus(
+        &self,
+        location: GeoPosition,
+    ) -> Result<CorrectedPlacidus, GeometryError> {
+        self.corrected_frame(location)?.placidus()
+    }
+
+    fn corrected_frame(&self, location: GeoPosition) -> Result<LocalFrame, GeometryError> {
         let pole = self
             .corrected_pole_itrs
             .ok_or(GeometryError::MissingCelestialPoleOffsets)?;
@@ -250,10 +414,12 @@ impl<'a> Orientation<'a> {
             cos_eps.mul_add(z, sin_eps * other_z),
         ];
         let axes = [equinox, ecliptic_y].map(|v| self.matrix.map(|row| dot(row, v)));
-        Ok(CorrectedAngles {
-            ascendant_deg: intersection(zenith, east, axes)?,
-            midheaven_deg: intersection(east, upper, axes)?,
-            meridian_normal_itrs: east,
+        Ok(LocalFrame {
+            pole,
+            zenith,
+            east,
+            upper,
+            axes,
         })
     }
 
@@ -331,6 +497,24 @@ mod tests {
         check!(crate::angular_distance(angles.midheaven_deg, reference.midheaven_deg) < 0.01);
         let polar = GeoPosition::new(90.0, 0.0).map_err(|e| format!("{e:?}"))?;
         check!(corrected.corrected_angles(polar).is_err());
+        let houses = corrected
+            .corrected_placidus(site)
+            .map_err(|e| format!("{e:?}"))?;
+        check_eq!(houses.angles, angles);
+        for (first, opposite) in houses.cusps_deg.iter().zip(houses.cusps_deg.iter().skip(6)) {
+            check!((crate::angular_distance(*first, *opposite) - 180.0).abs() < 1e-10);
+        }
+        for latitude in [-70.0, 70.0] {
+            let high = GeoPosition::new(latitude, 0.0).map_err(|e| format!("{e:?}"))?;
+            check_eq!(
+                corrected.corrected_placidus(high),
+                Err(GeometryError::CircumpolarPlacidus)
+            );
+        }
+        check_eq!(
+            nominal.corrected_placidus(site),
+            Err(GeometryError::MissingCelestialPoleOffsets)
+        );
         let delta = nominal
             .celestial_to_terrestrial()
             .into_iter()

@@ -40,8 +40,9 @@ assert len(results) == len(expected_cases)
 seen = set()
 max_angle = max_matrix = max_corrected_angle = max_corrected_matrix = 0.
 max_meridian_angle = max_meridian_normal = 0.
+max_placidus_angle = max_placidus_residual = 0.
 for row in results:
-    assert len(row) == 51, row
+    assert len(row) == 63, row
     day, ms = map(int, row[:2])
     lat, lon = map(float, row[2:4])
     key = day, ms, lat, lon
@@ -140,6 +141,75 @@ for row in results:
         direction = basis @ np.array([math.cos(rad), math.sin(rad), 0.])
         assert abs(direction @ plane) < 2e-9, (key, actual)
         assert direction @ positive > 0, (key, actual)
+    # Independent Placidus oracle: compute the geometric altitude crossing
+    # at each ecliptic longitude in the corrected equatorial frame, then
+    # use a dense bracket grid plus repeated linear interpolation.
+    def semi_arc(longitude):
+        rad = math.radians(longitude)
+        direction = basis @ np.array([math.cos(rad), math.sin(rad), 0.])
+        dec = math.asin(float(np.clip(direction @ pole, -1, 1)))
+        latitude = math.asin(float(np.clip(up @ pole, -1, 1)))
+        return math.degrees(math.acos(-math.tan(latitude)*math.tan(dec)))
+
+    def hour(longitude):
+        rad = math.radians(longitude)
+        direction = basis @ np.array([math.cos(rad), math.sin(rad), 0.])
+        ra = math.degrees(math.atan2(direction @ east_corrected, direction @ upper))
+        return ra+360 if ra < -90 else ra
+
+    asc_cross = np.cross([0., 0., 1.], basis.T @ up)
+    if asc_cross @ (basis.T @ east_corrected) < 0:
+        asc_cross = -asc_cross
+    mc_cross = np.cross([0., 0., 1.], basis.T @ east_corrected)
+    if mc_cross @ (basis.T @ upper) < 0:
+        mc_cross = -mc_cross
+    asc_ref, mc_ref = direction_angle(asc_cross), direction_angle(mc_cross)
+    asc_unwrapped = mc_ref + (asc_ref-mc_ref) % 360
+
+    def root(start, end, fraction, nocturnal, actual):
+        def residual(lon):
+            semi = semi_arc(lon)
+            target = semi+(180-semi)*fraction if nocturnal else semi*fraction
+            return hour(lon)-target
+        # Independently assert one sign crossing on a dense longitude grid.
+        grid = np.linspace(start, end, 257)
+        values = np.array([residual(v) for v in grid])
+        assert values[0] < 0 < values[-1], key
+        hits = np.where((values[:-1] <= 0) & (values[1:] > 0))[0]
+        assert len(hits) == 1, (key, hits)
+        lo, hi = grid[hits[0]], grid[hits[0]+1]
+        # Iterative grid interpolation instead of the Rust scalar bisection.
+        for _ in range(10):
+            grid = np.linspace(lo, hi, 17)
+            values = np.array([residual(v) for v in grid])
+            i = int(np.searchsorted(values, 0, side="right"))-1
+            assert 0 <= i < 16
+            lo, hi = grid[i], grid[i+1]
+            if hi-lo < 1e-10:
+                break
+        ref = (lo+hi)/2
+        residual_actual = abs(residual(actual))
+        assert residual_actual < 1e-6, (key, residual_actual)
+        return angle(actual, ref), residual_actual
+
+    cusps = list(map(float, row[51:63]))
+    assert all(0 <= v < 360 for v in cusps), (key, cusps)
+    offsets = [(v-cusps[0]) % 360 for v in cusps]
+    assert all(a < b for a,b in zip(offsets, offsets[1:])), (key, cusps)
+    for i, ref in ((0, asc_ref), (3, mc_ref+180),
+                   (6, asc_ref+180), (9, mc_ref)):
+        max_placidus_angle = max(max_placidus_angle, angle(cusps[i], ref))
+    for i in range(6):
+        max_placidus_angle = max(max_placidus_angle, angle(cusps[i+6], cusps[i]+180))
+    for i, start, end, fraction, nocturnal in (
+        (10, mc_ref, asc_unwrapped, 1/3, False),
+        (11, mc_ref, asc_unwrapped, 2/3, False),
+        (1, asc_unwrapped, mc_ref+180, 1/3, True),
+        (2, asc_unwrapped, mc_ref+180, 2/3, True),
+    ):
+        error, residual = root(start, end, fraction, nocturnal, cusps[i])
+        max_placidus_angle = max(max_placidus_angle, error)
+        max_placidus_residual = max(max_placidus_residual, residual)
 assert seen == expected_cases
 print(f"JPL Earth geometry: {len(seen)}/{len(expected_cases)} cases PASS; "
       f"max angular delta {max_angle:.12g} deg; matrix delta {max_matrix:.12g}")
@@ -151,3 +221,7 @@ print(f"JPL celestial pole offsets: {len(seen)}/{len(expected_cases)} cases PASS
 print(f"JPL corrected meridian: {len(seen)}/{len(expected_cases)} cases PASS; "
       f"max angular delta {max_meridian_angle:.12g} deg; "
       f"normal delta {max_meridian_normal:.12g}")
+
+print(f"JPL corrected Placidus: {len(seen)}/{len(expected_cases)} cases PASS; "
+      f"max angular delta {max_placidus_angle:.12g} deg; "
+      f"semi-arc residual {max_placidus_residual:.12g} deg")
