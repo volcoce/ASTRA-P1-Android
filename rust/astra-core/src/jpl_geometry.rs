@@ -293,7 +293,7 @@ impl<'a> Orientation<'a> {
 
     // Private numerical scenario, never returned as epoch-bound evidence.
     fn apply_pole_offsets(&mut self, shifts: [f64; 5]) -> Result<(), GeometryError> {
-        let [dut1_shift, xp_shift, yp_shift, dx_shift, dy_shift] = shifts;
+        let [rotation, polar_x, polar_y, offset_x, offset_y] = shifts;
         let values = self.sample.values();
         let dx = values
             .dx
@@ -304,16 +304,16 @@ impl<'a> Orientation<'a> {
         let epoch = self.sample.epoch().map_err(GeometryError::Eop)?;
         let ut1 = epoch.ut1.ok_or(GeometryError::MissingUt1)?;
         let tt_days = epoch.tt.seconds() / DAY;
-        let ut_days = (ut1.seconds() + dut1_shift) / DAY;
+        let ut_days = (ut1.seconds() + rotation) / DAY;
         let (x, y, s) = xys06a(J2000, tt_days);
         let rc2i = c2ixys(
-            x + ((dx.value + dx_shift) / 3_600_000.0).to_radians(),
-            y + ((dy.value + dy_shift) / 3_600_000.0).to_radians(),
+            x + ((dx.value + offset_x) / 3_600_000.0).to_radians(),
+            y + ((dy.value + offset_y) / 3_600_000.0).to_radians(),
             s,
         );
         let rpom = pom00(
-            ((values.x.value + xp_shift) / 3600.0).to_radians(),
-            ((values.y.value + yp_shift) / 3600.0).to_radians(),
+            ((values.x.value + polar_x) / 3600.0).to_radians(),
+            ((values.y.value + polar_y) / 3600.0).to_radians(),
             sp00(J2000, tt_days),
         );
         self.matrix = c2tcio(&rc2i, era00(J2000, ut_days), &rpom);
@@ -428,15 +428,10 @@ impl<'a> Orientation<'a> {
         };
         let mut maxima = [0.0_f64; 12];
         for mask in 0_u8..32 {
-            let [a, b, c, d, e] = [1_u8, 2, 4, 8, 16].map(|bit| {
-                if mask & bit == 0 {
-                    -1.0
-                } else {
-                    1.0
-                }
-            });
+            let shifts = [(1_u8, dut1), (2, xp), (4, yp), (8, dx), (16, dy)]
+                .map(|(bit, error)| if mask & bit == 0 { -error } else { error });
             let mut trial = *self;
-            trial.apply_pole_offsets([a * dut1, b * xp, c * yp, d * dx, e * dy])?;
+            trial.apply_pole_offsets(shifts)?;
             let houses = trial.corrected_placidus(location)?;
             for ((maximum, base), perturbed) in maxima
                 .iter_mut()
