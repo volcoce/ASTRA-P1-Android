@@ -92,8 +92,12 @@ impl<'a> Orientation<'a> {
     /// Missing either pole offset, invalid time evidence or missing UT1.
     pub fn with_celestial_pole_offsets(mut self) -> Result<Self, GeometryError> {
         let values = self.sample.values();
-        let dx = values.dx.ok_or(GeometryError::MissingCelestialPoleOffsets)?;
-        let dy = values.dy.ok_or(GeometryError::MissingCelestialPoleOffsets)?;
+        let dx = values
+            .dx
+            .ok_or(GeometryError::MissingCelestialPoleOffsets)?;
+        let dy = values
+            .dy
+            .ok_or(GeometryError::MissingCelestialPoleOffsets)?;
         let epoch = self.sample.epoch().map_err(GeometryError::Eop)?;
         let ut1 = epoch.ut1.ok_or(GeometryError::MissingUt1)?;
         let tt_days = epoch.tt.seconds() / DAY;
