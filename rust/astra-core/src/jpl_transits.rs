@@ -1,7 +1,7 @@
 //! Experimental bounded search of tropical transits to a fixed natal longitude.
 //! Results are in TT; a sampled search cannot prove global root completeness.
 
-use crate::angular_distance;
+use crate::{angular_distance, signed_angle};
 use crate::jpl_apparent_probe::{apparent_position, ApparentError, DynamicalEpoch};
 use crate::spk_probe::Kernel;
 
@@ -9,6 +9,7 @@ const STEP_SECONDS: f64 = 3600.0;
 const MAX_SPAN_SECONDS: f64 = 1460.0 * 86_400.0;
 const TIME_LIMIT: f64 = 0.001;
 const ANGLE_LIMIT: f64 = 1e-8;
+const EXTREMUM_TIME_LIMIT: f64 = 0.000_01;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TransitQuery {
@@ -40,6 +41,8 @@ pub struct TransitWindow {
     pub end_tt: f64,
     pub start_clipped: bool,
     pub end_clipped: bool,
+    /// A nearby orb-boundary extremum is within the numerical angle budget.
+    pub uncertain: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -47,6 +50,13 @@ pub enum ContactKind {
     Crossing,
     Endpoint,
     TangentCandidate,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Motion {
+    Direct,
+    Retrograde,
+    Stationary,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -63,6 +73,7 @@ pub struct Contact {
     pub kind: ContactKind,
     /// Signed distance from the requested level, in degrees.
     pub residual_deg: f64,
+    pub motion: Option<Motion>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -98,7 +109,7 @@ fn extremum(
 ) -> Result<Point, TransitError> {
     // Refine a sampled reversal, including the cusps at conjunction/opposition.
     for _ in 0..96 {
-        if hi - lo <= TIME_LIMIT {
+        if hi - lo <= EXTREMUM_TIME_LIMIT {
             return point(evaluate, f64::midpoint(lo, hi));
         }
         let third = (hi - lo) / 3.0;
@@ -167,6 +178,7 @@ fn add_contact(
         level: label,
         kind,
         residual_deg: sample.value - level,
+        motion: None,
     });
 }
 
@@ -177,6 +189,11 @@ fn scan(
     validate(query)?;
     let mut samples = vec![point(&evaluate, query.start_tt)?];
     let mut tt = query.start_tt;
+    // Extra near-edge samples reduce the chance of missing a reversal close to a requested endpoint.
+    let edge = (query.end_tt - query.start_tt).min(1.0) / 2.0;
+    if query.start_tt + edge > query.start_tt {
+        samples.push(point(&evaluate, query.start_tt + edge)?);
+    }
     while tt < query.end_tt {
         let next = (tt + STEP_SECONDS).min(query.end_tt);
         if next <= tt {
@@ -185,11 +202,19 @@ fn scan(
         samples.push(point(&evaluate, next)?);
         tt = next;
     }
+    if query.end_tt - edge < query.end_tt {
+        samples.push(point(&evaluate, query.end_tt - edge)?);
+    }
+    samples.sort_by(|a, b| a.tt.total_cmp(&b.tt));
+    samples.dedup_by(|a, b| a.tt.total_cmp(&b.tt).is_eq());
     let mut turns = Vec::new();
     for triple in samples.windows(3) {
         let [a, b, c] = triple else {
             return Err(TransitError::InvalidSample);
         };
+        if (b.value - a.value).abs() > 90.0 || (c.value - b.value).abs() > 90.0 {
+            continue;
+        }
         let minimum = b.value <= a.value && b.value <= c.value
             && (b.value < a.value || b.value < c.value);
         let maximum = b.value >= a.value && b.value >= c.value
@@ -207,6 +232,7 @@ fn scan(
     ];
     // A close extremum is explicitly a candidate, not a certified exact contact.
     for turn in &turns {
+        boundaries.push(turn.tt);
         for (level, label) in levels {
             if (turn.value - level).abs() <= ANGLE_LIMIT {
                 add_contact(&mut contacts, *turn, level, label, ContactKind::TangentCandidate);
@@ -221,6 +247,10 @@ fn scan(
             let [a, b] = pair else {
                 return Err(TransitError::InvalidSample);
             };
+            if (b.value - a.value).abs() > 90.0 {
+                // Antipodal discontinuity of signed conjunction/opposition residual.
+                continue;
+            }
             let left = a.value - level;
             let right = b.value - level;
             if left != 0.0 && right != 0.0 && left.is_sign_positive() != right.is_sign_positive() {
@@ -261,6 +291,10 @@ fn scan(
         && a.tt_seconds.total_cmp(&b.tt_seconds).is_eq());
     boundaries.sort_by(f64::total_cmp);
     boundaries.dedup_by(|a, b| a.total_cmp(b).is_eq());
+    let uncertain = |start: f64, end: f64| contacts.iter().any(|contact| {
+        contact.kind == ContactKind::TangentCandidate && contact.level != ContactLevel::Exact
+            && start - STEP_SECONDS <= contact.tt_seconds && contact.tt_seconds <= end + STEP_SECONDS
+    });
     let mut windows: Vec<TransitWindow> = Vec::new();
     for pair in boundaries.windows(2) {
         let [start, end] = pair else {
@@ -272,6 +306,7 @@ fn scan(
                 if last.end_tt.total_cmp(start).is_eq() {
                     last.end_tt = *end;
                     last.end_clipped = end.total_cmp(&query.end_tt).is_eq();
+                    last.uncertain |= uncertain(*start, *end);
                     continue;
                 }
             }
@@ -280,6 +315,7 @@ fn scan(
                 end_tt: *end,
                 start_clipped: start.total_cmp(&query.start_tt).is_eq(),
                 end_clipped: end.total_cmp(&query.end_tt).is_eq(),
+                uncertain: uncertain(*start, *end),
             });
         }
     }
@@ -298,11 +334,34 @@ fn scan(
 /// # Errors
 /// Invalid inputs, unavailable ephemeris states or nonconvergent refinement.
 pub fn search_transits(kernel: &Kernel<'_>, query: TransitQuery) -> Result<TransitSearch, TransitError> {
-    scan(query, |tt| {
+    let longitude = |tt| -> Result<f64, TransitError> {
         let epoch = DynamicalEpoch::from_tt_seconds(tt)?;
-        let longitude = apparent_position(kernel, query.target, epoch)?.longitude_deg;
-        Ok(angular_distance(longitude, query.natal_deg) - query.aspect_deg)
-    })
+        Ok(apparent_position(kernel, query.target, epoch)?.longitude_deg)
+    };
+    let mut result = scan(query, |tt| {
+        let lon = longitude(tt)?;
+        // At conjunction/opposition the unsigned distance has a cusp. Use its
+        // smooth local signed form, but not the antipodal branch discontinuity.
+        if query.aspect_deg == 0.0 || (query.aspect_deg - 180.0).abs() <= f64::EPSILON {
+            let distance = signed_angle(lon - query.natal_deg - query.aspect_deg);
+            Ok(distance)
+        } else {
+            Ok(angular_distance(lon, query.natal_deg) - query.aspect_deg)
+        }
+    })?;
+    for contact in &mut result.contacts {
+        let before = longitude(contact.tt_seconds - 60.0)?;
+        let after = longitude(contact.tt_seconds + 60.0)?;
+        let rate = signed_angle(after - before) * 720.0;
+        contact.motion = Some(if rate.abs() <= 1e-6 {
+            Motion::Stationary
+        } else if rate > 0.0 {
+            Motion::Direct
+        } else {
+            Motion::Retrograde
+        });
+    }
+    Ok(result)
 }
 
 #[cfg(test)]
@@ -343,7 +402,7 @@ mod tests {
     #[test]
     fn clipped_and_invalid() -> Result<(), Box<dyn std::error::Error>> {
         let result = scan(query(1.0), |_| Ok(0.5)).map_err(|error| format!("{error:?}"))?;
-        check_eq!(result.windows, vec![TransitWindow { start_tt: 0.0, end_tt: 36_000.0, start_clipped: true, end_clipped: true }]);
+        check_eq!(result.windows, vec![TransitWindow { start_tt: 0.0, end_tt: 36_000.0, start_clipped: true, end_clipped: true, uncertain: false }]);
         check_eq!(scan(query(0.0), |_| Ok(0.0)), Err(TransitError::InvalidQuery));
         check_eq!(scan(query(1.0), |_| Ok(f64::NAN)), Err(TransitError::InvalidSample));
         Ok(())
