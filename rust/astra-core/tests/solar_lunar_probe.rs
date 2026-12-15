@@ -1,14 +1,10 @@
 use astra_core::angular_distance;
 use astra_core::contract::UtcInstant;
-use astra_core::ephemeris_probe::{
-    approximate_lunar_phase_angle, approximate_moon_longitude, approximate_sun_longitude,
-};
+use astra_core::ephemeris_probe::{lunar_phase_angle, moon_longitude, sun_longitude};
 
-// These are coarse research screening limits, not the production accuracy
-// budget. Preserve the much more accurate legacy baseline separately.
-const SOLAR_SCREEN_DEG: f64 = 0.05;
-const LUNAR_SCREEN_DEG: f64 = 0.1;
-const PHASE_SCREEN_DEG: f64 = 0.15;
+const PARITY_DEG: f64 = 1e-7;
+const POSITION_ARCSEC: f64 = 10.0;
+const PHASE_ARCSEC: f64 = 60.0;
 
 #[test]
 fn independent_de405_longitude_sample() {
@@ -20,49 +16,58 @@ fn independent_de405_longitude_sample() {
         let row: Vec<&str> = line.split(',').collect();
         assert_eq!(row.len(), 8);
         let at = UtcInstant::new(row[1].parse().unwrap()).unwrap();
-        let sun = approximate_sun_longitude(at).unwrap().degrees();
-        let moon = approximate_moon_longitude(at).unwrap().degrees();
-        let solar_error = angular_distance(sun, row[6].parse().unwrap());
-        let lunar_error = angular_distance(moon, row[7].parse().unwrap());
+        let sun = sun_longitude(at).unwrap().degrees();
+        let moon = moon_longitude(at).unwrap().degrees();
+        let solar_error = angular_distance(sun, row[6].parse().unwrap()) * 3600.0;
+        let lunar_error = angular_distance(moon, row[7].parse().unwrap()) * 3600.0;
         max_solar = max_solar.max(solar_error);
         max_lunar = max_lunar.max(lunar_error);
-        assert!(solar_error <= SOLAR_SCREEN_DEG, "{} solar error", row[0]);
-        assert!(lunar_error <= LUNAR_SCREEN_DEG, "{} lunar error", row[0]);
+        assert!(solar_error <= POSITION_ARCSEC, "{} solar error", row[0]);
+        assert!(lunar_error <= POSITION_ARCSEC, "{} lunar error", row[0]);
         count += 1;
     }
     assert_eq!(count, 8);
-    println!(
-        "Probe maximum errors: Sun {:.3} arcsec, Moon {:.3} arcsec",
-        max_solar * 3600.0,
-        max_lunar * 3600.0
-    );
+    println!("DE405 maxima: Sun {max_solar:.6} arcsec, Moon {max_lunar:.6} arcsec");
 }
 
 #[test]
 fn independent_phase_angle_sample() {
     let csv = include_str!("../../../tests/fixtures/r3-de405-2026-phases.csv");
     let mut count = 0;
+    let mut max_phase: f64 = 0.0;
     for line in csv.lines().skip(1) {
         let row: Vec<&str> = line.split(',').collect();
         assert_eq!(row.len(), 3);
         let at = UtcInstant::new(row[1].parse().unwrap()).unwrap();
-        let phase = approximate_lunar_phase_angle(at).unwrap().degrees();
-        assert!(angular_distance(phase, row[2].parse().unwrap()) <= PHASE_SCREEN_DEG);
+        let phase = lunar_phase_angle(at).unwrap().degrees();
+        let error = angular_distance(phase, row[2].parse().unwrap()) * 3600.0;
+        max_phase = max_phase.max(error);
+        assert!(error <= PHASE_ARCSEC, "{} phase error", row[0]);
         count += 1;
     }
     assert_eq!(count, 4);
+    println!("DE405 maximum phase residual: {max_phase:.6} arcsec");
 }
 
 #[test]
-fn normalized_finite_at_contract_boundaries() {
-    for ms in [UtcInstant::MIN_MS, 0, UtcInstant::MAX_MS] {
-        let at = UtcInstant::new(ms).unwrap();
-        for angle in [
-            approximate_sun_longitude(at).unwrap(),
-            approximate_moon_longitude(at).unwrap(),
-            approximate_lunar_phase_angle(at).unwrap(),
-        ] {
+fn legacy_longitude_and_phase_parity() {
+    let csv = include_str!("../../../tests/fixtures/r3-legacy-positions.csv");
+    let mut count = 0;
+    for line in csv.lines().skip(1) {
+        let row: Vec<&str> = line.split(',').collect();
+        assert_eq!(row.len(), 5);
+        let at = UtcInstant::new(row[1].parse().unwrap()).unwrap();
+        let calculated = [
+            sun_longitude(at).unwrap(),
+            moon_longitude(at).unwrap(),
+            lunar_phase_angle(at).unwrap(),
+        ];
+        for (angle, expected) in calculated.into_iter().zip(&row[2..]) {
             assert!((0.0..360.0).contains(&angle.degrees()));
+            let error = angular_distance(angle.degrees(), expected.parse().unwrap());
+            assert!(error <= PARITY_DEG, "{}: error {error} degrees", row[0]);
         }
+        count += 1;
     }
+    assert_eq!(count, 12);
 }

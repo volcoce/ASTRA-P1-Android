@@ -56,3 +56,20 @@ test('DE405 sample: all four published phase-angle events match legacy JS', () =
     assert.ok(error <= 60, date + ': ' + error + ' arcsec');
   }
 });
+
+test('legacy golden fixture remains tied to the active JS engine', () => {
+  const values = rows('r3-legacy-positions.csv');
+  assert.equal(values.length, 12);
+  for (const [date, rawMs, sun, moon, phase] of values) {
+    const ms = Number(rawMs);
+    assert.equal(ms, Date.parse(date));
+    const at = new Date(ms);
+    for (const [actual, expected] of [
+      [tropicalLongitude('Sun', at), sun],
+      [tropicalLongitude('Moon', at), moon],
+      [moonPhase(at), phase],
+    ]) {
+      assert.ok(angularDistance(actual, Number(expected)) <= 1e-7, date);
+    }
+  }
+});
