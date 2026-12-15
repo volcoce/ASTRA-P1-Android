@@ -586,7 +586,11 @@ This offline command stages the raw bytes, verifies length, SHA-256,
 SHA-512 and Git blob, imports twice, compares the results and provenance,
 and verifies the pinned normalized digest before publishing outputs.
 An optional ASTRA_EOP_ARCHIVE path must match exactly; missing or changed
-bytes fail closed, never falling back to a live download. To replay the
+bytes fail closed, never falling back to a live download. Integrity checks
+are explicit failures, not Python assertions that optimization can remove;
+input reading is bounded to the pinned size plus one byte. Regressions
+cover tampered, missing, oversized and non-file inputs with normal and
+optimized Python. Scientific oracles refuse disabled assertions. To replay the
 full Rust/ERFA comparison without network, first install the pinned Rust
 1.85.1 toolchain, cache locked Cargo dependencies, and prepare a Python
 environment with numpy==2.2.6 and pyerfa==2.0.1.5. Then run:

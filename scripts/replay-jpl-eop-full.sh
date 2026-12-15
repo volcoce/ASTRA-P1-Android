@@ -9,4 +9,4 @@ dest="$(cd -- "$dest" && pwd -P)"
 # rustup run fails if the pinned toolchain is missing instead of installing it.
 (cd "$root/rust" && rustup run 1.85.1 cargo run --quiet --offline --locked --release \
   --example jpl_eop_probe --features jpl-apparent-probe -- "$dest/eop-full.csv" --full) > "$dest/results.csv"
-"$oracle" "$root/scripts/check-jpl-eop-full.py" "$dest/finals2000A.all" "$dest/eop-full.csv" "$dest/results.csv"
+"$oracle" -E "$root/scripts/check-jpl-eop-full.py" "$dest/finals2000A.all" "$dest/eop-full.csv" "$dest/results.csv"

@@ -8,19 +8,27 @@ manifest="$root/tests/fixtures/jpl-eop-full/2026-12-10/source.json"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 raw="$work/finals2000A.all"
-cp -- "$archive" "$raw"
-python - "$manifest" "$raw" <<'PY'
+python - "$manifest" "$archive" "$raw" <<'PY'
 import hashlib
 import json
 from pathlib import Path
 import sys
+
+def require(condition, message):
+    if not condition:
+        raise SystemExit(message)
+
 pin = json.loads(Path(sys.argv[1]).read_text())
-raw = Path(sys.argv[2]).read_bytes()
-assert len(raw) == pin["raw_bytes"], "raw length mismatch"
-assert hashlib.sha256(raw).hexdigest() == pin["raw_sha256"], "raw SHA-256 mismatch"
-assert hashlib.sha512(raw).hexdigest() == pin["raw_sha512"], "raw SHA-512 mismatch"
+source = Path(sys.argv[2])
+require(source.is_file(), "raw archive missing or not a regular file")
+with source.open("rb") as file:
+    raw = file.read(pin["raw_bytes"] + 1)
+require(len(raw) == pin["raw_bytes"], "raw length mismatch")
+require(hashlib.sha256(raw).hexdigest() == pin["raw_sha256"], "raw SHA-256 mismatch")
+require(hashlib.sha512(raw).hexdigest() == pin["raw_sha512"], "raw SHA-512 mismatch")
 blob = b"blob " + str(len(raw)).encode() + b"\0" + raw
-assert hashlib.sha1(blob).hexdigest() == pin["raw_git_blob"], "Git blob mismatch"
+require(hashlib.sha1(blob).hexdigest() == pin["raw_git_blob"], "Git blob mismatch")
+Path(sys.argv[3]).write_bytes(raw)
 print("Pinned raw EOP archive: byte length, SHA-256, SHA-512 and Git blob PASS")
 PY
 version=iers-usno-2026-12-10-full-v1
@@ -35,20 +43,24 @@ import hashlib
 import json
 from pathlib import Path
 import sys
+def require(condition, message):
+    if not condition:
+        raise SystemExit(message)
+
 pin = json.loads(Path(sys.argv[1]).read_text())
 csv = Path(sys.argv[2])
 data = csv.read_bytes()
-assert len(data) == pin["normalized_bytes"], "normalized length mismatch"
-assert hashlib.sha256(data).hexdigest() == pin["normalized_sha256"], "normalized SHA-256 mismatch"
-assert len(data.splitlines()) - 1 == pin["populated_rows"], "normalized row count mismatch"
-assert json.loads(csv.with_suffix(".provenance.json").read_text()) == {
+require(len(data) == pin["normalized_bytes"], "normalized length mismatch")
+require(hashlib.sha256(data).hexdigest() == pin["normalized_sha256"], "normalized SHA-256 mismatch")
+require(len(data.splitlines()) - 1 == pin["populated_rows"], "normalized row count mismatch")
+require(json.loads(csv.with_suffix(".provenance.json").read_text()) == {
     "schema": "astra-eop-v1",
     "version": pin["version"],
     "source": pin["source"],
     "raw_sha256": pin["raw_sha256"],
     "normalized_sha256": pin["normalized_sha256"],
     "rows": pin["populated_rows"],
-}, "normalized provenance mismatch"
+}, "normalized provenance mismatch")
 print("Offline double import and pinned normalized snapshot: PASS")
 PY
 mkdir -p -- "$dest"

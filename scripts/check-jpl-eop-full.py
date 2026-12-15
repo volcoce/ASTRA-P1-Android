@@ -10,6 +10,9 @@ from pathlib import Path
 
 import erfa
 
+if not __debug__:
+    raise RuntimeError("Scientific oracle assertions must be enabled")
+
 raw, normalized, results = map(Path, sys.argv[1:])
 pin = json.loads(normalized.with_name("source.json").read_text())
 raw_bytes = raw.read_bytes()

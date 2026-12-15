@@ -6,6 +6,9 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+if not __debug__:
+    raise RuntimeError("Archive regression assertions must be enabled")
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts/acquire-jpl-eop-full.sh"
 SOURCE = ROOT / "tests/fixtures/jpl-eop-full/2026-12-10/finals2000A.all"
@@ -25,11 +28,16 @@ with tempfile.TemporaryDirectory() as directory:
     raw = bytearray(SOURCE.read_bytes())
     raw[100] ^= 1
     tampered.write_bytes(raw)
-    for label, bad in (("tampered", tampered), ("missing", work / "absent.all")):
-        dest = work / label
-        failure = subprocess.run(["bash", str(SCRIPT), str(dest)],
-                                 env={**ENV, "ASTRA_EOP_ARCHIVE": str(bad)},
-                                 capture_output=True)
-        assert failure.returncode != 0, label
-        assert not dest.exists(), label
-print("EOP offline archive: default/override byte identity, tampered/missing refusals PASS")
+    oversized = work / "oversized.all"
+    oversized.write_bytes(SOURCE.read_bytes() + b"x")
+    for label, bad in (("tampered", tampered), ("missing", work / "absent.all"),
+                       ("oversized", oversized), ("directory", work)):
+        for optimize in ("", "1"):
+            dest = work / f"{label}-{optimize}"
+            failure = subprocess.run(["bash", str(SCRIPT), str(dest)],
+                                     env={**ENV, "ASTRA_EOP_ARCHIVE": str(bad),
+                                          "PYTHONOPTIMIZE": optimize},
+                                     capture_output=True)
+            assert failure.returncode != 0, (label, optimize)
+            assert not dest.exists(), (label, optimize)
+print("EOP offline archive: default/override byte identity, tampered/missing/oversized/non-file refusals, including optimized Python PASS")
