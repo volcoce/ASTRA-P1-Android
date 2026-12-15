@@ -234,7 +234,7 @@ mod tests {
     }
 
     #[test]
-    fn swiss_ephemeris_reference_cusps() -> Result<(), String> {
+    fn swiss_ephemeris_reference_cusps() -> Result<(), Box<dyn std::error::Error>> {
         // Rounded Swiss Ephemeris 2.10 values already used by the legacy tests.
         let fixtures: [(&str, f64, f64, f64, [f64; 12]); 4] = [
             (
@@ -286,18 +286,18 @@ mod tests {
             )
             .map_err(|error| format!("{error:?}"))?
             .ok_or("expected house geometry")?;
-            assert_eq!(houses.system, HouseSystem::Placidus, "{date}");
-            assert!(!houses.polar_fallback, "{date}");
-            assert!(
+            check_eq!(houses.system, HouseSystem::Placidus, "{date}");
+            check!(!houses.polar_fallback, "{date}");
+            check!(
                 angular_error(houses.ascendant, expected[0]) < 0.05,
                 "{date} ASC"
             );
-            assert!(
+            check!(
                 angular_error(houses.midheaven, expected[9]) < 0.05,
                 "{date} MC"
             );
             for ((index, cusp), reference) in (1_u8..=12).zip(houses.cusps).zip(expected) {
-                assert!(
+                check!(
                     angular_error(cusp, reference) < 0.05,
                     "{date} cusp {index}: {cusp} vs {reference}"
                 );
@@ -311,7 +311,7 @@ mod tests {
         clippy::suboptimal_flops,
         reason = "Match the reference non-fused cusp formula"
     )]
-    fn polar_boundaries_and_opposite_cusps() -> Result<(), String> {
+    fn polar_boundaries_and_opposite_cusps() -> Result<(), Box<dyn std::error::Error>> {
         let date = known("2026")?;
         for latitude in [-90.0, -89.9999, -78.0, -66.56, 66.56, 78.0, 89.9999, 90.0] {
             let result = tropical_houses(
@@ -320,31 +320,31 @@ mod tests {
                 18.743_671_574_3,
             );
             if latitude.abs() > 89.999 {
-                assert_eq!(result, Err(GeometryError::GeographicPole));
+                check_eq!(result, Err(GeometryError::GeographicPole));
                 continue;
             }
             let houses = result
                 .map_err(|error| format!("{error:?}"))?
                 .ok_or("expected polar geometry")?;
-            assert_eq!(houses.system, HouseSystem::Equal);
-            assert!(houses.polar_fallback);
-            assert!(angular_error(houses.cusps[0], houses.ascendant) < 1e-10);
+            check_eq!(houses.system, HouseSystem::Equal);
+            check!(houses.polar_fallback);
+            check!(angular_error(houses.cusps[0], houses.ascendant) < 1e-10);
             for (i, cusp) in (0_u8..12).zip(houses.cusps) {
-                assert!(angular_error(cusp, norm(houses.ascendant + 30.0 * f64::from(i))) < 1e-10);
+                check!(angular_error(cusp, norm(houses.ascendant + 30.0 * f64::from(i))) < 1e-10);
             }
         }
         Ok(())
     }
 
     #[test]
-    fn missing_birth_hour_does_not_create_angles_or_houses() -> Result<(), String> {
+    fn missing_birth_hour_does_not_create_angles_or_houses() -> Result<(), Box<dyn std::error::Error>> {
         let at = UtcInstant::new(1_767_268_800_000).map_err(|error| format!("{error:?}"))?;
         let location = GeoPosition::new(48.85, 2.35).map_err(|error| format!("{error:?}"))?;
-        assert_eq!(
+        check_eq!(
             tropical_houses(BirthTime::EstimatedLocalNoon(at), location, 12.0),
             Ok(None)
         );
-        assert_eq!(
+        check_eq!(
             tropical_houses(BirthTime::Known(at), location, f64::NAN),
             Err(GeometryError::InvalidSiderealTime)
         );

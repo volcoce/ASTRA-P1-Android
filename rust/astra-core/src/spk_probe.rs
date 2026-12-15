@@ -375,51 +375,51 @@ mod tests {
     }
 
     #[test]
-    #[expect(
-        clippy::float_cmp,
-        reason = "This test requires exact numerical equality"
-    )]
-    fn polynomial_and_derivative_at_midpoint_and_endpoint() -> Result<(), String> {
+
+
+
+
+    fn polynomial_and_derivative_at_midpoint_and_endpoint() -> Result<(), Box<dyn std::error::Error>> {
         let b = fixture()?;
         let k = Kernel::parse(&b).map_err(|error| format!("{error:?}"))?;
-        assert_eq!(k.segment_count(), 1);
-        assert_eq!(
+        check_eq!(k.segment_count(), 1);
+        check_eq!(
             k.state(10, 0, 5.0)
                 .map_err(|error| format!("{error:?}"))?
                 .position_km,
             [-2.0, 4.0, 7.0]
         );
-        assert_eq!(
+        check_eq!(
             k.state(10, 0, 5.0)
                 .map_err(|error| format!("{error:?}"))?
                 .velocity_km_s,
             [0.4, 0.0, 0.0]
         );
-        assert_eq!(
+        check_eq!(
             k.state(10, 0, 10.0)
                 .map_err(|error| format!("{error:?}"))?
                 .position_km,
             [6.0, 4.0, 7.0]
         );
-        assert_eq!(k.state(10, 0, 11.0), Err(SpkError::Coverage));
-        assert_eq!(k.state(10, 0, f64::NAN), Err(SpkError::Coverage));
-        assert_eq!(k.state(99, 0, 5.0), Err(SpkError::Coverage));
+        check_eq!(k.state(10, 0, 11.0), Err(SpkError::Coverage));
+        check_eq!(k.state(10, 0, f64::NAN), Err(SpkError::Coverage));
+        check_eq!(k.state(99, 0, 5.0), Err(SpkError::Coverage));
         Ok(())
     }
 
     #[test]
-    fn rejects_invalid_layout_and_center_cycle() -> Result<(), String> {
+    fn rejects_invalid_layout_and_center_cycle() -> Result<(), Box<dyn std::error::Error>> {
         let mut b = fixture()?;
-        assert!(Kernel::parse(b.get(..3072).ok_or("truncated fixture")?).is_err());
+        check!(Kernel::parse(b.get(..3072).ok_or("truncated fixture")?).is_err());
         b.get_mut(1068..1072)
             .ok_or("fixture center")?
             .copy_from_slice(&10_i32.to_le_bytes());
         let k = Kernel::parse(&b).map_err(|error| format!("{error:?}"))?;
-        assert_eq!(k.state(10, 0, 5.0), Err(SpkError::CenterCycle));
+        check_eq!(k.state(10, 0, 5.0), Err(SpkError::CenterCycle));
         b.get_mut(1076..1080)
             .ok_or("fixture type")?
             .copy_from_slice(&3_i32.to_le_bytes());
-        assert!(matches!(Kernel::parse(&b), Err(SpkError::Unsupported)));
+        check!(matches!(Kernel::parse(&b), Err(SpkError::Unsupported)));
         Ok(())
     }
 }

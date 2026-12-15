@@ -2,6 +2,11 @@
 //! Angles are degrees; timestamps are Unix milliseconds in UTC.
 //! No production astronomical ephemeris provider or personal data lives here.
 
+#[cfg(test)]
+#[macro_use]
+#[path = "../tests/support/mod.rs"]
+mod test_support;
+
 pub mod aspects;
 pub mod contract;
 pub mod ephemeris_probe;
