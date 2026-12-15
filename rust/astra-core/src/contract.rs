@@ -255,17 +255,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn rejects_invalid_angles() {
+    #[expect(clippy::float_cmp, reason = "This test requires exact numerical equality")]
+    fn rejects_invalid_angles() -> Result<(), CoreError> {
         assert_eq!(Longitude::new(f64::NAN), Err(CoreError::NonFiniteAngle));
         assert_eq!(
             Longitude::new(f64::INFINITY),
             Err(CoreError::NonFiniteAngle)
         );
-        assert_eq!(Longitude::new(-1.0).unwrap().degrees(), 359.0);
+        assert_eq!(Longitude::new(-1.0)?.degrees(), 359.0);
+        Ok(())
     }
 
     #[test]
-    fn date_bounds_are_inclusive() {
+    fn date_bounds_are_inclusive() -> Result<(), CoreError> {
         assert_eq!(
             UtcInstant::new(UtcInstant::MIN_MS - 1),
             Err(CoreError::DateOutOfRange)
@@ -275,10 +277,11 @@ mod tests {
             Err(CoreError::DateOutOfRange)
         );
         assert_eq!(
-            UtcInstant::new(UtcInstant::MIN_MS).unwrap().unix_ms(),
+            UtcInstant::new(UtcInstant::MIN_MS)?.unix_ms(),
             UtcInstant::MIN_MS
         );
         assert!(UtcInstant::new(UtcInstant::MAX_MS).is_ok());
+        Ok(())
     }
 
     #[test]
@@ -309,8 +312,8 @@ mod tests {
     }
 
     #[test]
-    fn unknown_birth_hour_never_enables_angles_or_moon_contacts() {
-        let at = UtcInstant::new(0).unwrap();
+    fn unknown_birth_hour_never_enables_angles_or_moon_contacts() -> Result<(), CoreError> {
+        let at = UtcInstant::new(0)?;
         let birth = BirthTime::EstimatedLocalNoon(at);
         assert_eq!(birth.instant(), at);
         assert!(!birth.allows_angles_and_houses());
@@ -318,16 +321,19 @@ mod tests {
         assert!(birth.allows_natal_contact(Body::Sun));
         assert!(BirthTime::Known(at).allows_natal_contact(Body::Moon));
         assert!(BirthTime::Known(at).allows_angles_and_houses());
+        Ok(())
     }
 
     #[test]
-    fn typed_zodiac_conversion_matches_r0() {
-        let at = UtcInstant::new(946_728_000_000).unwrap();
-        let angle = Longitude::new(12.0).unwrap();
+    #[expect(clippy::float_cmp, reason = "This test requires exact numerical equality")]
+    fn typed_zodiac_conversion_matches_r0() -> Result<(), CoreError> {
+        let at = UtcInstant::new(946_728_000_000)?;
+        let angle = Longitude::new(12.0)?;
         assert_eq!(angle.in_zodiac(at, Zodiac::Tropical), angle);
         assert_eq!(
             angle.in_zodiac(at, Zodiac::Sidereal).degrees(),
             zodiac_longitude(12.0, at.unix_ms_f64(), Zodiac::Sidereal)
         );
+        Ok(())
     }
 }

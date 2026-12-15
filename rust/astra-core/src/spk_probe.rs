@@ -331,15 +331,19 @@ impl<'a> Kernel<'a> {
 mod tests {
     use super::*;
 
-    fn fixture() -> Vec<u8> {
+    fn fixture() -> Result<Vec<u8>, String> {
         let mut b = vec![0; 4096];
-        b[..8].copy_from_slice(b"DAF/SPK ");
-        b[88..96].copy_from_slice(b"LTL-IEEE");
+        b.get_mut(..8).ok_or("fixture header")?.copy_from_slice(b"DAF/SPK ");
+        b.get_mut(88..96).ok_or("fixture format")?.copy_from_slice(b"LTL-IEEE");
         for (offset, value) in [(8, 2_i32), (12, 6), (76, 2), (80, 2), (84, 400)] {
-            b[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+            b.get_mut(offset..add_index(offset, 4).map_err(|error| format!("{error:?}"))?)
+                .ok_or("fixture integer range")?
+                .copy_from_slice(&value.to_le_bytes());
         }
         for (offset, value) in [(1040, 1.0_f64), (1048, 0.0), (1056, 10.0)] {
-            b[offset..offset + 8].copy_from_slice(&value.to_le_bytes());
+            b.get_mut(offset..add_index(offset, 8).map_err(|error| format!("{error:?}"))?)
+                .ok_or("fixture double range")?
+                .copy_from_slice(&value.to_le_bytes());
         }
         for (offset, value) in [
             (1064, 10_i32),
@@ -349,39 +353,47 @@ mod tests {
             (1080, 385),
             (1084, 399),
         ] {
-            b[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+            b.get_mut(offset..add_index(offset, 4).map_err(|error| format!("{error:?}"))?)
+                .ok_or("fixture integer range")?
+                .copy_from_slice(&value.to_le_bytes());
         }
         let record = [
             5.0_f64, 5.0, 1.0, 2.0, 3.0, 4.0, 0.0, 0.0, 7.0, 0.0, 0.0, 0.0, 10.0, 11.0, 1.0,
         ];
         for (i, value) in record.iter().enumerate() {
-            let offset = 3072 + i * 8;
-            b[offset..offset + 8].copy_from_slice(&value.to_le_bytes());
+            let offset = add_index(3072, mul_index(i, 8).map_err(|error| format!("{error:?}"))?)
+                .map_err(|error| format!("{error:?}"))?;
+            b.get_mut(offset..add_index(offset, 8).map_err(|error| format!("{error:?}"))?)
+                .ok_or("fixture double range")?
+                .copy_from_slice(&value.to_le_bytes());
         }
-        b
+        Ok(b)
     }
 
     #[test]
-    fn polynomial_and_derivative_at_midpoint_and_endpoint() {
-        let b = fixture();
-        let k = Kernel::parse(&b).unwrap();
+    #[expect(clippy::float_cmp, reason = "This test requires exact numerical equality")]
+    fn polynomial_and_derivative_at_midpoint_and_endpoint() -> Result<(), String> {
+        let b = fixture()?;
+        let k = Kernel::parse(&b).map_err(|error| format!("{error:?}"))?;
         assert_eq!(k.segment_count(), 1);
-        assert_eq!(k.state(10, 0, 5.0).unwrap().position_km, [-2.0, 4.0, 7.0]);
-        assert_eq!(k.state(10, 0, 5.0).unwrap().velocity_km_s, [0.4, 0.0, 0.0]);
-        assert_eq!(k.state(10, 0, 10.0).unwrap().position_km, [6.0, 4.0, 7.0]);
+        assert_eq!(k.state(10, 0, 5.0).map_err(|error| format!("{error:?}"))?.position_km, [-2.0, 4.0, 7.0]);
+        assert_eq!(k.state(10, 0, 5.0).map_err(|error| format!("{error:?}"))?.velocity_km_s, [0.4, 0.0, 0.0]);
+        assert_eq!(k.state(10, 0, 10.0).map_err(|error| format!("{error:?}"))?.position_km, [6.0, 4.0, 7.0]);
         assert_eq!(k.state(10, 0, 11.0), Err(SpkError::Coverage));
         assert_eq!(k.state(10, 0, f64::NAN), Err(SpkError::Coverage));
         assert_eq!(k.state(99, 0, 5.0), Err(SpkError::Coverage));
+        Ok(())
     }
 
     #[test]
-    fn rejects_invalid_layout_and_center_cycle() {
-        let mut b = fixture();
-        assert!(Kernel::parse(&b[..3072]).is_err());
-        b[1068..1072].copy_from_slice(&10_i32.to_le_bytes());
-        let k = Kernel::parse(&b).unwrap();
+    fn rejects_invalid_layout_and_center_cycle() -> Result<(), String> {
+        let mut b = fixture()?;
+        assert!(Kernel::parse(b.get(..3072).ok_or("truncated fixture")?).is_err());
+        b.get_mut(1068..1072).ok_or("fixture center")?.copy_from_slice(&10_i32.to_le_bytes());
+        let k = Kernel::parse(&b).map_err(|error| format!("{error:?}"))?;
         assert_eq!(k.state(10, 0, 5.0), Err(SpkError::CenterCycle));
-        b[1076..1080].copy_from_slice(&3_i32.to_le_bytes());
+        b.get_mut(1076..1080).ok_or("fixture type")?.copy_from_slice(&3_i32.to_le_bytes());
         assert!(matches!(Kernel::parse(&b), Err(SpkError::Unsupported)));
+        Ok(())
     }
 }

@@ -67,15 +67,19 @@ pub fn known_tt_minus_utc_seconds(at: UtcInstant) -> Option<f64> {
 mod tests {
     use super::*;
 
-    fn at_mjd(mjd: i64) -> UtcInstant {
-        UtcInstant::new((mjd - UNIX_EPOCH_MJD) * DAY_MS).unwrap()
+    fn at_mjd(mjd: i64) -> Result<UtcInstant, String> {
+        let millis = mjd
+            .checked_sub(UNIX_EPOCH_MJD)
+            .and_then(|days| days.checked_mul(DAY_MS))
+            .ok_or("MJD fixture overflow")?;
+        UtcInstant::new(millis).map_err(|error| format!("{error:?}"))
     }
 
     #[test]
-    fn known_offsets_and_leap_boundaries() {
+    fn known_offsets_and_leap_boundaries() -> Result<(), String> {
         for (index, &(mjd, seconds)) in TAI_UTC.iter().enumerate() {
-            let at = at_mjd(mjd);
-            let before = UtcInstant::new(at.unix_ms() - 1).unwrap();
+            let at = at_mjd(mjd)?;
+            let before = UtcInstant::new(at.unix_ms().checked_sub(1).ok_or("UTC fixture overflow")?).map_err(|error| format!("{error:?}"))?;
             assert_eq!(
                 known_tt_minus_utc_seconds(at),
                 Some(32.184 + f64::from(seconds))
@@ -83,23 +87,25 @@ mod tests {
             let expected = if index == 0 {
                 None
             } else {
-                Some(32.184 + f64::from(seconds - 1))
+                Some(32.184 + f64::from(seconds.checked_sub(1).ok_or("offset fixture overflow")?))
             };
             assert_eq!(known_tt_minus_utc_seconds(before), expected);
         }
-        assert_eq!(known_tt_minus_utc_seconds(at_mjd(51_544)), Some(64.184));
-        assert_eq!(known_tt_minus_utc_seconds(at_mjd(61_119)), Some(69.184));
+        assert_eq!(known_tt_minus_utc_seconds(at_mjd(51_544)?), Some(64.184));
+        assert_eq!(known_tt_minus_utc_seconds(at_mjd(61_119)?), Some(69.184));
+        Ok(())
     }
 
     #[test]
-    fn refuses_unconfirmed_or_pre_1972_utc() {
-        assert_eq!(known_tt_minus_utc_seconds(at_mjd(FIRST_MJD - 1)), None);
-        let last = UtcInstant::new(at_mjd(END_MJD).unix_ms() - 1).unwrap();
+    fn refuses_unconfirmed_or_pre_1972_utc() -> Result<(), String> {
+        assert_eq!(known_tt_minus_utc_seconds(at_mjd(FIRST_MJD - 1)?), None);
+        let last = UtcInstant::new(at_mjd(END_MJD)?.unix_ms().checked_sub(1).ok_or("UTC fixture overflow")?).map_err(|error| format!("{error:?}"))?;
         assert_eq!(known_tt_minus_utc_seconds(last), Some(69.184));
-        assert_eq!(known_tt_minus_utc_seconds(at_mjd(END_MJD)), None);
+        assert_eq!(known_tt_minus_utc_seconds(at_mjd(END_MJD)?), None);
         assert_eq!(
-            known_tt_minus_utc_seconds(UtcInstant::new(UtcInstant::MAX_MS).unwrap()),
+            known_tt_minus_utc_seconds(UtcInstant::new(UtcInstant::MAX_MS).map_err(|error| format!("{error:?}"))?),
             None
         );
+        Ok(())
     }
 }

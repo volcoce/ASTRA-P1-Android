@@ -137,56 +137,60 @@ mod tests {
     use super::*;
     use crate::contract::UtcInstant;
 
-    fn lon(value: f64) -> Longitude {
-        Longitude::new(value).unwrap()
+    fn lon(value: f64) -> Result<Longitude, String> {
+        Longitude::new(value).map_err(|error| format!("{error:?}"))
     }
 
     #[test]
-    fn equal_and_whole_preserve_angles() {
-        let birth = BirthTime::Known(UtcInstant::new(0).unwrap());
+    #[expect(clippy::suboptimal_flops, reason = "Match the reference non-fused cusp formula")]
+    #[expect(clippy::float_cmp, reason = "This test requires exact numerical equality")]
+    fn equal_and_whole_preserve_angles() -> Result<(), String> {
+        let birth = BirthTime::Known(UtcInstant::new(0).map_err(|error| format!("{error:?}"))?);
         for system in [HouseSystem::Equal, HouseSystem::Whole] {
-            let houses = select_house_division(birth, lon(350.0), lon(260.0), system)
-                .unwrap()
-                .unwrap();
-            assert_eq!(houses.ascendant, lon(350.0));
-            assert_eq!(houses.midheaven, lon(260.0));
+            let houses = select_house_division(birth, lon(350.0)?, lon(260.0)?, system)
+                .map_err(|error| format!("{error:?}"))?
+                .ok_or("expected house division")?;
+            assert_eq!(houses.ascendant, lon(350.0)?);
+            assert_eq!(houses.midheaven, lon(260.0)?);
             assert_eq!(houses.system, system);
             let start = if system == HouseSystem::Equal {
                 350.0
             } else {
                 330.0
             };
-            for (i, cusp) in houses.cusps().iter().enumerate() {
-                assert_eq!(*cusp, normalize_angle(start + 30.0 * i as f64));
-                assert_eq!(houses.house_of(lon(*cusp)), Some(i as u8 + 1));
-                assert_eq!(houses.house_of(lon(*cusp + 29.999)), Some(i as u8 + 1));
+            for ((i, house), cusp) in (0_u8..12).zip(1_u8..=12).zip(houses.cusps()) {
+                assert_eq!(*cusp, normalize_angle(start + 30.0 * f64::from(i)));
+                assert_eq!(houses.house_of(lon(*cusp)?), Some(house));
+                assert_eq!(houses.house_of(lon(*cusp + 29.999)?), Some(house));
             }
         }
+        Ok(())
     }
 
     #[test]
-    fn wrap_and_unknown_time() {
+    fn wrap_and_unknown_time() -> Result<(), String> {
         assert_eq!(astra_house_of(350.0, 0, 0.0), 1);
         assert_eq!(astra_house_of(350.0, 0, 20.0), 2);
         assert_eq!(astra_house_of(350.0, 1, 0.0), 2);
         assert_eq!(astra_house_of(0.0, 1, 359.999), 12);
-        let at = UtcInstant::new(0).unwrap();
+        let at = UtcInstant::new(0).map_err(|error| format!("{error:?}"))?;
         let birth = BirthTime::EstimatedLocalNoon(at);
         for system in [HouseSystem::Equal, HouseSystem::Whole] {
             assert_eq!(
-                select_house_division(birth, lon(0.0), lon(90.0), system),
+                select_house_division(birth, lon(0.0)?, lon(90.0)?, system),
                 Ok(None)
             );
         }
         assert_eq!(
             select_house_division(
                 BirthTime::Known(at),
-                lon(0.0),
-                lon(90.0),
+                lon(0.0)?,
+                lon(90.0)?,
                 HouseSystem::Placidus
             ),
             Err(HouseError::UnsupportedSystem)
         );
+        Ok(())
     }
 
     #[test]

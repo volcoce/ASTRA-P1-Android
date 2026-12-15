@@ -216,15 +216,15 @@ mod tests {
     use super::*;
     use crate::contract::UtcInstant;
 
-    fn known(utc: &str) -> BirthTime {
+    fn known(utc: &str) -> Result<BirthTime, String> {
         let unix_ms = match utc {
             "2006" => 1_156_231_380_000,
             "1994" => 768_760_800_000,
             "2026" => 1_767_268_800_000,
             "2000" => 959_817_600_000,
-            _ => panic!("unknown test fixture"),
+            _ => return Err(format!("unknown test fixture: {utc}")),
         };
-        BirthTime::Known(UtcInstant::new(unix_ms).unwrap())
+        Ok(BirthTime::Known(UtcInstant::new(unix_ms).map_err(|error| format!("{error:?}"))?))
     }
 
     fn angular_error(a: f64, b: f64) -> f64 {
@@ -232,7 +232,7 @@ mod tests {
     }
 
     #[test]
-    fn swiss_ephemeris_reference_cusps() {
+    fn swiss_ephemeris_reference_cusps() -> Result<(), String> {
         // Rounded Swiss Ephemeris 2.10 values already used by the legacy tests.
         let fixtures: [(&str, f64, f64, f64, [f64; 12]); 4] = [
             (
@@ -277,9 +277,9 @@ mod tests {
             ),
         ];
         for (date, lat, lon, gast, expected) in fixtures {
-            let houses = tropical_houses(known(date), GeoPosition::new(lat, lon).unwrap(), gast)
-                .unwrap()
-                .unwrap();
+            let houses = tropical_houses(known(date)?, GeoPosition::new(lat, lon).map_err(|error| format!("{error:?}"))?, gast)
+                .map_err(|error| format!("{error:?}"))?
+                .ok_or("expected house geometry")?;
             assert_eq!(houses.system, HouseSystem::Placidus, "{date}");
             assert!(!houses.polar_fallback, "{date}");
             assert!(
@@ -290,44 +290,45 @@ mod tests {
                 angular_error(houses.midheaven, expected[9]) < 0.05,
                 "{date} MC"
             );
-            for (index, cusp) in houses.cusps.iter().enumerate() {
+            for ((index, cusp), reference) in (1_u8..=12).zip(houses.cusps).zip(expected) {
                 assert!(
-                    angular_error(*cusp, expected[index]) < 0.05,
-                    "{date} cusp {}: {cusp} vs {}",
-                    index + 1,
-                    expected[index],
+                    angular_error(cusp, reference) < 0.05,
+                    "{date} cusp {index}: {cusp} vs {reference}"
                 );
             }
         }
+        Ok(())
     }
 
     #[test]
-    fn polar_boundaries_and_opposite_cusps() {
-        let date = known("2026");
+    #[expect(clippy::suboptimal_flops, reason = "Match the reference non-fused cusp formula")]
+    fn polar_boundaries_and_opposite_cusps() -> Result<(), String> {
+        let date = known("2026")?;
         for latitude in [-90.0, -89.9999, -78.0, -66.56, 66.56, 78.0, 89.9999, 90.0] {
             let result = tropical_houses(
                 date,
-                GeoPosition::new(latitude, 15.0).unwrap(),
+                GeoPosition::new(latitude, 15.0).map_err(|error| format!("{error:?}"))?,
                 18.743_671_574_3,
             );
             if latitude.abs() > 89.999 {
                 assert_eq!(result, Err(GeometryError::GeographicPole));
                 continue;
             }
-            let houses = result.unwrap().unwrap();
+            let houses = result.map_err(|error| format!("{error:?}"))?.ok_or("expected polar geometry")?;
             assert_eq!(houses.system, HouseSystem::Equal);
             assert!(houses.polar_fallback);
             assert!(angular_error(houses.cusps[0], houses.ascendant) < 1e-10);
-            for (i, cusp) in houses.cusps.iter().enumerate() {
-                assert!(angular_error(*cusp, norm(houses.ascendant + 30.0 * i as f64)) < 1e-10);
+            for (i, cusp) in (0_u8..12).zip(houses.cusps) {
+                assert!(angular_error(cusp, norm(houses.ascendant + 30.0 * f64::from(i))) < 1e-10);
             }
         }
+        Ok(())
     }
 
     #[test]
-    fn missing_birth_hour_does_not_create_angles_or_houses() {
-        let at = UtcInstant::new(1_767_268_800_000).unwrap();
-        let location = GeoPosition::new(48.85, 2.35).unwrap();
+    fn missing_birth_hour_does_not_create_angles_or_houses() -> Result<(), String> {
+        let at = UtcInstant::new(1_767_268_800_000).map_err(|error| format!("{error:?}"))?;
+        let location = GeoPosition::new(48.85, 2.35).map_err(|error| format!("{error:?}"))?;
         assert_eq!(
             tropical_houses(BirthTime::EstimatedLocalNoon(at), location, 12.0),
             Ok(None)
@@ -336,9 +337,11 @@ mod tests {
             tropical_houses(BirthTime::Known(at), location, f64::NAN),
             Err(GeometryError::InvalidSiderealTime)
         );
+        Ok(())
     }
 
     #[test]
+    #[expect(clippy::float_cmp, reason = "This test requires exact numerical equality")]
     fn scalar_abi_rejects_bad_inputs_and_reports_known_geometry() {
         let millis = 1_767_268_800_000.0;
         assert!(astra_tropical_house_value(f64::NAN, 0.0, 0.0, 12.0, 0).is_nan());

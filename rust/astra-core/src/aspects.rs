@@ -196,8 +196,8 @@ mod tests {
     use super::*;
     use crate::contract::UtcInstant;
 
-    fn lon(value: f64) -> Longitude {
-        Longitude::new(value).unwrap()
+    fn lon(value: f64) -> Result<Longitude, String> {
+        Longitude::new(value).map_err(|error| format!("{error:?}"))
     }
 
     #[test]
@@ -215,16 +215,16 @@ mod tests {
     }
 
     #[test]
-    fn stable_pair_order_and_unknown_birth_time() {
+    fn stable_pair_order_and_unknown_birth_time() -> Result<(), String> {
         let positions = [
-            (Body::Sun, lon(0.0)),
-            (Body::Moon, lon(60.0)),
-            (Body::Mars, lon(120.0)),
-            (Body::Venus, lon(1.0)),
+            (Body::Sun, lon(0.0)?),
+            (Body::Moon, lon(60.0)?),
+            (Body::Mars, lon(120.0)?),
+            (Body::Venus, lon(1.0)?),
         ];
-        let limit = OrbLimit::new(5.0).unwrap();
-        let instant = UtcInstant::new(0).unwrap();
-        let known = natal_aspects(&positions, BirthTime::Known(instant), limit).unwrap();
+        let limit = OrbLimit::new(5.0).map_err(|error| format!("{error:?}"))?;
+        let instant = UtcInstant::new(0).map_err(|error| format!("{error:?}"))?;
+        let known = natal_aspects(&positions, BirthTime::Known(instant), limit).map_err(|error| format!("{error:?}"))?;
         let pairs: Vec<_> = known.iter().map(|a| (a.first, a.second)).collect();
         assert_eq!(
             pairs,
@@ -238,18 +238,19 @@ mod tests {
             ]
         );
         let unknown =
-            natal_aspects(&positions, BirthTime::EstimatedLocalNoon(instant), limit).unwrap();
+            natal_aspects(&positions, BirthTime::EstimatedLocalNoon(instant), limit).map_err(|error| format!("{error:?}"))?;
         assert_eq!(unknown.len(), 3);
         assert!(unknown
             .iter()
             .all(|a| a.first != Body::Moon && a.second != Body::Moon));
         assert_eq!(
             natal_aspects(
-                &[positions[0], positions[0]],
+                &[(Body::Sun, lon(0.0)?), (Body::Sun, lon(0.0)?)],
                 BirthTime::Known(instant),
                 limit
             ),
             Err(AspectError::DuplicateBody)
         );
+        Ok(())
     }
 }

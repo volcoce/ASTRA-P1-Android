@@ -181,16 +181,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn known_utc_and_explicit_tt_are_distinct_from_unknown_civil_dates() {
-        let at = UtcInstant::new(946_728_000_000).unwrap();
-        let epoch = DynamicalEpoch::from_known_utc(at).unwrap();
+    #[expect(clippy::float_cmp, reason = "This test requires exact numerical equality")]
+    fn known_utc_and_explicit_tt_are_distinct_from_unknown_civil_dates() -> Result<(), String> {
+        let at = UtcInstant::new(946_728_000_000).map_err(|error| format!("{error:?}"))?;
+        let epoch = DynamicalEpoch::from_known_utc(at).map_err(|error| format!("{error:?}"))?;
         assert_eq!(epoch.tt_seconds, 64.184);
         assert!((epoch.tdb_seconds - epoch.tt_seconds).abs() < 0.002);
-        let early = UtcInstant::new(UtcInstant::MIN_MS).unwrap();
+        let early = UtcInstant::new(UtcInstant::MIN_MS).map_err(|error| format!("{error:?}"))?;
         assert!(matches!(
             DynamicalEpoch::from_known_utc(early),
             Err(ApparentError::UnsupportedUtc)
         ));
         assert!(DynamicalEpoch::from_tt_seconds(f64::NAN).is_err());
+        Ok(())
     }
 }
