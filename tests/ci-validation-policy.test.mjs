@@ -176,3 +176,29 @@ test('parallel web validation preserves all stages and fails closed at both aggr
   assert.ok(debug.includes('test "$ASSETS" = success && test "$WEB" = success && test "$ANDROID" = success'));
   assert.doesNotMatch(web + debug, /continue-on-error:/);
 });
+
+test('Rust lint policy is inherited and covers default, experimental and WASM targets', () => {
+  const workspace = read('rust/Cargo.toml');
+  const crate = read('rust/astra-core/Cargo.toml');
+  const validation = read('scripts/validate.sh');
+  const workflow = read('.github/workflows/rust-core.yml');
+  assert.match(workspace, /\[workspace\.lints\.rust\]/);
+  assert.match(workspace, /unsafe_code = "forbid"/);
+  assert.match(workspace, /warnings = \{ level = "deny", priority = -1 \}/);
+  assert.match(workspace, /\[workspace\.lints\.clippy\]/);
+  assert.match(workspace, /all = \{ level = "deny", priority = -1 \}/);
+  for (const lint of ['allow_attributes_without_reason', 'dbg_macro', 'todo', 'unimplemented', 'mem_forget', 'large_stack_arrays', 'inefficient_to_string']) {
+    assert.ok(workspace.includes(lint + ' = "deny"'), lint);
+  }
+  assert.match(crate, /\[lints\]\s+workspace = true/);
+  const stage = validation.split('  rust-lint)')[1].split(';;')[0];
+  for (const command of [
+    'cargo clippy --workspace --all-targets --locked -- -D warnings',
+    'cargo clippy --workspace --all-targets --all-features --locked -- -D warnings',
+    'cargo clippy --workspace --lib --all-features --target wasm32-unknown-unknown --locked -- -D warnings'
+  ]) {
+    assert.ok(stage.includes(command), command);
+  }
+  assert.match(workflow, /- name: Rust lint\s+run: bash scripts\/validate\.sh rust-lint/);
+  assert.match(read('rust/astra-core/src/lib.rs'), /deny\(clippy::unwrap_used, clippy::expect_used, clippy::panic\)/);
+});

@@ -1,3 +1,18 @@
 [workspace]
 members = ["astra-core"]
 resolver = "2"
+
+# Shared policy: every workspace crate inherits these lints.
+[workspace.lints.rust]
+unsafe_code = "forbid"
+warnings = { level = "deny", priority = -1 }
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+allow_attributes_without_reason = "deny"
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+mem_forget = "deny"
+large_stack_arrays = "deny"
+inefficient_to_string = "deny"

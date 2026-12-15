@@ -17,3 +17,6 @@ sofars = { version = "=0.6.1", optional = true }
 [[example]]
 name = "jpl_apparent_probe"
 required-features = ["jpl-apparent-probe"]
+
+[lints]
+workspace = true

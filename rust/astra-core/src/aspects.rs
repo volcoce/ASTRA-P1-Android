@@ -90,6 +90,10 @@ fn match_raw(first: f64, second: f64, limit: OrbLimit) -> Result<Option<AspectMa
     }))
 }
 
+#[cfg_attr(
+    not(test),
+    expect(clippy::expect_used, reason = "Validated Longitude inputs guarantee a finite separation")
+)]
 pub fn match_aspect(first: Longitude, second: Longitude, limit: OrbLimit) -> Option<AspectMatch> {
     // Validated longitudes are finite and bounded.
     match_raw(first.degrees(), second.degrees(), limit)

@@ -2,6 +2,10 @@
 //! Angles are degrees; timestamps are Unix milliseconds in UTC.
 //! No production astronomical ephemeris provider or personal data lives here.
 
+// Library paths must report errors rather than deliberately panic. Tests and
+// stand-alone research executables may use assertions and fixture unwraps.
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+
 pub mod aspects;
 pub mod contract;
 pub mod ephemeris_probe;

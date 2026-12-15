@@ -51,7 +51,7 @@ Run checks appropriate to the edited area, and use CI as the canonical complete 
 | CSS | `npm run lint:css` |
 | JS bundle | `npm run bundle` |
 | Rust formatting | `cd rust && cargo fmt --all -- --check` |
-| Rust lint | `cd rust && cargo clippy --workspace --all-targets --locked -- -D warnings` |
+| Rust lint | `bash scripts/validate.sh rust-lint` (default and all features, native targets and WASM library) |
 | Rust tests | `cd rust && cargo test --workspace --locked` |
 | WASM parity | Build WASM, then `node --test tests/rust-parity.mjs` |
 | Android and browser | [Android CI](https://github.com/volcoce/Astra/actions/workflows/android.yml) |
@@ -87,3 +87,11 @@ Historical project plans are evidence, not the current source of truth. If a his
 ## Definition of done
 
 A reviewer can identify why a change exists, run its tests from a clean clone, understand any behavior or compatibility impact, inspect CI evidence, and revert it if necessary. A green build alone is not a physical-device certification or a public release.
+
+### Rust lint policy
+
+Workspace crates must inherit the policy in `rust/Cargo.toml`. Rust 1.85.1 remains pinned; every warning is an error, and unsafe code is forbidden in first-party Rust targets. The required Rust CI checks default and all-feature native targets and the all-feature WASM library, including the optional astronomical probe, without downloading JPL kernels.
+
+Enable high-value Clippy restrictions explicitly: incomplete/debug macros, deliberate memory leaks, unexplained allowances and selected resource/efficiency checks. Library code rejects explicit panic, unwrap and expect outside unit tests; stand-alone research examples and tests may fail fast on invalid fixtures. An exception must be narrow, justified with a reason, and preferably use `#[expect(...)]` so obsolete exceptions are detected. No crate-wide blanket allowances. The existing validated-longitude invariant in `match_aspect` has a single documented exception.
+
+Do not enable the entire pedantic, nursery or restriction groups indiscriminately: astronomical formulas use intentional floating-point comparisons, numerical conversions and published coefficient notation. Review individual findings and preserve numerical parity. Additional lint restrictions should be introduced with focused tests; this policy does not certify panic freedom or dependency safety.
