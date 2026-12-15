@@ -34,7 +34,7 @@ jobs:
           path: ${{ runner.temp }}/preview-assets/
           if-no-files-found: error
 
-  web:
+  web-functional:
     needs: assets
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -76,26 +76,6 @@ jobs:
       - name: Test the component catalog
         if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
         run: bash scripts/validate.sh catalog
-      - name: Check responsive layouts from 320 to 1920 px
-        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
-        run: bash scripts/validate.sh responsive
-      - name: Validate all 154 screen configurations
-        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
-        run: bash scripts/validate.sh matrix
-      - name: Upload screen matrix
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ASTRA-P4-final-validation
-          path: tests/artifacts/p4-final/
-          if-no-files-found: warn
-      - name: Upload responsive matrix
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ASTRA-P0-responsive-320-1920
-          path: tests/artifacts/responsive/
-          if-no-files-found: warn
       - name: Upload component catalog
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -136,6 +116,92 @@ jobs:
           name: ASTRA-UI-regression-screenshots
           path: tests/artifacts/screenshots/*.png
           if-no-files-found: warn
+
+  web-responsive:
+    needs: assets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '24'
+      - name: Install locked test dependencies
+        run: bash scripts/validate.sh dependencies
+      - uses: ./.github/actions/restore-web-assets
+        id: restore
+        with:
+          artifact-id: ${{ needs.assets.outputs.artifact-id }}
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        id: python
+        if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
+        with:
+          python-version: '3.12'
+      - name: Install pinned Chromium test dependencies
+        id: browser
+        if: ${{ !cancelled() && steps.python.outcome == 'success' }}
+        run: bash scripts/validate.sh browser-install --with-deps
+      - name: Check responsive layouts from 320 to 1920 px
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
+        run: bash scripts/validate.sh responsive
+      - name: Upload responsive matrix
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ASTRA-P0-responsive-320-1920
+          path: tests/artifacts/responsive/
+          if-no-files-found: warn
+
+  web-matrix:
+    needs: assets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '24'
+      - name: Install locked test dependencies
+        run: bash scripts/validate.sh dependencies
+      - uses: ./.github/actions/restore-web-assets
+        id: restore
+        with:
+          artifact-id: ${{ needs.assets.outputs.artifact-id }}
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        id: python
+        if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
+        with:
+          python-version: '3.12'
+      - name: Install pinned Chromium test dependencies
+        id: browser
+        if: ${{ !cancelled() && steps.python.outcome == 'success' }}
+        run: bash scripts/validate.sh browser-install --with-deps
+      - name: Validate all 154 screen configurations
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
+        run: bash scripts/validate.sh matrix
+      - name: Upload screen matrix
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ASTRA-P4-final-validation
+          path: tests/artifacts/p4-final/
+          if-no-files-found: warn
+
+  # Preserve the existing web check as a fail-closed aggregate.
+  web:
+    needs: [web-functional, web-responsive, web-matrix]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every web validation job to pass
+        env:
+          FUNCTIONAL: ${{ needs.web-functional.result }}
+          RESPONSIVE: ${{ needs.web-responsive.result }}
+          MATRIX: ${{ needs.web-matrix.result }}
+        run: |
+          echo "functional=$FUNCTIONAL responsive=$RESPONSIVE matrix=$MATRIX"
+          test "$FUNCTIONAL" = success && test "$RESPONSIVE" = success && test "$MATRIX" = success
 
   android:
     needs: assets

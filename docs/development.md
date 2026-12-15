@@ -34,7 +34,7 @@ source .venv/bin/activate
 bash scripts/validate.sh all --with-deps
 ```
 
-Record the checkout SHA and tool versions. The script stops at the first failure. Only a complete run counts as a pass. GitHub Actions also verifies artifact transfers and enforces the final `debug` gate.
+Record the checkout SHA and tool versions. The script stops at the first failure. Only a complete run counts as a pass. GitHub Actions also verifies artifact transfers and enforces the final `debug` gate. The functional browser checks (including smoke screenshots followed by visual regression), responsive matrix and final screen matrix run on separate workers against the same SHA-256-verified bundles. The existing `web` check requires all three workers to succeed; `debug` still requires assets, web and Android. No stage is skipped based on changed paths.
 
 List individual stages with `bash scripts/validate.sh --help`. Run `smoke` before `visual` to generate fresh screenshots and `android-build` before `android-evidence` to generate test reports.
 

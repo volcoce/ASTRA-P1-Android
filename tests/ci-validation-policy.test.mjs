@@ -135,3 +135,44 @@ test('Rust parity runs the native ephemeris comparison with locked JS dependenci
   assert.ok(install >= 0 && install < workflow.indexOf('bash scripts/validate.sh rust-parity'));
   assert.ok(script.includes('node --test tests/rust-parity.mjs tests/ephemeris-native-parity.mjs'));
 });
+
+test('parallel web validation preserves all stages and fails closed at both aggregate gates', () => {
+  const source = read('.github/workflows/android.yml');
+  const job = id => {
+    const start = source.indexOf('  ' + id + ':\n');
+    assert.ok(start >= 0, 'Missing job ' + id);
+    const rest = source.slice(start + id.length + 4);
+    const end = rest.search(/^  [a-z][a-z-]*:\s*$/m);
+    return end < 0 ? rest : rest.slice(0, end);
+  };
+  for (const [id, stages] of [
+    ['web-functional', ['lint-css', 'engine', 'smoke', 'referential', 'catalog', 'visual']],
+    ['web-responsive', ['responsive']],
+    ['web-matrix', ['matrix']]
+  ]) {
+    const worker = job(id);
+    assert.match(worker, /needs: assets/);
+    assert.match(worker, /artifact-id: \$\{\{ needs\.assets\.outputs\.artifact-id \}\}/);
+    assert.ok(worker.includes('bash scripts/validate.sh dependencies'));
+    assert.ok(worker.includes('bash scripts/validate.sh browser-install --with-deps'));
+    assert.doesNotMatch(worker, /continue-on-error:/);
+    for (const stage of stages) {
+      assert.equal(source.split('run: bash scripts/validate.sh ' + stage + '\n').length - 1, 1, stage);
+      assert.ok(worker.includes('run: bash scripts/validate.sh ' + stage + '\n'), stage);
+    }
+  }
+  const functional = job('web-functional');
+  assert.ok(functional.indexOf('run: bash scripts/validate.sh smoke') < functional.indexOf('run: bash scripts/validate.sh visual'));
+  const web = job('web');
+  assert.match(web, /needs: \[web-functional, web-responsive, web-matrix\]/);
+  assert.match(web, /if: always\(\)/);
+  assert.match(web, /FUNCTIONAL: \$\{\{ needs\.web-functional\.result \}\}/);
+  assert.match(web, /RESPONSIVE: \$\{\{ needs\.web-responsive\.result \}\}/);
+  assert.match(web, /MATRIX: \$\{\{ needs\.web-matrix\.result \}\}/);
+  assert.ok(web.includes('test "$FUNCTIONAL" = success && test "$RESPONSIVE" = success && test "$MATRIX" = success'));
+  const debug = job('debug');
+  assert.match(debug, /needs: \[assets, web, android\]/);
+  assert.match(debug, /if: always\(\)/);
+  assert.ok(debug.includes('test "$ASSETS" = success && test "$WEB" = success && test "$ANDROID" = success'));
+  assert.doesNotMatch(web + debug, /continue-on-error:/);
+});
