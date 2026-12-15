@@ -19,9 +19,11 @@ jobs:
           cargo fmt --all
           git diff -- .
           set +e
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          default=$?
           cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
           native=$?
           cargo clippy --workspace --lib --all-features --target wasm32-unknown-unknown --locked -- -D warnings
           wasm=$?
-          echo "diagnostic native=$native wasm=$wasm"
-          test "$native" = 0 && test "$wasm" = 0
+          echo "diagnostic default=$default native=$native wasm=$wasm"
+          test "$default" = 0 && test "$native" = 0 && test "$wasm" = 0

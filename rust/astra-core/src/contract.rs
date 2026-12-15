@@ -309,7 +309,8 @@ mod tests {
     }
 
     #[test]
-    fn unknown_birth_hour_never_enables_angles_or_moon_contacts() -> Result<(), Box<dyn std::error::Error>> {
+    fn unknown_birth_hour_never_enables_angles_or_moon_contacts(
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let at = UtcInstant::new(0)?;
         let birth = BirthTime::EstimatedLocalNoon(at);
         check_eq!(birth.instant(), at);

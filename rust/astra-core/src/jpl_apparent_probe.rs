@@ -181,7 +181,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn known_utc_and_explicit_tt_are_distinct_from_unknown_civil_dates() -> Result<(), Box<dyn std::error::Error>> {
+    fn known_utc_and_explicit_tt_are_distinct_from_unknown_civil_dates(
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let at = UtcInstant::new(946_728_000_000).map_err(|error| format!("{error:?}"))?;
         let epoch = DynamicalEpoch::from_known_utc(at).map_err(|error| format!("{error:?}"))?;
         check_eq!(epoch.tt_seconds, 64.184);
