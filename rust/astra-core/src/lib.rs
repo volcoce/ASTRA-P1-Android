@@ -7,6 +7,8 @@ pub mod contract;
 pub mod ephemeris_probe;
 pub mod geometry;
 pub mod houses;
+#[cfg(feature = "jpl-apparent-probe")]
+pub mod jpl_apparent_probe;
 pub mod spk_probe;
 pub mod time_scales;
 

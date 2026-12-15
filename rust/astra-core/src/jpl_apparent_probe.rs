@@ -1,0 +1,173 @@
+//! Research-only DE442 apparent geocentric direction.
+//! SOFA-derived algorithms via sofars; not an approved production provider.
+
+use crate::contract::UtcInstant;
+use crate::spk_probe::{Kernel, SpkError};
+use crate::time_scales::known_tt_minus_utc_seconds;
+use crate::J2000_UNIX_MS;
+use sofars::astro::{ab, ld};
+use sofars::pnp::{nut06a, obl06, pnm06a};
+use sofars::ts::dtdb;
+
+const JD_J2000: f64 = 2451545.0;
+const DAY: f64 = 86400.0;
+const C: f64 = 299792.458;
+const AU_KM: f64 = 149597870.7;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ApparentError {
+    UnsupportedUtc,
+    InvalidEpoch,
+    InvalidVector,
+    NoConvergence,
+    Kernel(SpkError),
+}
+
+impl From<SpkError> for ApparentError {
+    fn from(error: SpkError) -> Self {
+        Self::Kernel(error)
+    }
+}
+
+/// TT and TDB seconds relative to the respective J2000 noon epoch.
+#[derive(Debug, Clone, Copy)]
+pub struct DynamicalEpoch {
+    pub tt_seconds: f64,
+    pub tdb_seconds: f64,
+}
+
+impl DynamicalEpoch {
+    /// Explicit TT input; no civil-time extrapolation.
+    pub fn from_tt_seconds(tt_seconds: f64) -> Result<Self, ApparentError> {
+        if !tt_seconds.is_finite() {
+            return Err(ApparentError::InvalidEpoch);
+        }
+        let days = tt_seconds / DAY;
+        // Full geocentric Fairhead-Bretagnon model. Zero topocentric terms.
+        let offset = dtdb(JD_J2000, days, 0.0, 0.0, 0.0, 0.0);
+        let tdb_seconds = tt_seconds + offset;
+        if !tdb_seconds.is_finite() {
+            return Err(ApparentError::InvalidEpoch);
+        }
+        Ok(Self {
+            tt_seconds,
+            tdb_seconds,
+        })
+    }
+
+    pub fn from_known_utc(at: UtcInstant) -> Result<Self, ApparentError> {
+        let offset = known_tt_minus_utc_seconds(at).ok_or(ApparentError::UnsupportedUtc)?;
+        Self::from_tt_seconds((at.unix_ms() as f64 - J2000_UNIX_MS) / 1000.0 + offset)
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct ApparentPosition {
+    pub longitude_deg: f64,
+    pub latitude_deg: f64,
+    pub light_time_seconds: f64,
+}
+
+fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    std::array::from_fn(|i| a[i] - b[i])
+}
+
+fn norm(v: [f64; 3]) -> f64 {
+    v.iter().map(|x| x * x).sum::<f64>().sqrt()
+}
+
+fn unit(v: [f64; 3]) -> Result<[f64; 3], ApparentError> {
+    let n = norm(v);
+    if !n.is_finite() || n <= 0.0 {
+        return Err(ApparentError::InvalidVector);
+    }
+    Ok(v.map(|x| x / n))
+}
+
+fn rotate(m: [[f64; 3]; 3], v: [f64; 3]) -> [f64; 3] {
+    m.map(|row| row.iter().zip(v).map(|(a, b)| a * b).sum())
+}
+
+/// Geocentric reception direction with converged Newtonian light time,
+/// finite-distance solar light deflection (except the Sun itself), annual
+/// aberration and true ecliptic/equinox of date (IAU 2006/2000A).
+/// No planetary deflection, Shapiro delay, atmospheric/topocentric correction
+/// or planet-center substitution. This is a declared research convention.
+pub fn apparent_position(
+    kernel: &Kernel<'_>,
+    target: i32,
+    epoch: DynamicalEpoch,
+) -> Result<ApparentPosition, ApparentError> {
+    let et = epoch.tdb_seconds;
+    let observer = kernel.state(399, 0, et)?;
+    let sun = kernel.state(10, 0, et)?.position_km;
+    let earth_from_sun = sub(observer.position_km, sun);
+    let distance_au = norm(earth_from_sun) / AU_KM;
+    let e = unit(earth_from_sun)?;
+    let mut delay = 0.0;
+    let mut solution = None;
+    for _ in 0..12 {
+        let emission = et - delay;
+        let body = kernel.state(target, 0, emission)?.position_km;
+        let vector = sub(body, observer.position_km);
+        let next = norm(vector) / C;
+        if !next.is_finite() {
+            return Err(ApparentError::InvalidVector);
+        }
+        if (next - delay).abs() <= 1e-8 {
+            solution = Some((body, vector, emission, next));
+            break;
+        }
+        delay = next;
+    }
+    let (body, vector, emission, delay) = solution.ok_or(ApparentError::NoConvergence)?;
+    let p = unit(vector)?;
+    let natural = if target == 10 {
+        p
+    } else {
+        let q = unit(sub(body, kernel.state(10, 0, emission)?.position_km))?;
+        // SOFA solar limiter, preventing singular deflection near occultation.
+        ld(1.0, p, q, e, distance_au, 1e-6 / distance_au.max(1.0).powi(2))
+    };
+    let velocity = observer.velocity_km_s.map(|v| v / C);
+    let bm1 = (1.0 - norm(velocity).powi(2)).sqrt();
+    let proper = ab(&natural, &velocity, distance_au, bm1);
+    let days = epoch.tt_seconds / DAY;
+    let equator = rotate(pnm06a(JD_J2000, days), proper);
+    let (_, deps) = nut06a(JD_J2000, days);
+    let eps = obl06(JD_J2000, days) + deps;
+    let (s, c) = eps.sin_cos();
+    let [x, y, z] = equator;
+    let ecliptic = [x, c * y + s * z, -s * y + c * z];
+    let longitude_deg = ecliptic[1].atan2(ecliptic[0]).to_degrees().rem_euclid(360.0);
+    let latitude_deg = ecliptic[2]
+        .atan2(ecliptic[0].hypot(ecliptic[1]))
+        .to_degrees();
+    if !longitude_deg.is_finite() || !latitude_deg.is_finite() {
+        return Err(ApparentError::InvalidVector);
+    }
+    Ok(ApparentPosition {
+        longitude_deg,
+        latitude_deg,
+        light_time_seconds: delay,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn known_utc_and_explicit_tt_are_distinct_from_unknown_civil_dates() {
+        let at = UtcInstant::new(946728000000).unwrap();
+        let epoch = DynamicalEpoch::from_known_utc(at).unwrap();
+        assert_eq!(epoch.tt_seconds, 64.184);
+        assert!((epoch.tdb_seconds - epoch.tt_seconds).abs() < 0.002);
+        let early = UtcInstant::new(UtcInstant::MIN_MS).unwrap();
+        assert!(matches!(
+            DynamicalEpoch::from_known_utc(early),
+            Err(ApparentError::UnsupportedUtc)
+        ));
+        assert!(DynamicalEpoch::from_tt_seconds(f64::NAN).is_err());
+    }
+}
