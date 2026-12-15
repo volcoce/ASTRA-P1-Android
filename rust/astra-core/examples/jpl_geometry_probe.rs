@@ -69,7 +69,9 @@ fn polar_boundary_csv(
                 let result = match orientation.corrected_placidus(site) {
                     Ok(houses) => houses.cusps_deg.map(|v| format!("{v:.12}")).join(","),
                     Err(GeometryError::CircumpolarPlacidus) => ["-"; 12].join(","),
-                    Err(error) => return Err(format!("polar boundary {lat},{lon}: {error:?}").into()),
+                    Err(error) => {
+                        return Err(format!("polar boundary {lat},{lon}: {error:?}").into())
+                    }
                 };
                 println!("polar,{day},{ms},{lat:.12},{lon},{offset},{result}");
             }
@@ -157,7 +159,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     .collect::<Vec<_>>()
                     .join(",");
                 let uncertainty = orientation
-                    .era_source_error_arcsec
+                    .era_source_error_arcsec()
                     .map_or_else(|| "-".to_owned(), |v| format!("{v:.15}"));
                 let azimuth = horizontal.azimuth_deg.ok_or("undefined azimuth")?;
                 let cusps = angles.equal_cusps_deg.map(|v| format!("{v:.12}")).join(",");
