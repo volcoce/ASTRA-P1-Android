@@ -1,0 +1,40 @@
+name: Archive verified EOP source (one shot)
+on:
+  push:
+    branches: [archive/eop-2026-12-10]
+    paths: ['.github/workflows/eop-archive-bootstrap.yml']
+permissions: {}
+jobs:
+  archive-source:
+    if: github.repository == 'volcoce/Astra' && github.ref == 'refs/heads/archive/eop-2026-12-10'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Recover exact successful-run input and archive it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          gh run download 49660626121 --repo volcoce/Astra --name ASTRA-JPL-research-evidence --dir "$tmp"
+          raw="$tmp/full-eop/finals2000A.all"
+          printf '%s  %s\n' '583bae556bf098158e66e775b888dbd4560ba09424e070d42097f79c810b3f9eb4c6be3703d6da29c909ee2037138b5c828d015b9468f2c962a1c58d9f27c60d' "$raw" | sha512sum --check
+          printf '%s  %s\n' '74671baa82f08f085e122d98692ffd94e716f3329aef1d7187bb755d9ed77a7d' "$raw" | sha256sum --check
+          test "$(wc -c < "$raw")" -eq 3783124
+          test "$(git hash-object --no-filters "$raw")" = 7c81ae341298e0a16bf590f58e34006ddf9cccab
+          target=tests/fixtures/jpl-eop-full/2026-12-10/finals2000A.all
+          mkdir -p "$(dirname "$target")"
+          test ! -e "$target"
+          cp -- "$raw" "$target"
+          git add -- "$target"
+          test "$(git rev-parse ":$target")" = 7c81ae341298e0a16bf590f58e34006ddf9cccab
+          git rm -- .github/workflows/eop-archive-bootstrap.yml
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'data(eop): preserve verified 2026-12-10 USNO raw source'
+          git push origin HEAD:refs/heads/archive/eop-2026-12-10
+          git rev-parse HEAD
