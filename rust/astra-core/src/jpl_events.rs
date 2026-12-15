@@ -12,9 +12,18 @@ const STATION_HALF_STEP_SECONDS: f64 = 60.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum EventKind {
-    Longitude { target: i32, degrees: f64 },
-    Separation { first: i32, second: i32, degrees: f64 },
-    Station { target: i32 },
+    Longitude {
+        target: i32,
+        degrees: f64,
+    },
+    Separation {
+        first: i32,
+        second: i32,
+        degrees: f64,
+    },
+    Station {
+        target: i32,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -55,14 +64,19 @@ fn residual(kernel: &Kernel<'_>, kind: EventKind, tt: f64) -> Result<f64, EventE
         Ok(signed_angle(value - expected))
     };
     match kind {
-        EventKind::Longitude { target, degrees } => {
-            angle(longitude(kernel, target, tt)?, degrees)
-        }
-        EventKind::Separation { first, second, degrees } => {
+        EventKind::Longitude { target, degrees } => angle(longitude(kernel, target, tt)?, degrees),
+        EventKind::Separation {
+            first,
+            second,
+            degrees,
+        } => {
             if first == second {
                 return Err(EventError::InvalidAngle);
             }
-            angle(longitude(kernel, first, tt)? - longitude(kernel, second, tt)?, degrees)
+            angle(
+                longitude(kernel, first, tt)? - longitude(kernel, second, tt)?,
+                degrees,
+            )
         }
         EventKind::Station { target } => {
             let before = longitude(kernel, target, tt - STATION_HALF_STEP_SECONDS)?;
@@ -88,16 +102,30 @@ fn solve(
     evaluate: impl Fn(f64) -> Result<f64, EventError>,
 ) -> Result<EventRoot, EventError> {
     let width = end - start;
-    if !start.is_finite() || !end.is_finite() || !(0.0..=MAX_BRACKET_SECONDS).contains(&width) || width == 0.0 {
+    if !start.is_finite()
+        || !end.is_finite()
+        || !(0.0..=MAX_BRACKET_SECONDS).contains(&width)
+        || width == 0.0
+    {
         return Err(EventError::InvalidBracket);
     }
     let mut left = checked_residual(evaluate(start)?)?;
     let right = checked_residual(evaluate(end)?)?;
     if left == 0.0 {
-        return Ok(EventRoot { tt_seconds: start, bracket_start_tt: start, bracket_end_tt: start, residual: left });
+        return Ok(EventRoot {
+            tt_seconds: start,
+            bracket_start_tt: start,
+            bracket_end_tt: start,
+            residual: left,
+        });
     }
     if right == 0.0 {
-        return Ok(EventRoot { tt_seconds: end, bracket_start_tt: end, bracket_end_tt: end, residual: right });
+        return Ok(EventRoot {
+            tt_seconds: end,
+            bracket_start_tt: end,
+            bracket_end_tt: end,
+            residual: right,
+        });
     }
     if left.is_sign_positive() == right.is_sign_positive() {
         return Err(EventError::NotBracketed);
@@ -106,10 +134,20 @@ fn solve(
         let middle = f64::midpoint(start, end);
         let value = checked_residual(evaluate(middle)?)?;
         if value == 0.0 {
-            return Ok(EventRoot { tt_seconds: middle, bracket_start_tt: middle, bracket_end_tt: middle, residual: value });
+            return Ok(EventRoot {
+                tt_seconds: middle,
+                bracket_start_tt: middle,
+                bracket_end_tt: middle,
+                residual: value,
+            });
         }
         if end - start <= TIME_TOLERANCE_SECONDS && value.abs() <= RESIDUAL_TOLERANCE {
-            return Ok(EventRoot { tt_seconds: middle, bracket_start_tt: start, bracket_end_tt: end, residual: value });
+            return Ok(EventRoot {
+                tt_seconds: middle,
+                bracket_start_tt: start,
+                bracket_end_tt: end,
+                residual: value,
+            });
         }
         if middle <= start || middle >= end {
             return Err(EventError::NoConvergence);
@@ -166,8 +204,17 @@ mod tests {
     fn rejects_invalid_and_unbracketed_inputs() {
         assert_eq!(solve(1.0, 0.0, Ok), Err(EventError::InvalidBracket));
         assert_eq!(solve(0.0, f64::NAN, Ok), Err(EventError::InvalidBracket));
-        assert_eq!(solve(0.0, 2.0, |tt| Ok(tt + 1.0)), Err(EventError::NotBracketed));
-        assert_eq!(solve(-1.0, 1.0, |tt| Ok(signed_angle(180.0 + tt))), Err(EventError::DiscontinuousResidual));
-        assert_eq!(solve(-1.0, 1.0, |_| Ok(f64::NAN)), Err(EventError::DiscontinuousResidual));
+        assert_eq!(
+            solve(0.0, 2.0, |tt| Ok(tt + 1.0)),
+            Err(EventError::NotBracketed)
+        );
+        assert_eq!(
+            solve(-1.0, 1.0, |tt| Ok(signed_angle(180.0 + tt))),
+            Err(EventError::DiscontinuousResidual)
+        );
+        assert_eq!(
+            solve(-1.0, 1.0, |_| Ok(f64::NAN)),
+            Err(EventError::DiscontinuousResidual)
+        );
     }
 }
