@@ -2,6 +2,8 @@
 //! NAIF DAF and SPK Required Reading define the binary format.
 //! No I/O, network, unsafe code or implicit time/frame conversion.
 
+use std::collections::BTreeSet;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SpkError {
     Format,
@@ -24,7 +26,7 @@ impl State {
         }
     }
 
-    fn add(self, other: Self, sign: f64) -> Self {
+    fn add(self, other: Self, sign: f64) -> Result<Self, SpkError> {
         #[expect(
             clippy::suboptimal_flops,
             reason = "Preserve the validated non-fused floating-point arithmetic order"
@@ -36,10 +38,22 @@ impl State {
         ) -> [f64; 3] {
             [x + sign * other_x, y + sign * other_y, z + sign * other_z]
         }
-        Self {
+        let state = Self {
             position_km: combine(self.position_km, other.position_km, sign),
             velocity_km_s: combine(self.velocity_km_s, other.velocity_km_s, sign),
+        };
+        if state.is_finite() {
+            Ok(state)
+        } else {
+            Err(SpkError::Format)
         }
+    }
+
+    fn is_finite(self) -> bool {
+        self.position_km
+            .into_iter()
+            .chain(self.velocity_km_s)
+            .all(f64::is_finite)
     }
 }
 
@@ -90,6 +104,25 @@ fn mul_index(a: usize, b: usize) -> Result<usize, SpkError> {
     a.checked_mul(b).ok_or(SpkError::Format)
 }
 
+// DAF records contain 128 one-based double-word addresses. Summary records
+// reserve the immediately following name record as well.
+fn record_words(record: usize, count: usize) -> Result<(usize, usize), SpkError> {
+    let first = add_index(mul_index(sub_index(record, 1)?, 128)?, 1)?;
+    let end = mul_index(add_index(record, sub_index(count, 1)?)?, 128)?;
+    Ok((first, end))
+}
+
+fn disjoint(spans: &mut [(usize, usize)]) -> bool {
+    spans.sort_unstable();
+    !spans.windows(2).any(|pair| {
+        if let [left, right] = pair {
+            left.1 >= right.0
+        } else {
+            false
+        }
+    })
+}
+
 impl<'a> Kernel<'a> {
     fn read<const N: usize>(&self, offset: usize) -> Result<[u8; N], SpkError> {
         self.bytes
@@ -129,16 +162,76 @@ impl<'a> Kernel<'a> {
         self.double(offset)
     }
 
-    /// Borrow an unmodified SPK kernel.
-    ///
-    /// Only IEEE DAF, type 2, frame 1 and one kernel's segment priority are supported.
-    ///
-    /// # Errors
-    /// Returns `Format` for invalid binary layout or `Unsupported` for other formats.
     #[expect(
         clippy::suboptimal_flops,
         reason = "Preserve the validated non-fused floating-point arithmetic order"
     )]
+    fn read_segment(
+        &self,
+        p: usize,
+        free: usize,
+        words: usize,
+    ) -> Result<(Segment, usize), SpkError> {
+        let start = self.double(p)?;
+        let end = self.double(add_index(p, 8)?)?;
+        let target = self.int(add_index(p, 16)?)?;
+        let center = self.int(add_index(p, 20)?)?;
+        if self.int(add_index(p, 24)?)? != 1 || self.int(add_index(p, 28)?)? != 2 {
+            return Err(SpkError::Unsupported);
+        }
+        let first = usize::try_from(self.int(add_index(p, 32)?)?)
+            .map_err(|_| SpkError::Format)?;
+        let final_word = usize::try_from(self.int(add_index(p, 36)?)?)
+            .map_err(|_| SpkError::Format)?;
+        if start > end
+            || first == 0
+            || final_word >= free
+            || final_word < add_index(first, 6)?
+        {
+            return Err(SpkError::Format);
+        }
+        let initial = self.word(sub_index(final_word, 3)?)?;
+        let interval = self.word(sub_index(final_word, 2)?)?;
+        let record_size = index(self.word(sub_index(final_word, 1)?)?, 1024)?;
+        let count = index(self.word(final_word)?, words)?;
+        let directory_end =
+            initial + interval * f64::from(u32::try_from(count).map_err(|_| SpkError::Format)?);
+        if interval <= 0.0
+            || record_size < 5
+            || sub_index(record_size, 2)? % 3 != 0
+            || count == 0
+            || record_size.checked_mul(count)
+                != Some(sub_index(sub_index(final_word, first)?, 3)?)
+            || !directory_end.is_finite()
+            || start < initial
+            || end > directory_end
+        {
+            return Err(SpkError::Format);
+        }
+        Ok((
+            Segment {
+                start,
+                end,
+                target,
+                center,
+                first,
+                initial,
+                interval,
+                record_size,
+                count,
+            },
+            final_word,
+        ))
+    }
+
+    /// Borrow an unmodified SPK kernel.
+    ///
+    /// Only IEEE DAF, type 2, frame 1 and one kernel's segment priority are supported.
+    /// The restricted reader rejects overlapping metadata and segment word ranges.
+    /// Coefficients and record-local geometry are validated when evaluated.
+    ///
+    /// # Errors
+    /// Returns `Format` for invalid binary layout or `Unsupported` for other formats.
     pub fn parse(bytes: &'a [u8]) -> Result<Self, SpkError> {
         if bytes.len() < 1024 || bytes.len() % 1024 != 0 || !bytes.starts_with(b"DAF/SPK ") {
             return Err(SpkError::Format);
@@ -161,16 +254,18 @@ impl<'a> Kernel<'a> {
         let mut record = usize::try_from(kernel.int(76)?).map_err(|_| SpkError::Format)?;
         let last = usize::try_from(kernel.int(80)?).map_err(|_| SpkError::Format)?;
         let free = usize::try_from(kernel.int(84)?).map_err(|_| SpkError::Format)?;
-        if free == 0 || free > add_index(words, 1)? {
+        if free == 0 || free > add_index(words, 1)? || record < 2 || record >= records {
             return Err(SpkError::Format);
         }
+        // File record and comment area precede the first summary record.
+        let mut spans = vec![record_words(1, sub_index(record, 1)?)?];
         let mut previous = 0;
-        let mut visited = Vec::new();
+        let mut visited = BTreeSet::new();
         while record != 0 {
-            if record < 2 || record >= records || visited.contains(&record) {
+            if record < 2 || record >= records || !visited.insert(record) {
                 return Err(SpkError::Format);
             }
-            visited.push(record);
+            spans.push(record_words(record, 2)?);
             let base = mul_index(sub_index(record, 1)?, 1024)?;
             let next = index(kernel.double(base)?, records)?;
             if index(kernel.double(add_index(base, 8)?)?, records)? != previous {
@@ -179,58 +274,14 @@ impl<'a> Kernel<'a> {
             let summaries = index(kernel.double(add_index(base, 16)?)?, 25)?;
             for n in 0..summaries {
                 let p = add_index(add_index(base, 24)?, mul_index(n, 40)?)?;
-                let start = kernel.double(p)?;
-                let end = kernel.double(add_index(p, 8)?)?;
-                let target = kernel.int(add_index(p, 16)?)?;
-                let center = kernel.int(add_index(p, 20)?)?;
-                if kernel.int(add_index(p, 24)?)? != 1 || kernel.int(add_index(p, 28)?)? != 2 {
-                    return Err(SpkError::Unsupported);
-                }
-                let first = usize::try_from(kernel.int(add_index(p, 32)?)?)
-                    .map_err(|_| SpkError::Format)?;
-                let final_word = usize::try_from(kernel.int(add_index(p, 36)?)?)
-                    .map_err(|_| SpkError::Format)?;
-                if start > end
-                    || first == 0
-                    || final_word >= free
-                    || final_word < add_index(first, 6)?
-                {
-                    return Err(SpkError::Format);
-                }
-                let initial = kernel.word(sub_index(final_word, 3)?)?;
-                let interval = kernel.word(sub_index(final_word, 2)?)?;
-                let record_size = index(kernel.word(sub_index(final_word, 1)?)?, 1024)?;
-                let count = index(kernel.word(final_word)?, words)?;
-                if interval <= 0.0
-                    || record_size < 5
-                    || sub_index(record_size, 2)? % 3 != 0
-                    || count == 0
-                    || record_size.checked_mul(count)
-                        != Some(sub_index(sub_index(final_word, first)?, 3)?)
-                    || start < initial
-                    || end
-                        > initial
-                            + interval
-                                * f64::from(u32::try_from(count).map_err(|_| SpkError::Format)?)
-                {
-                    return Err(SpkError::Format);
-                }
-                kernel.segments.push(Segment {
-                    start,
-                    end,
-                    target,
-                    center,
-                    first,
-                    initial,
-                    interval,
-                    record_size,
-                    count,
-                });
+                let (segment, final_word) = kernel.read_segment(p, free, words)?;
+                spans.push((segment.first, final_word));
+                kernel.segments.push(segment);
             }
             previous = record;
             record = next;
         }
-        if previous != last || kernel.segments.is_empty() {
+        if previous != last || kernel.segments.is_empty() || !disjoint(&mut spans) {
             return Err(SpkError::Format);
         }
         Ok(kernel)
@@ -292,19 +343,18 @@ impl<'a> Kernel<'a> {
 
     fn barycentric(&self, mut target: i32, et: f64) -> Result<State, SpkError> {
         let mut state = State::zero();
-        let mut visited = Vec::new();
+        let mut visited = BTreeSet::new();
         while target != 0 {
-            if visited.contains(&target) {
+            if !visited.insert(target) {
                 return Err(SpkError::CenterCycle);
             }
-            visited.push(target);
             let segment = self
                 .segments
                 .iter()
                 .rev()
                 .find(|s| s.target == target && s.start <= et && et <= s.end)
                 .ok_or(SpkError::Coverage)?;
-            state = state.add(self.relative(*segment, et)?, 1.0);
+            state = state.add(self.relative(*segment, et)?, 1.0)?;
             target = segment.center;
         }
         Ok(state)
@@ -321,9 +371,8 @@ impl<'a> Kernel<'a> {
         if !et.is_finite() {
             return Err(SpkError::Coverage);
         }
-        Ok(self
-            .barycentric(target, et)?
-            .add(self.barycentric(observer, et)?, -1.0))
+        self.barycentric(target, et)?
+            .add(self.barycentric(observer, et)?, -1.0)
     }
 }
 
@@ -419,4 +468,120 @@ mod tests {
         check!(matches!(Kernel::parse(&b), Err(SpkError::Unsupported)));
         Ok(())
     }
+
+    fn overwrite<const N: usize>(
+        bytes: &mut [u8],
+        offset: usize,
+        value: [u8; N],
+    ) -> Result<(), String> {
+        let end = offset.checked_add(N).ok_or("fixture offset overflow")?;
+        bytes
+            .get_mut(offset..end)
+            .ok_or("fixture mutation range")?
+            .copy_from_slice(&value);
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_corrupt_metadata_and_overlapping_arrays() -> Result<(), Box<dyn std::error::Error>> {
+        for (offset, value) in [
+            (76, 0_i32),
+            (76, 4),
+            (80, 3),
+            (84, 0),
+            (84, i32::MAX),
+            (1080, -1),
+            (1084, i32::MAX),
+        ] {
+            let mut b = fixture()?;
+            overwrite(&mut b, offset, value.to_le_bytes())?;
+            check!(matches!(Kernel::parse(&b), Err(SpkError::Format)));
+        }
+        for (offset, value) in [
+            (1024, 2.0_f64),
+            (1032, 1.0),
+            (1040, 26.0),
+            (1040, 1.5),
+            (1056, f64::INFINITY),
+            (3168, 0.0),
+            (3176, 12.0),
+            (3184, 0.0),
+            (3184, f64::NAN),
+        ] {
+            let mut b = fixture()?;
+            overwrite(&mut b, offset, value.to_le_bytes())?;
+            check!(matches!(Kernel::parse(&b), Err(SpkError::Format)));
+        }
+        let mut b = fixture()?;
+        let summary: [u8; 40] = b.get(1048..1088).ok_or("summary")?.try_into()?;
+        overwrite(&mut b, 1040, 2.0_f64.to_le_bytes())?;
+        overwrite(&mut b, 1088, summary)?;
+        check!(matches!(Kernel::parse(&b), Err(SpkError::Format)));
+        check!(!disjoint(&mut [(1, 128), (129, 384), (380, 394)]));
+        check!(disjoint(&mut [(385, 399), (1, 128), (129, 384)]));
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_nonfinite_directory_and_state_arithmetic() -> Result<(), Box<dyn std::error::Error>> {
+        let mut b = fixture()?;
+        for offset in [1048, 1056, 3160, 3168] {
+            overwrite(&mut b, offset, 1e308_f64.to_le_bytes())?;
+        }
+        check!(matches!(Kernel::parse(&b), Err(SpkError::Format)));
+        for (offset, value) in [(3080, 0.0_f64), (3088, f64::NAN), (3096, f64::INFINITY)] {
+            let mut b = fixture()?;
+            overwrite(&mut b, offset, value.to_le_bytes())?;
+            let k = Kernel::parse(&b).map_err(|error| format!("{error:?}"))?;
+            check_eq!(k.state(10, 0, 5.0), Err(SpkError::Format));
+        }
+        let huge = State {
+            position_km: [f64::MAX; 3],
+            velocity_km_s: [0.0; 3],
+        };
+        let negative = State {
+            position_km: [-f64::MAX; 3],
+            velocity_km_s: [0.0; 3],
+        };
+        let fast = State {
+            position_km: [0.0; 3],
+            velocity_km_s: [f64::MAX; 3],
+        };
+        check_eq!(huge.add(huge, 1.0), Err(SpkError::Format));
+        check_eq!(huge.add(negative, -1.0), Err(SpkError::Format));
+        check_eq!(fast.add(fast, 1.0), Err(SpkError::Format));
+        Ok(())
+    }
+
+    #[test]
+    fn deterministic_single_bit_corruption_and_truncation() -> Result<(), Box<dyn std::error::Error>> {
+        let original = fixture()?;
+        let mut mutated = original.clone();
+        let mut attempts = 0_u32;
+        for offset in 0..mutated.len() {
+            for mask in [1_u8, 2, 4, 8, 16, 32, 64, 128] {
+                *mutated.get_mut(offset).ok_or("mutation offset")? ^= mask;
+                if let Ok(kernel) = Kernel::parse(&mutated) {
+                    // Not all corruption is semantically detectable: padding and
+                    // finite coefficients may change. Successful states must
+                    // remain finite; malformed input must not panic.
+                    for et in [0.0, 5.0, 10.0, 11.0] {
+                        if let Ok(state) = kernel.state(10, 0, et) {
+                            check!(state.is_finite());
+                        }
+                    }
+                }
+                *mutated.get_mut(offset).ok_or("restore offset")? ^= mask;
+                attempts = attempts.checked_add(1).ok_or("attempt count")?;
+            }
+        }
+        check_eq!(attempts, 32_768);
+        check_eq!(&mutated, &original);
+        for length in 0..original.len() {
+            let truncated = original.get(..length).ok_or("truncation offset")?;
+            check!(Kernel::parse(truncated).is_err());
+        }
+        Ok(())
+    }
+
 }
