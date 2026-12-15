@@ -51,36 +51,94 @@ function gh(args) {
   return JSON.parse(execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }));
 }
 
+// Query a user-owned project directly. The generic gh project commands
+// resolve both User and Organization, which can hide authorization errors.
+const projectQuery = `query($owner: String!, $number: Int!) {
+  viewer { login }
+  user(login: $owner) {
+    login
+    projectV2(number: $number) {
+      id title number
+      fields(first: 100) {
+        pageInfo { hasNextPage }
+        nodes { ... on ProjectV2SingleSelectField { id name options { id name } } }
+      }
+      items(first: 100) {
+        totalCount
+        pageInfo { hasNextPage }
+        nodes {
+          id isArchived
+          content { ... on Issue { url } }
+          fieldValueByName(name: "Status") {
+            ... on ProjectV2ItemFieldSingleSelectValue { name optionId }
+          }
+        }
+      }
+    }
+  }
+}`;
+
+const editMutation = `mutation($project: ID!, $item: ID!, $field: ID!, $option: String!) {
+  updateProjectV2ItemFieldValue(input: {
+    projectId: $project, itemId: $item, fieldId: $field,
+    value: { singleSelectOptionId: $option }
+  }) { projectV2Item { id } }
+}`;
+
+function graph(command, query, variables) {
+  const args = ['api', 'graphql', '-f', 'query=' + query];
+  for (const [key, value] of Object.entries(variables)) {
+    args.push(typeof value === 'number' ? '-F' : '-f', key + '=' + value);
+  }
+  const response = command(args);
+  if (response.errors?.length || !response.data) {
+    throw Error('GitHub GraphQL request failed; verify token account and project access');
+  }
+  return response.data;
+}
+
+function readProject(command) {
+  const data = graph(command, projectQuery, { owner, number: Number(project) });
+  const p = data.user?.projectV2;
+  if (data.viewer?.login !== owner || data.user?.login !== owner ||
+      p?.title !== 'ASTRA' || p.number !== Number(project) || !p.id) {
+    throw Error('Unexpected project or token owner; verify account and project access');
+  }
+  if (!Array.isArray(p.fields?.nodes) || p.fields.pageInfo?.hasNextPage !== false ||
+      !Array.isArray(p.items?.nodes) || p.items.pageInfo?.hasNextPage !== false ||
+      p.items.totalCount !== p.items.nodes.length) {
+    throw Error('Project listing incomplete; no change made');
+  }
+  return p;
+}
+
 export function sync(change, apply, command = gh) {
   const { issue: number, status } = change;
   const issue = command(['api', 'repos/' + repo + '/issues/' + number]);
   validateIssue(issue, status, number);
-  const scope = [project, '--owner', owner, '--format', 'json'];
-  const p = command(['project', 'view', ...scope]);
-  if (p.title !== 'ASTRA' || p.number !== Number(project) || !p.id) throw Error('Unexpected project');
-  const fields = command(['project', 'field-list', ...scope, '--limit', '100']);
-  const field = fields.fields.find(f => f.name === 'Status');
+  const p = readProject(command);
+  const field = p.fields.nodes.find(f => f?.name === 'Status');
   const option = field?.options?.find(o => o.name === status);
   if (!field?.id || !option?.id) throw Error('Expected Status option missing');
-  const listing = command(['project', 'item-list', ...scope, '--limit', '1000']);
-  if (!Array.isArray(listing.items) || listing.totalCount !== listing.items.length) {
-    throw Error('Project listing incomplete; no change made');
-  }
-  const matches = listing.items.filter(i => i.content?.url === issue.html_url);
+  const matches = p.items.nodes.filter(i => i?.content?.url === issue.html_url);
   if (matches.length > 1) throw Error('Duplicate project items');
-  let item = matches[0];
-  if (!item) {
-    // Native auto-add owns membership. Never resurrect an archived/missing card.
-    throw Error('Issue not found on project; verify membership or native auto-add first');
+  const item = matches[0];
+  if (!item || item.isArchived !== false) {
+    throw Error('Issue not found on active project; verify membership or native auto-add first');
   }
   if (!item.id) throw Error('Missing item ID');
-  if (item.status === status) return { result: 'unchanged', number, status };
-  if (!apply) return { result: 'dry-run', number, from: item.status ?? null, status };
-  command(['project', 'item-edit', '--id', item.id, '--project-id', p.id,
-    '--field-id', field.id, '--single-select-option-id', option.id, '--format', 'json']);
-  const verified = command(['project', 'item-list', ...scope, '--limit', '1000']);
-  if (verified.totalCount !== verified.items.length ||
-      !verified.items.some(i => i.id === item.id && i.status === status)) {
+  if (item.fieldValueByName?.optionId === option.id) return { result: 'unchanged', number, status };
+  if (!apply) return { result: 'dry-run', number, from: item.fieldValueByName?.name ?? null, status };
+  const mutation = graph(command, editMutation, {
+    project: p.id, item: item.id, field: field.id, option: option.id,
+  });
+  if (mutation.updateProjectV2ItemFieldValue?.projectV2Item?.id !== item.id) {
+    throw Error('Unexpected status mutation response; inspect the project');
+  }
+  const verified = readProject(command);
+  if (verified.id !== p.id || !verified.items.nodes.some(i =>
+    i?.id === item.id && i.isArchived === false && i.content?.url === issue.html_url &&
+    i.fieldValueByName?.optionId === option.id && i.fieldValueByName?.name === status)) {
     throw Error('Status write could not be verified; inspect the project');
   }
   return { result: 'verified', number, status };

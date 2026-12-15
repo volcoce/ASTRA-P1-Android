@@ -38,7 +38,7 @@ Update In Progress, In Review and Blocked deliberately. Mark accepted completed 
 
 ### Explicit status synchronization (opt-in)
 
-The project remains the source of truth. The [status command](../scripts/update-project-status.mjs) makes a deliberate status decision repeatable without drag-and-drop. It is not a second status database. It only accepts existing ASTRA issue cards, verifies the project and its live Status options, defaults to dry run, and verifies a write. It never changes issue state, creates cards, adds PR cards or moves abandoned/duplicate issues to Done. Before requesting Done, verify acceptance criteria, evidence and completed issue closure according to this policy.
+The project remains the source of truth. The [status command](../scripts/update-project-status.mjs) makes a deliberate status decision repeatable without drag-and-drop. It is not a second status database. It queries the user-owned ProjectV2 directly via GitHub GraphQL, verifies the token's owner, project identity and live Status options, accepts only existing unarchived ASTRA issue cards, defaults to dry run, and verifies a write. The initial GitHub CLI generic owner lookup returned `unknown owner type` in the first live run; direct user lookup avoids resolving an unrelated organization and exposes GraphQL authorization failures. No additional permission is requested. The bounded query refuses incomplete listings above 100 fields or cards; add pagination before expanding that limit. It never changes issue state, creates cards, adds PR cards or moves abandoned/duplicate issues to Done. Before requesting Done, verify acceptance criteria, evidence and completed issue closure according to this policy.
 
 From an authenticated GitHub CLI session with project access:
 
