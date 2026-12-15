@@ -4,7 +4,7 @@ This file is intentionally self-contained and provider-neutral. Any coding agent
 
 ## Read before editing
 
-1. Read [README.md](README.md) for setup, commands and supported environments.
+1. Read [README.md](README.md) for setup and the [development guide](docs/development.md) for builds and tests.
 2. Read [ARCHITECTURE.md](ARCHITECTURE.md) to find the module that owns the requested change.
 3. Follow [CONTRIBUTING.md](CONTRIBUTING.md) for naming, commit, test and review rules.
 4. For UX/CSS changes, read [UI_ARCHITECTURE.md](UI_ARCHITECTURE.md), [DESIGN.md](DESIGN.md) and [CSS_ARCHITECTURE.md](CSS_ARCHITECTURE.md).
@@ -35,7 +35,7 @@ Avoid agent-specific delegation assumptions. A specialist agent may be used, but
 
 ## Useful entry points
 
-- Complete current-version validation: follow the [README clean-clone procedure](README.md#reproduce-current-version-ci-from-a-clean-clone) and run `bash scripts/validate.sh all` with the documented prerequisites. CI uses the same stages.
+- Complete current-version validation: follow the [clean-clone procedure](docs/development.md#reproduce-current-version-ci-from-a-clean-clone) and run `bash scripts/validate.sh all` with the documented prerequisites. CI uses the same stages.
 - Browser/npm tests: `npm test`; UI/CSS: `npm run lint:css`, `npm run bundle`.
 - Rust: `cd rust && cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked`.
 - WASM: build the release target and run `node --test tests/rust-parity.mjs`.

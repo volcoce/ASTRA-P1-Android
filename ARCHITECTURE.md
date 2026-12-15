@@ -54,7 +54,7 @@ This is not a full program analysis: computed runtime imports, global-object cou
 - **Visual identity and styling:** [DESIGN.md](DESIGN.md) and [CSS_ARCHITECTURE.md](CSS_ARCHITECTURE.md).
 - **Rust type and numeric contracts:** [docs/rust-core-contract.md](docs/rust-core-contract.md).
 - **Rust migration plan:** [docs/rust-first-roadmap.md](docs/rust-first-roadmap.md) (contains historical milestones; do not treat them as present status).
-- **Setup and commands:** [README.md](README.md).
+- **Setup and commands:** [Quick start](README.md#quick-start) and [development guide](docs/development.md).
 - **Coding and review policy:** [CONTRIBUTING.md](CONTRIBUTING.md).
 - **Agent handoff:** [AGENTS.md](AGENTS.md).
 

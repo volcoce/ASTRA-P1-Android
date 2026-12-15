@@ -42,7 +42,7 @@ Follow the [project management policy](docs/project-management.md) for issue sco
 
 ## Validation
 
-Run checks appropriate to the edited area, and use CI as the canonical complete validation. The shared [validation entry point](scripts/validate.sh) owns the current-version commands; follow [README](README.md#reproduce-current-version-ci-from-a-clean-clone) for a clean-clone reproduction. Individual commands below are useful for targeted development:
+Run checks appropriate to the edited area, and use CI as the canonical complete validation. The shared [validation entry point](scripts/validate.sh) owns the current-version commands; follow the [development guide](docs/development.md#reproduce-current-version-ci-from-a-clean-clone) for a clean-clone reproduction. Individual commands below are useful for targeted development:
 
 | Scope | Command or workflow |
 | --- | --- |
@@ -78,7 +78,7 @@ Record physical Galaxy A15 and TalkBack evidence using the [device validation pr
 
 ## Documentation ownership
 
-Update documentation **where the rule is owned**. README owns onboarding commands, this file owns contribution rules, ARCHITECTURE owns component boundaries, UI_ARCHITECTURE owns interaction contracts, DESIGN owns visual requirements, SECURITY owns disclosure instructions, and AGENTS owns concise agent execution rules. Cross-reference instead of copying.
+Update documentation **where the rule is owned**. README owns the quick start and APK download, the [development guide](docs/development.md) owns build and test instructions, this file owns contribution rules, ARCHITECTURE owns component boundaries, UI_ARCHITECTURE owns interaction contracts, DESIGN owns visual requirements, SECURITY owns disclosure instructions, and AGENTS owns concise agent execution rules. Cross-reference instead of copying.
 
 **Documentation maintenance gate:** any PR that changes public behavior, developer commands, module ownership, data contracts, security assumptions, CI/CD or release behavior must update its owning document in the same PR. The repository-standards workflow automatically verifies required files, internal document links, current repository URLs, declared npm commands and PR titles. Human review remains necessary to verify the meaning and correctness of documentation; an automated check cannot infer architectural intent. CHANGELOG is updated for user-visible releases, not rewritten on every commit.
 
