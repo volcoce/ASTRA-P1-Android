@@ -2,10 +2,6 @@
 //! Angles are degrees; timestamps are Unix milliseconds in UTC.
 //! No production astronomical ephemeris provider or personal data lives here.
 
-// Library paths must report errors rather than deliberately panic. Tests and
-// stand-alone research executables may use assertions and fixture unwraps.
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
-
 pub mod aspects;
 pub mod contract;
 pub mod ephemeris_probe;
@@ -62,37 +58,55 @@ pub fn zodiac_longitude(tropical: f64, unix_ms: f64, mode: Zodiac) -> f64 {
 
 // Experimental scalar WASM ABI. No pointers, allocation or JS globals.
 // An invalid mode returns NaN; production integration is not enabled.
-#[expect(unsafe_code, reason = "Stable scalar WASM ABI requires an unmangled export")]
+#[expect(
+    unsafe_code,
+    reason = "Stable scalar WASM ABI requires an unmangled export"
+)]
 #[no_mangle]
 pub extern "C" fn astra_abi_version() -> u32 {
     1
 }
 
-#[expect(unsafe_code, reason = "Stable scalar WASM ABI requires an unmangled export")]
+#[expect(
+    unsafe_code,
+    reason = "Stable scalar WASM ABI requires an unmangled export"
+)]
 #[no_mangle]
 pub extern "C" fn astra_mod(value: f64, period: f64) -> f64 {
     modulo(value, period)
 }
 
-#[expect(unsafe_code, reason = "Stable scalar WASM ABI requires an unmangled export")]
+#[expect(
+    unsafe_code,
+    reason = "Stable scalar WASM ABI requires an unmangled export"
+)]
 #[no_mangle]
 pub extern "C" fn astra_signed(value: f64) -> f64 {
     signed_angle(value)
 }
 
-#[expect(unsafe_code, reason = "Stable scalar WASM ABI requires an unmangled export")]
+#[expect(
+    unsafe_code,
+    reason = "Stable scalar WASM ABI requires an unmangled export"
+)]
 #[no_mangle]
 pub extern "C" fn astra_angular_distance(first: f64, second: f64) -> f64 {
     angular_distance(first, second)
 }
 
-#[expect(unsafe_code, reason = "Stable scalar WASM ABI requires an unmangled export")]
+#[expect(
+    unsafe_code,
+    reason = "Stable scalar WASM ABI requires an unmangled export"
+)]
 #[no_mangle]
 pub extern "C" fn astra_lahiri_approx(unix_ms: f64) -> f64 {
     lahiri_approx(unix_ms)
 }
 
-#[expect(unsafe_code, reason = "Stable scalar WASM ABI requires an unmangled export")]
+#[expect(
+    unsafe_code,
+    reason = "Stable scalar WASM ABI requires an unmangled export"
+)]
 #[no_mangle]
 pub extern "C" fn astra_zodiac_longitude(tropical: f64, unix_ms: f64, mode: u32) -> f64 {
     match mode {

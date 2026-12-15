@@ -187,7 +187,9 @@ test('Rust lint policy is inherited and covers default, experimental and WASM ta
   assert.match(workspace, /unsafe_op_in_unsafe_fn = "deny"/);
   assert.match(workspace, /warnings = \{ level = "deny", priority = -1 \}/);
   assert.match(workspace, /\[workspace\.lints\.clippy\]/);
-  assert.match(workspace, /all = \{ level = "deny", priority = -1 \}/);
+  for (const group of ['all', 'pedantic', 'nursery']) {
+    assert.ok(workspace.includes(group + ' = { level = "deny", priority = -1 }'), group);
+  }
   for (const lint of ['allow_attributes_without_reason', 'dbg_macro', 'todo', 'unimplemented', 'mem_forget', 'undocumented_unsafe_blocks', 'large_stack_arrays', 'inefficient_to_string']) {
     assert.ok(workspace.includes(lint + ' = "deny"'), lint);
   }
@@ -201,5 +203,7 @@ test('Rust lint policy is inherited and covers default, experimental and WASM ta
     assert.ok(stage.includes(command), command);
   }
   assert.match(workflow, /- name: Rust lint\s+run: bash scripts\/validate\.sh rust-lint/);
-  assert.match(read('rust/astra-core/src/lib.rs'), /deny\(clippy::unwrap_used, clippy::expect_used, clippy::panic\)/);
+  for (const lint of ["unwrap_used","expect_used","indexing_slicing","arithmetic_side_effects","unreachable","unimplemented","unchecked_duration_subtraction","todo","string_slice","panic_in_result_fn","panic","exit","as_conversions"]) {
+    assert.ok(workspace.includes(lint + ' = "deny"'), lint);
+  }
 });
