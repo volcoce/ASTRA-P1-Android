@@ -77,8 +77,7 @@ fn legacy_longitude_and_phase_parity() {
 #[test]
 fn grouped_results_match_scalar_paths() {
     for index in 0..=1024_i64 {
-        let ms = UtcInstant::MIN_MS
-            + (UtcInstant::MAX_MS - UtcInstant::MIN_MS) * index / 1024;
+        let ms = UtcInstant::MIN_MS + (UtcInstant::MAX_MS - UtcInstant::MIN_MS) * index / 1024;
         let at = UtcInstant::new(ms).unwrap();
         let grouped = solar_lunar_position(at).unwrap();
         assert_eq!(grouped.sun, sun_longitude(at).unwrap());

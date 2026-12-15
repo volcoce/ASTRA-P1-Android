@@ -33,8 +33,8 @@ fn elapsed(instants: &[UtcInstant], calculate: fn(UtcInstant)) -> f64 {
 fn main() {
     let instants: Vec<_> = (0..=INTERVALS)
         .map(|index| {
-            let ms = UtcInstant::MIN_MS
-                + (UtcInstant::MAX_MS - UtcInstant::MIN_MS) * index / INTERVALS;
+            let ms =
+                UtcInstant::MIN_MS + (UtcInstant::MAX_MS - UtcInstant::MIN_MS) * index / INTERVALS;
             UtcInstant::new(ms).unwrap()
         })
         .collect();
