@@ -19,7 +19,12 @@ test('preview consumers restore the same build before testing or packaging', () 
   assert.match(validation, /assets\)\s+npm run bundle/);
   assert.ok(producer.includes('sha256sum runtime.bundle.js astra.bundle.css'));
   assert.ok(producer.includes('steps.publish.outputs.artifact-id'));
-  for (const [name, command] of [['web', 'bash scripts/validate.sh engine'], ['android', 'bash scripts/validate.sh android-build']]) {
+  for (const [name, command] of [
+    ['web-functional', 'bash scripts/validate.sh engine'],
+    ['web-responsive', 'bash scripts/validate.sh responsive'],
+    ['web-matrix', 'bash scripts/validate.sh matrix'],
+    ['android', 'bash scripts/validate.sh android-build']
+  ]) {
     const source = job(name);
     assert.match(source, /^    needs: assets$/m);
     const index = source.indexOf('uses: ./.github/actions/restore-web-assets');
