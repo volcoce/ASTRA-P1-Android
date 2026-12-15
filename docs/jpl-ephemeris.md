@@ -650,3 +650,72 @@ populated day, not across every possible instant. The time/geometry
 research remains experimental; subdaily error, physical uncertainty,
 production packaging and activation remain open. No new dependency
 or closure of #52 or #23.
+
+## Deterministic subdaily EOP model research — #52
+
+Main 488a807 passed all nine applicable post-merge checks. Based on
+IERS Technical Note 36 (2010), chapters 5 and 8, ASTRA ports the published
+software routines ORTHO_EOP/CNMTX, PMSDNUT2, UTLIBR and FUNDARG.
+The [chapter 5](https://iers-conventions.obspm.fr/chapter5.php) and
+[chapter 8](https://iers-conventions.obspm.fr/chapter8.php) software links
+identify the official routines; the PMSDNUT2 header correction is dated
+October 2011. This is the explicitly archived published routine set,
+not a claim that the updated website is an approved new edition.
+
+The original Fortran files and their intact IERS Conventions Software
+License notices are preserved under
+`tests/fixtures/jpl-iers-subdaily/reference/`, with a SHA-256 manifest.
+They were fetched over HTTPS and archived at
+[8434362](https://github.com/volcoce/Astra/commit/8434362219f2a93f8c3db4838ae8f4e333c02b9f)
+via one-shot workflow 49665378027, which removed its own file from the
+archive branch tip. A Git attribute preserves original line endings.
+No bootstrap workflow enters this PR. Copyright (C) 2008 IERS Conventions
+Center; ASTRA's renamed Rust routines are derived from the official
+algorithms and are not IERS software or endorsed by the Center. See the
+intact notices in the reference source. Original software is used for
+the comparison. Differences: typed values and finite-domain checks,
+safe iterators, explicit rounding of default Fortran REAL DATA amplitudes,
+and fused arithmetic where appropriate. 71 ocean potential lines
+(41 diurnal, 30 semidiurnal), 10 quasi-diurnal polar libration terms
+(default IBAND=1), 11 semidiurnal axial libration terms, five Delaunay
+polynomials.
+
+The `jpl_subdaily` module, behind the existing research feature, exposes
+`evaluate_model_mjd` and `evaluate_for_sample`. Ocean xp/yp are in
+microarcseconds and UT1 in microseconds; libration additionally reports
+LOD in microseconds per day (routine convention). Ocean LOD is not
+computed. Scalar evaluation preserves the original single-MJD argument;
+the sample adapter uses TT MJD following the documented
+[USNO matrix calculator](https://maia.usno.navy.mil/information/what-is-the-matrix-calculator)
+convention. It retains the immutable source sample; it does not change
+UT1, ERA, matrices, ASC/MC, houses or reported errors. The 1900–2100 guard
+is a numerical software domain, not an observational accuracy claim.
+The output is a deterministic model delta, not an error magnitude.
+Subdaily residual uncertainty is unknown.
+
+After installing pinned Rust dependencies and GNU Fortran, run:
+
+```bash
+bash scripts/probe-jpl-subdaily.sh /tmp/astra-subdaily
+```
+
+The independent comparator compiles the original, unmodified IERS
+Fortran with contraction disabled, calls it through a separate ASTRA
+driver and compares all seven native-unit outputs at 16 dates x 24 hours,
+plus two published fractional examples and the final domain endpoint
+(387 distinct epochs, 2,709 component comparisons). All four official
+example epochs are separately checked in both implementations. Absolute
+tolerance 1e-5 in each native micro-unit; all earlier thresholds unchanged.
+CSVs, compiler version, source hashes and report are CI evidence.
+The Fortran compiler is a research-only validation tool; no new Rust
+dependency or production ABI change. Source pinned offline; no fetch
+during subdaily comparison. Exact-head tests pending at authoring.
+
+Before applying corrections, verify the daily product regularization
+policy (including exact midnight restoration and long-period zonal
+terms), phase/time convention and no double correction. Recompute
+UT1/ERA and orientation consistently; validate against independent
+corrected matrices. Separately study C04 0h/12h interpolation residuals,
+observations versus predictions and remaining model uncertainty. No
+physical accuracy certification, automatic restoration, production
+activation or closure of #52/#23.

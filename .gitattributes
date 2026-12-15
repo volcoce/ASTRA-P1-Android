@@ -1,2 +1,5 @@
 # Preserve byte-identical scientific source inputs; review via pinned hashes.
 tests/fixtures/jpl-eop-full/**/finals2000A.all -text -diff
+
+# Original IERS fixed-form sources contain mixed upstream line endings.
+tests/fixtures/jpl-iers-subdaily/reference/*.F -text
