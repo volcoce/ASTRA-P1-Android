@@ -18,7 +18,7 @@
 
 The JavaScript host resolves IANA civil times, ambiguous folds and estimated local noon before converting to UTC. The R1 bounds apply to UTC instants and are stricter than the equivalent civil-year boundaries at extreme time zones. A future adapter must handle timezone offsets and sampling margins explicitly; it must never silently truncate them. Do not apply this contract to transit dates until these boundaries are validated.
 
-Polar coordinates are valid inputs, not a guarantee that Placidus houses are available. An unknown birth time forbids ASC, MC, houses and natal lunar contacts. Estimated noon is **not** an inferred actual birth time. Computation outputs and their provenance must be specified alongside their R2/R3 implementations.
+Polar coordinates are valid inputs, not a guarantee that Placidus houses are available. An unknown birth time forbids ASC, MC, houses and natal lunar contacts. Estimated noon is **not** an inferred actual birth time. Computation outputs and their provenance must be specified alongside the relevant implementation; see [historical house and aspect work](rust-migration.md) and [ephemeris and event calculation evaluation (#52)](https://github.com/volcoce/Astra/issues/52).
 
 ## Existing JavaScript API inventory
 
