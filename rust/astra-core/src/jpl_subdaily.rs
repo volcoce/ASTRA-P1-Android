@@ -1,6 +1,6 @@
 //! ASTRA research port of the IERS Conventions subdaily models.
 //!
-//! Derived from ORTHO_EOP, CNMTX, PMSDNUT2, UTLIBR and FUNDARG, published
+//! Derived from `ORTHO_EOP`, `CNMTX`, `PMSDNUT2`, `UTLIBR` and `FUNDARG`, published
 //! software accompanying IERS Technical Note 36 (Petit and Luzum, 2010).
 //! Copyright (C) 2008 IERS Conventions Center. Original sources and intact
 //! license notices: tests/fixtures/jpl-iers-subdaily/reference/.
@@ -107,6 +107,11 @@ const DIURNAL: [[f64; 3]; 41] = [
     [2.16, 0.614_656_6, 6.988_358_26],
     [1.38, 3.910_195_7, 6.989_282_48],
 ];
+// The published 6.2831853 phase is rounded; do not replace it by TAU.
+#[expect(
+    clippy::approx_constant,
+    reason = "Preserve the exact published CNMTX phase coefficient"
+)]
 #[rustfmt::skip]
 const SEMIDIURNAL: [[f64; 3]; 30] = [
     [1.8, 20.661_705_1, 11.456_751_74],
@@ -175,8 +180,14 @@ fn orthotide(terms: &[[f64; 3]], mjd: f64, shift: f64, weights: [f64; 6]) -> [f6
         factor * center_sin,
         primary.mul_add(center_cos, -side * cos_sum),
         primary.mul_add(center_sin, -side * sin_sum),
-        coupling.mul_add(sin_delta, quadratic.mul_add(center_cos, -neighbor * cos_sum)),
-        (-coupling).mul_add(cos_delta, quadratic.mul_add(center_sin, -neighbor * sin_sum)),
+        coupling.mul_add(
+            sin_delta,
+            quadratic.mul_add(center_cos, -neighbor * cos_sum),
+        ),
+        (-coupling).mul_add(
+            cos_delta,
+            quadratic.mul_add(center_sin, -neighbor * sin_sum),
+        ),
     ]
 }
 
@@ -248,7 +259,7 @@ fn fundamental_arguments(mjd: f64) -> [f64; 6] {
     let centuries = (mjd - 51_544.5) / 36_525.0;
     let gmst = centuries.mul_add(
         centuries.mul_add(
-            centuries.mul_add(-0.000_006_2, 0.093104),
+            centuries.mul_add(-0.000_006_2, 0.093_104),
             8_640_184.812_866 + 3_155_760_000.0,
         ),
         67_310.548_41,
@@ -275,9 +286,9 @@ fn fundamental_arguments(mjd: f64) -> [f64; 6] {
 }
 
 fn libration(terms: &[LibrationTerm], args: [f64; 6]) -> [f64; 2] {
-    terms.iter().fold(
-        [0.0, 0.0],
-        |[first, second], &(multipliers, amplitudes)| {
+    terms
+        .iter()
+        .fold([0.0, 0.0], |[first, second], &(multipliers, amplitudes)| {
             let angle = multipliers
                 .into_iter()
                 .zip(args)
@@ -290,11 +301,11 @@ fn libration(terms: &[LibrationTerm], args: [f64; 6]) -> [f64; 2] {
                 cos.mul_add(first_cos, sin.mul_add(first_sin, first)),
                 cos.mul_add(second_cos, sin.mul_add(second_sin, second)),
             ]
-        },
-    )
+        })
 }
 
 /// Evaluate the published routines at the same numerical MJD argument.
+///
 /// A deterministic model delta, not a physical uncertainty estimate.
 /// Domain restriction is a software guard, not a validated accuracy range.
 ///
@@ -316,8 +327,9 @@ pub fn evaluate_model_mjd(mjd: f64) -> Result<SubdailyDeltas, SubdailyError> {
     })
 }
 
-/// Bind evaluation to a source sample using its TT MJD, following the
-/// USNO matrix calculator's single-MJD convention. No change to the
+/// Bind evaluation to a source sample using its TT MJD.
+///
+/// Follow the USNO matrix calculator's single-MJD convention. No change to the
 /// sample, UT1, rotation matrix or reported uncertainty is made here.
 /// Application requires an explicit source-regularization policy.
 ///
@@ -353,7 +365,11 @@ mod tests {
         let [polar_x, polar_y] = ocean.ocean_polar_uas;
         close(
             [polar_x, polar_y, ocean.ocean_ut1_us],
-            [-162.838_637_327_964, 117.790_752_584_267, -23.390_923_706_098],
+            [
+                -162.838_637_327_964,
+                117.790_752_584_267,
+                -23.390_923_706_098,
+            ],
         )?;
         let polar = evaluate_model_mjd(54_335.0).map_err(|e| format!("{e:?}"))?;
         close(
@@ -375,7 +391,13 @@ mod tests {
 
     #[test]
     fn invalid_model_epochs() -> Result<(), String> {
-        for mjd in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 15_019.0, 88_070.0] {
+        for mjd in [
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            15_019.0,
+            88_070.0,
+        ] {
             check_eq!(
                 evaluate_model_mjd(mjd),
                 Err(SubdailyError::InvalidModelEpoch)
