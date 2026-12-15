@@ -745,8 +745,8 @@ LOD is not used for instantaneous orientation; ocean LOD remains absent.
 The source sample and published errors are unchanged. Effective UT1
 seconds are a deterministic value, not a new observational estimate.
 The existing source-error corner spread preserves the deterministic
-correction at the same epoch. Birth and combined grid functions still
-use the original daily model, not the restored model; no claim of
+correction at the same epoch. The original birth and combined grid functions retain the daily model;
+the explicit restored combined function below is separate. No claim of
 subdaily physical uncertainty or automatic application. Existing API
 and production paths unchanged.
 
@@ -754,5 +754,45 @@ A separate Fortran/ERFA oracle evaluates 12 TT epochs and three sites:
 36 cases, 432 cusps, both matrices, effective UT1, sidereal angles,
 ASC/MC, opposition, order and independent semi-arc roots. Existing
 8e-6 s, 2e-10 matrix, 1e-7 degree and 1e-6 degree residual gates are
-unchanged. Exact-head tests pending. Physical residual study with C04
-and corrected birth/combined sensitivity remain future research.
+unchanged. The next section records the validated result and restored
+combined sensitivity. Physical residual study with C04 remains open.
+
+### Combined sensitivity with deterministic subdaily restoration
+
+Head fe11440 passed [Rust](https://github.com/volcoce/Astra/actions/runs/49672198264)
+and [JPL](https://github.com/volcoce/Astra/actions/runs/49672198114):
+57 tests including compile-fail doctest, 2,709 original Fortran comparisons,
+36 restored geometry cases / 432 cusps. Maximum UT1 discrepancy
+1.19209289551e-7 s, matrix 1.09070530385e-11, angle
+1.30978605739e-9 degree and Placidus semi-arc residual 6.28876506426e-10
+degree. All prior gates pass.
+
+New combined_regularized_input_spread explicitly selects the restored
+model while the original daily birth and combined functions remain
+unchanged. For each of three ordinary UTC birth times, resample the
+provider, evaluate the deterministic ocean/libration terms at that
+sample's TT MJD, then apply 32 published-error corners and nine
+geographic offsets. The same restored nominal center is the reference.
+The model is not cumulatively applied and the original source sample
+and errors are retained. The interpolated flag denotes endpoint
+envelopes, not physical interpolation uncertainty. Missing birth
+widths or published EOP magnitudes return None; unsupported geometry
+or coverage remain errors. No stochastic or physical bound is claimed.
+
+The independent original Fortran/ERFA oracle uses 18 TT epochs (the
+12 previous geometry epochs plus six noncentral trials). Three center
+epochs (MJD 57753 midnight, 57754 midnight, 61390 noon) and three sites
+use +/-60 s, +/-0.01 degree latitude and +/-0.02 degree longitude:
+9 x 864 = 7,776 distinct trial configurations per combined grid set.
+The 2016 leap transition is crossed using ordinary POSIX milliseconds
+and SI-axis interpolation; the leap-second label itself is not sampled.
+All 14 reported maximum circular displacements per configuration are
+checked independently at the existing 2e-8 degree gate. Original
+Fortran supplies corrections at each trial instant; ERFA supplies time
+and matrices, and separate vector intersections/dense semi-arc root
+refinement supply cusps. This compares the reduced maxima, not each
+individual Rust trial output. The original 36 geometry and 387-model
+epoch checks remain intact. Added regression checks fixed-epoch corners
+against zero-width combined sampling and unknown/missing evidence.
+Exact-head validation pending. C04 residual uncertainty and production
+activation remain separate; no closure of #52 or #23.

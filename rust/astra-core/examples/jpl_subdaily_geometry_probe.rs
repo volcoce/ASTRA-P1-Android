@@ -1,7 +1,41 @@
 //! Emit restored-EOP frame and Placidus cases for the Fortran/ERFA oracle.
-use astra_core::contract::{GeoPosition, UtcInstant};
+use astra_core::contract::{BirthTime, GeoPosition, UtcInstant};
 use astra_core::jpl_eop::{Policy, Provider};
-use astra_core::jpl_geometry::Orientation;
+use astra_core::jpl_geometry::{combined_regularized_input_spread, BirthUncertainty, Orientation};
+
+fn combined_csv(
+    provider: &Provider<'_>,
+    at: UtcInstant,
+    site: GeoPosition,
+    day: i64,
+    ms: i64,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let widths = BirthUncertainty {
+        time_ms: Some(60_000),
+        latitude_deg: Some(0.01),
+        longitude_deg: Some(0.02),
+    };
+    let result = combined_regularized_input_spread(
+        provider,
+        Policy::AllowPrediction,
+        BirthTime::Known(at),
+        site,
+        widths,
+    )
+    .map_err(|e| format!("{e:?}"))?
+    .ok_or("missing restored combined spread")?;
+    let flag = u8::from(result.interpolated_eop);
+    let spread = result.spread;
+    let cusps = spread.cusps_deg.map(|v| format!("{v:.12}")).join(",");
+    println!(
+        "combined,{day},{ms},{},{},{flag},{:.12},{:.12},{cusps}",
+        site.latitude(),
+        site.longitude(),
+        spread.ascendant_deg,
+        spread.midheaven_deg,
+    );
+    Ok(())
+}
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let path = std::env::args().nth(1).ok_or("EOP snapshot required")?;
@@ -54,6 +88,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     houses.angles.ascendant_deg,
                     houses.angles.midheaven_deg,
                 );
+                if matches!((day, ms), (57_753 | 57_754, 0) | (61_390, 43_200_000)) {
+                    combined_csv(&provider, at, site, day, ms)?;
+                }
             }
         }
     }

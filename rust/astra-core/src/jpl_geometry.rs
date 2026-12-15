@@ -124,7 +124,7 @@ pub fn birth_input_spread(
     site: GeoPosition,
     uncertainty: BirthUncertainty,
 ) -> Result<Option<BirthInputSpread>, GeometryError> {
-    Ok(birth_grid_spread(provider, policy, birth, site, uncertainty, false)?.map(|v| v.spread))
+    Ok(birth_grid_spread(provider, policy, birth, site, uncertainty, GridMode::Birth)?.map(|v| v.spread))
 }
 
 /// Combined sampled sensitivity, not a total physical uncertainty bound.
@@ -153,7 +153,41 @@ pub fn combined_input_spread(
     site: GeoPosition,
     uncertainty: BirthUncertainty,
 ) -> Result<Option<CombinedInputSpread>, GeometryError> {
-    birth_grid_spread(provider, policy, birth, site, uncertainty, true)
+    birth_grid_spread(provider, policy, birth, site, uncertainty, GridMode::Combined)
+}
+
+/// Combined birth and EOP sensitivity with explicit subdaily restoration.
+///
+/// The caller attests the daily source excludes the modeled subdaily terms.
+/// Recompute corrections at every trial epoch before applying source-error
+/// corners. Missing widths or source magnitudes return None, as for the
+/// daily model. Physical subdaily residual and interpolation uncertainties
+/// remain unknown; this sampled spread is not a confidence interval.
+///
+/// # Errors
+/// Invalid input width, unavailable EOP or invalid nominal/trial geometry.
+pub fn combined_regularized_input_spread(
+    provider: &Provider<'_>,
+    policy: Policy,
+    birth: BirthTime,
+    site: GeoPosition,
+    uncertainty: BirthUncertainty,
+) -> Result<Option<CombinedInputSpread>, GeometryError> {
+    birth_grid_spread(
+        provider,
+        policy,
+        birth,
+        site,
+        uncertainty,
+        GridMode::RestoredCombined,
+    )
+}
+
+#[derive(Clone, Copy)]
+enum GridMode {
+    Birth,
+    Combined,
+    RestoredCombined,
 }
 
 fn published_eop_errors(sample: Sample<'_>) -> Option<[f64; 5]> {
@@ -205,8 +239,9 @@ fn birth_grid_spread(
     birth: BirthTime,
     site: GeoPosition,
     uncertainty: BirthUncertainty,
-    combined: bool,
+    mode: GridMode,
 ) -> Result<Option<CombinedInputSpread>, GeometryError> {
+    let combined = !matches!(mode, GridMode::Birth);
     if !birth.allows_angles_and_houses() {
         return Ok(None);
     }
@@ -230,7 +265,10 @@ fn birth_grid_spread(
         provider
             .sample(instant, policy)
             .map_err(GeometryError::Eop)
-            .and_then(Orientation::from_sample)
+            .and_then(|sample| match mode {
+                GridMode::Birth | GridMode::Combined => Orientation::from_sample(sample),
+                GridMode::RestoredCombined => Orientation::from_regularized_sample(sample),
+            })
             .and_then(Orientation::with_celestial_pole_offsets)
     };
     let nominal = rotation_at(at)?.corrected_placidus(site)?;
@@ -1014,7 +1052,67 @@ mod tests {
                 combined_input_spread(&provider, Policy::ObservedOnly, birth, site, widths),
                 Ok(None)
             );
+            check_eq!(
+                combined_regularized_input_spread(
+                    &provider,
+                    Policy::ObservedOnly,
+                    birth,
+                    site,
+                    widths
+                ),
+                Ok(None)
+            );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn restored_combined_matches_fixed_epoch_corners() -> Result<(), String> {
+        let p = Provider::parse(DATA).map_err(|e| format!("{e:?}"))?;
+        let at = UtcInstant::new(1_483_228_800_000).map_err(|e| format!("{e:?}"))?;
+        let site = GeoPosition::new(48.0, 2.0).map_err(|e| format!("{e:?}"))?;
+        let widths = BirthUncertainty {
+            time_ms: Some(0),
+            latitude_deg: Some(0.0),
+            longitude_deg: Some(0.0),
+        };
+        let sample = p
+            .sample(at, Policy::ObservedOnly)
+            .map_err(|e| format!("{e:?}"))?;
+        let orientation = Orientation::from_regularized_sample(sample)
+            .and_then(Orientation::with_celestial_pole_offsets)
+            .map_err(|e| format!("{e:?}"))?;
+        let fixed = orientation
+            .placidus_eop_spread(site)
+            .map_err(|e| format!("{e:?}"))?
+            .ok_or("missing daily errors")?;
+        let grid = combined_regularized_input_spread(
+            &p,
+            Policy::ObservedOnly,
+            BirthTime::Known(at),
+            site,
+            widths,
+        )
+        .map_err(|e| format!("{e:?}"))?
+        .ok_or("missing combined spread")?;
+        check!(!grid.interpolated_eop);
+        for (a, b) in grid.spread.cusps_deg.into_iter().zip(fixed.cusps_deg) {
+            check!((a - b).abs() <= 1e-12);
+        }
+        let unknown = BirthUncertainty {
+            time_ms: None,
+            ..widths
+        };
+        check_eq!(
+            combined_regularized_input_spread(
+                &p,
+                Policy::ObservedOnly,
+                BirthTime::Known(at),
+                site,
+                unknown
+            ),
+            Ok(None)
+        );
         Ok(())
     }
 
