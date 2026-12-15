@@ -19,43 +19,56 @@ pub struct HouseDivision {
 
 impl HouseDivision {
     /// House cusps in degrees, house 1 first.
-    pub fn cusps(&self) -> &[f64; 12] {
+    #[must_use]
+    pub const fn cusps(&self) -> &[f64; 12] {
         &self.cusps
     }
 
     /// The start cusp belongs to its house; the end cusp does not.
+    #[must_use]
     pub fn house_of(&self, longitude: Longitude) -> Option<u8> {
         locate_house(longitude.degrees(), &self.cusps)
     }
 }
 
+#[expect(
+    clippy::suboptimal_flops,
+    reason = "Preserve the validated non-fused floating-point arithmetic order"
+)]
 fn divide(ascendant: f64, system: HouseSystem) -> Result<[f64; 12], HouseError> {
     let start = match system {
         HouseSystem::Equal => ascendant,
         HouseSystem::Whole => (normalize_angle(ascendant) / 30.0).floor() * 30.0,
         HouseSystem::Placidus => return Err(HouseError::UnsupportedSystem),
     };
-    Ok(std::array::from_fn(|i| {
-        normalize_angle(start + 30.0 * i as f64)
-    }))
+    Ok([0_u8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+        .map(|i| normalize_angle(start + 30.0 * f64::from(i))))
 }
 
 fn locate_house(longitude: f64, cusps: &[f64; 12]) -> Option<u8> {
-    for (i, cusp) in cusps.iter().enumerate() {
+    for ((cusp, next), house) in cusps
+        .iter()
+        .zip(cusps.iter().cycle().skip(1))
+        .zip(1_u8..=12)
+    {
         let start = normalize_angle(*cusp);
-        let end = normalize_angle(cusps[(i + 1) % 12]);
+        let end = normalize_angle(*next);
         let distance = normalize_angle(longitude - start);
         let width = normalize_angle(end - start);
         // Keep the legacy first-match rule, including coincident cusps.
         if distance < width || (width == 0.0 && distance == 0.0) {
-            return Some(i as u8 + 1);
+            return Some(house);
         }
     }
     None
 }
 
 /// The angles must refer to the same zodiac as the positions to be assigned.
+///
 /// Unknown birth time never enables houses. Placidus is a separate R2.3 lot.
+///
+/// # Errors
+/// Returns `UnsupportedSystem` if Placidus is requested for a known birth time.
 pub fn select_house_division(
     birth: BirthTime,
     ascendant: Longitude,
@@ -89,17 +102,26 @@ fn test_division(ascendant: f64, system: u32) -> Option<[f64; 12]> {
     divide(ascendant, system).ok()
 }
 
+#[expect(
+    unsafe_code,
+    reason = "Stable scalar WASM ABI requires an unmangled export"
+)]
 #[no_mangle]
 pub extern "C" fn astra_house_cusp(ascendant: f64, system: u32, house: u32) -> f64 {
     let Some(cusps) = test_division(ascendant, system) else {
         return f64::NAN;
     };
-    if !(1..=12).contains(&house) {
-        return f64::NAN;
-    }
-    cusps[(house - 1) as usize]
+    house
+        .checked_sub(1)
+        .and_then(|index| usize::try_from(index).ok())
+        .and_then(|index| cusps.get(index).copied())
+        .unwrap_or(f64::NAN)
 }
 
+#[expect(
+    unsafe_code,
+    reason = "Stable scalar WASM ABI requires an unmangled export"
+)]
 #[no_mangle]
 pub extern "C" fn astra_house_of(ascendant: f64, system: u32, longitude: f64) -> u32 {
     if !longitude.is_finite() {
@@ -115,56 +137,62 @@ mod tests {
     use super::*;
     use crate::contract::UtcInstant;
 
-    fn lon(value: f64) -> Longitude {
-        Longitude::new(value).unwrap()
+    fn lon(value: f64) -> Result<Longitude, String> {
+        Longitude::new(value).map_err(|error| format!("{error:?}"))
     }
 
     #[test]
-    fn equal_and_whole_preserve_angles() {
-        let birth = BirthTime::Known(UtcInstant::new(0).unwrap());
+    #[expect(
+        clippy::suboptimal_flops,
+        reason = "Match the reference non-fused cusp formula"
+    )]
+    fn equal_and_whole_preserve_angles() -> Result<(), Box<dyn std::error::Error>> {
+        let birth = BirthTime::Known(UtcInstant::new(0).map_err(|error| format!("{error:?}"))?);
         for system in [HouseSystem::Equal, HouseSystem::Whole] {
-            let houses = select_house_division(birth, lon(350.0), lon(260.0), system)
-                .unwrap()
-                .unwrap();
-            assert_eq!(houses.ascendant, lon(350.0));
-            assert_eq!(houses.midheaven, lon(260.0));
-            assert_eq!(houses.system, system);
+            let houses = select_house_division(birth, lon(350.0)?, lon(260.0)?, system)
+                .map_err(|error| format!("{error:?}"))?
+                .ok_or("expected house division")?;
+            check_eq!(houses.ascendant, lon(350.0)?);
+            check_eq!(houses.midheaven, lon(260.0)?);
+            check_eq!(houses.system, system);
             let start = if system == HouseSystem::Equal {
                 350.0
             } else {
                 330.0
             };
-            for (i, cusp) in houses.cusps().iter().enumerate() {
-                assert_eq!(*cusp, normalize_angle(start + 30.0 * i as f64));
-                assert_eq!(houses.house_of(lon(*cusp)), Some(i as u8 + 1));
-                assert_eq!(houses.house_of(lon(*cusp + 29.999)), Some(i as u8 + 1));
+            for ((i, house), cusp) in (0_u8..12).zip(1_u8..=12).zip(houses.cusps()) {
+                check_eq!(*cusp, normalize_angle(start + 30.0 * f64::from(i)));
+                check_eq!(houses.house_of(lon(*cusp)?), Some(house));
+                check_eq!(houses.house_of(lon(*cusp + 29.999)?), Some(house));
             }
         }
+        Ok(())
     }
 
     #[test]
-    fn wrap_and_unknown_time() {
-        assert_eq!(astra_house_of(350.0, 0, 0.0), 1);
-        assert_eq!(astra_house_of(350.0, 0, 20.0), 2);
-        assert_eq!(astra_house_of(350.0, 1, 0.0), 2);
-        assert_eq!(astra_house_of(0.0, 1, 359.999), 12);
-        let at = UtcInstant::new(0).unwrap();
+    fn wrap_and_unknown_time() -> Result<(), Box<dyn std::error::Error>> {
+        check_eq!(astra_house_of(350.0, 0, 0.0), 1);
+        check_eq!(astra_house_of(350.0, 0, 20.0), 2);
+        check_eq!(astra_house_of(350.0, 1, 0.0), 2);
+        check_eq!(astra_house_of(0.0, 1, 359.999), 12);
+        let at = UtcInstant::new(0).map_err(|error| format!("{error:?}"))?;
         let birth = BirthTime::EstimatedLocalNoon(at);
         for system in [HouseSystem::Equal, HouseSystem::Whole] {
-            assert_eq!(
-                select_house_division(birth, lon(0.0), lon(90.0), system),
+            check_eq!(
+                select_house_division(birth, lon(0.0)?, lon(90.0)?, system),
                 Ok(None)
             );
         }
-        assert_eq!(
+        check_eq!(
             select_house_division(
                 BirthTime::Known(at),
-                lon(0.0),
-                lon(90.0),
+                lon(0.0)?,
+                lon(90.0)?,
                 HouseSystem::Placidus
             ),
             Err(HouseError::UnsupportedSystem)
         );
+        Ok(())
     }
 
     #[test]

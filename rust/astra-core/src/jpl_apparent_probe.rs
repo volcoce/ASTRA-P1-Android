@@ -9,10 +9,10 @@ use sofars::astro::{ab, ld};
 use sofars::pnp::{nut06a, obl06, pnm06a};
 use sofars::ts::dtdb;
 
-const JD_J2000: f64 = 2451545.0;
+const JD_J2000: f64 = 2_451_545.0;
 const DAY: f64 = 86400.0;
-const C: f64 = 299792.458;
-const AU_KM: f64 = 149597870.7;
+const C: f64 = 299_792.458;
+const AU_KM: f64 = 149_597_870.7;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ApparentError {
@@ -38,6 +38,9 @@ pub struct DynamicalEpoch {
 
 impl DynamicalEpoch {
     /// Explicit TT input; no civil-time extrapolation.
+    ///
+    /// # Errors
+    /// Returns `InvalidEpoch` for nonfinite input or TDB result.
     pub fn from_tt_seconds(tt_seconds: f64) -> Result<Self, ApparentError> {
         if !tt_seconds.is_finite() {
             return Err(ApparentError::InvalidEpoch);
@@ -55,9 +58,14 @@ impl DynamicalEpoch {
         })
     }
 
+    /// Converts an ordinary confirmed UTC instant to TT and TDB.
+    ///
+    /// # Errors
+    /// Returns `UnsupportedUtc` outside the confirmed interval or `InvalidEpoch`
+    /// if the computed epoch is nonfinite.
     pub fn from_known_utc(at: UtcInstant) -> Result<Self, ApparentError> {
         let offset = known_tt_minus_utc_seconds(at).ok_or(ApparentError::UnsupportedUtc)?;
-        Self::from_tt_seconds((at.unix_ms() as f64 - J2000_UNIX_MS) / 1000.0 + offset)
+        Self::from_tt_seconds((at.unix_ms_f64() - J2000_UNIX_MS) / 1000.0 + offset)
     }
 }
 
@@ -68,8 +76,8 @@ pub struct ApparentPosition {
     pub light_time_seconds: f64,
 }
 
-fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    std::array::from_fn(|i| a[i] - b[i])
+fn sub([x, y, z]: [f64; 3], [other_x, other_y, other_z]: [f64; 3]) -> [f64; 3] {
+    [x - other_x, y - other_y, z - other_z]
 }
 
 fn norm(v: [f64; 3]) -> f64 {
@@ -88,11 +96,20 @@ fn rotate(m: [[f64; 3]; 3], v: [f64; 3]) -> [f64; 3] {
     m.map(|row| row.iter().zip(v).map(|(a, b)| a * b).sum())
 }
 
-/// Geocentric reception direction with converged Newtonian light time,
-/// finite-distance solar light deflection (except the Sun itself), annual
+/// Geocentric reception direction with converged Newtonian light time.
+///
+/// Finite-distance solar light deflection (except the Sun itself), annual
 /// aberration and true ecliptic/equinox of date (IAU 2006/2000A).
 /// No planetary deflection, Shapiro delay, atmospheric/topocentric correction
 /// or planet-center substitution. This is a declared research convention.
+///
+/// # Errors
+/// Returns a kernel error, `InvalidVector` for invalid geometry, or
+/// `NoConvergence` if the light-time iteration does not converge.
+#[expect(
+    clippy::suboptimal_flops,
+    reason = "Preserve the validated non-fused ecliptic rotation arithmetic order"
+)]
 pub fn apparent_position(
     kernel: &Kernel<'_>,
     target: i32,
@@ -103,7 +120,7 @@ pub fn apparent_position(
     let sun = kernel.state(10, 0, et)?.position_km;
     let earth_from_sun = sub(observer.position_km, sun);
     let distance_au = norm(earth_from_sun) / AU_KM;
-    let e = unit(earth_from_sun)?;
+    let sun_direction = unit(earth_from_sun)?;
     let mut delay = 0.0;
     let mut solution = None;
     for _ in 0..12 {
@@ -121,17 +138,17 @@ pub fn apparent_position(
         delay = next;
     }
     let (body, vector, emission, delay) = solution.ok_or(ApparentError::NoConvergence)?;
-    let p = unit(vector)?;
+    let body_direction = unit(vector)?;
     let natural = if target == 10 {
-        p
+        body_direction
     } else {
-        let q = unit(sub(body, kernel.state(10, 0, emission)?.position_km))?;
+        let sun_to_body = unit(sub(body, kernel.state(10, 0, emission)?.position_km))?;
         // SOFA solar limiter, preventing singular deflection near occultation.
         ld(
             1.0,
-            p,
-            q,
-            e,
+            body_direction,
+            sun_to_body,
+            sun_direction,
             distance_au,
             1e-6 / distance_au.max(1.0).powi(2),
         )
@@ -143,16 +160,12 @@ pub fn apparent_position(
     let equator = rotate(pnm06a(JD_J2000, days), proper);
     let (_, deps) = nut06a(JD_J2000, days);
     let eps = obl06(JD_J2000, days) + deps;
-    let (s, c) = eps.sin_cos();
+    let (sin_eps, cos_eps) = eps.sin_cos();
     let [x, y, z] = equator;
-    let ecliptic = [x, c * y + s * z, -s * y + c * z];
-    let longitude_deg = ecliptic[1]
-        .atan2(ecliptic[0])
-        .to_degrees()
-        .rem_euclid(360.0);
-    let latitude_deg = ecliptic[2]
-        .atan2(ecliptic[0].hypot(ecliptic[1]))
-        .to_degrees();
+    let ecliptic_y = cos_eps * y + sin_eps * z;
+    let ecliptic_z = -sin_eps * y + cos_eps * z;
+    let longitude_deg = ecliptic_y.atan2(x).to_degrees().rem_euclid(360.0);
+    let latitude_deg = ecliptic_z.atan2(x.hypot(ecliptic_y)).to_degrees();
     if !longitude_deg.is_finite() || !latitude_deg.is_finite() {
         return Err(ApparentError::InvalidVector);
     }
@@ -168,16 +181,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn known_utc_and_explicit_tt_are_distinct_from_unknown_civil_dates() {
-        let at = UtcInstant::new(946728000000).unwrap();
-        let epoch = DynamicalEpoch::from_known_utc(at).unwrap();
-        assert_eq!(epoch.tt_seconds, 64.184);
-        assert!((epoch.tdb_seconds - epoch.tt_seconds).abs() < 0.002);
-        let early = UtcInstant::new(UtcInstant::MIN_MS).unwrap();
-        assert!(matches!(
+    fn known_utc_and_explicit_tt_are_distinct_from_unknown_civil_dates(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let at = UtcInstant::new(946_728_000_000).map_err(|error| format!("{error:?}"))?;
+        let epoch = DynamicalEpoch::from_known_utc(at).map_err(|error| format!("{error:?}"))?;
+        check_eq!(epoch.tt_seconds, 64.184);
+        check!((epoch.tdb_seconds - epoch.tt_seconds).abs() < 0.002);
+        let early = UtcInstant::new(UtcInstant::MIN_MS).map_err(|error| format!("{error:?}"))?;
+        check!(matches!(
             DynamicalEpoch::from_known_utc(early),
             Err(ApparentError::UnsupportedUtc)
         ));
-        assert!(DynamicalEpoch::from_tt_seconds(f64::NAN).is_err());
+        check!(DynamicalEpoch::from_tt_seconds(f64::NAN).is_err());
+        Ok(())
     }
 }

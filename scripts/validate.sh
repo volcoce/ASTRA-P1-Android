@@ -113,10 +113,13 @@ case "$stage" in
   rust-lint)
     cd rust
     cargo clippy --workspace --all-targets --locked -- -D warnings
+    cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+    cargo clippy --workspace --lib --all-features --target wasm32-unknown-unknown --locked -- -D warnings
     ;;
   rust-tests)
     cd rust
     cargo test --workspace --locked -- --show-output
+    cargo test --workspace --all-features --locked -- --show-output
     ;;
   rust-wasm)
     cd rust

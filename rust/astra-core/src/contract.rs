@@ -36,6 +36,10 @@ impl std::error::Error for CoreError {}
 pub struct Longitude(f64);
 
 impl Longitude {
+    /// Constructs a normalized finite longitude.
+    ///
+    /// # Errors
+    /// Returns `NonFiniteAngle` for NaN or infinity.
     pub fn new(degrees: f64) -> Result<Self, CoreError> {
         if !degrees.is_finite() {
             return Err(CoreError::NonFiniteAngle);
@@ -43,12 +47,14 @@ impl Longitude {
         Ok(Self(normalize_angle(degrees)))
     }
 
-    pub fn degrees(self) -> f64 {
+    #[must_use]
+    pub const fn degrees(self) -> f64 {
         self.0
     }
 
+    #[must_use]
     pub fn in_zodiac(self, at: UtcInstant, mode: Zodiac) -> Self {
-        Self(zodiac_longitude(self.0, at.0 as f64, mode))
+        Self(zodiac_longitude(self.0, at.unix_ms_f64(), mode))
     }
 }
 
@@ -60,6 +66,10 @@ impl UtcInstant {
     pub const MIN_MS: i64 = -2_208_988_800_000;
     pub const MAX_MS: i64 = 4_133_980_799_999;
 
+    /// Constructs a supported UTC instant.
+    ///
+    /// # Errors
+    /// Returns `DateOutOfRange` outside the supported interval.
     pub fn new(unix_ms: i64) -> Result<Self, CoreError> {
         if !(Self::MIN_MS..=Self::MAX_MS).contains(&unix_ms) {
             return Err(CoreError::DateOutOfRange);
@@ -67,8 +77,37 @@ impl UtcInstant {
         Ok(Self(unix_ms))
     }
 
-    pub fn unix_ms(self) -> i64 {
+    #[must_use]
+    pub const fn unix_ms(self) -> i64 {
         self.0
+    }
+
+    /// UTC milliseconds, exactly representable throughout the supported interval.
+    #[must_use]
+    #[expect(
+        clippy::as_conversions,
+        clippy::cast_precision_loss,
+        reason = "Validated UTC milliseconds have magnitude below 2^53"
+    )]
+    pub const fn unix_ms_f64(self) -> f64 {
+        self.0 as f64
+    }
+
+    /// Constructs a supported UTC instant from an exact floating-point integer.
+    ///
+    /// # Errors
+    /// Returns `DateOutOfRange` for fractional, nonfinite or out-of-range values.
+    pub fn from_unix_ms_f64(value: f64) -> Result<Self, CoreError> {
+        if !(-2_208_988_800_000.0..=4_133_980_799_999.0).contains(&value) || value.fract() != 0.0 {
+            return Err(CoreError::DateOutOfRange);
+        }
+        #[expect(
+            clippy::as_conversions,
+            clippy::cast_possible_truncation,
+            reason = "Finite integral value checked against the exact supported UTC interval"
+        )]
+        let millis = value as i64;
+        Self::new(millis)
     }
 }
 
@@ -80,6 +119,10 @@ pub struct GeoPosition {
 }
 
 impl GeoPosition {
+    /// Constructs a geographic position.
+    ///
+    /// # Errors
+    /// Returns `InvalidLatitude` or `InvalidLongitude` outside the valid ranges.
     pub fn new(latitude: f64, longitude: f64) -> Result<Self, CoreError> {
         if !(-90.0..=90.0).contains(&latitude) {
             return Err(CoreError::InvalidLatitude);
@@ -93,11 +136,13 @@ impl GeoPosition {
         })
     }
 
-    pub fn latitude(self) -> f64 {
+    #[must_use]
+    pub const fn latitude(self) -> f64 {
         self.latitude
     }
 
-    pub fn longitude(self) -> f64 {
+    #[must_use]
+    pub const fn longitude(self) -> f64 {
         self.longitude
     }
 }
@@ -177,16 +222,19 @@ pub enum BirthTime {
 }
 
 impl BirthTime {
-    pub fn instant(self) -> UtcInstant {
+    #[must_use]
+    pub const fn instant(self) -> UtcInstant {
         match self {
             Self::Known(at) | Self::EstimatedLocalNoon(at) => at,
         }
     }
 
-    pub fn allows_angles_and_houses(self) -> bool {
+    #[must_use]
+    pub const fn allows_angles_and_houses(self) -> bool {
         matches!(self, Self::Known(_))
     }
 
+    #[must_use]
     pub fn allows_natal_contact(self, body: Body) -> bool {
         self.allows_angles_and_houses() || body != Body::Moon
     }
@@ -205,30 +253,32 @@ mod tests {
     use super::*;
 
     #[test]
-    fn rejects_invalid_angles() {
-        assert_eq!(Longitude::new(f64::NAN), Err(CoreError::NonFiniteAngle));
-        assert_eq!(
+    fn rejects_invalid_angles() -> Result<(), Box<dyn std::error::Error>> {
+        check_eq!(Longitude::new(f64::NAN), Err(CoreError::NonFiniteAngle));
+        check_eq!(
             Longitude::new(f64::INFINITY),
             Err(CoreError::NonFiniteAngle)
         );
-        assert_eq!(Longitude::new(-1.0).unwrap().degrees(), 359.0);
+        check_eq!(Longitude::new(-1.0)?.degrees(), 359.0);
+        Ok(())
     }
 
     #[test]
-    fn date_bounds_are_inclusive() {
-        assert_eq!(
+    fn date_bounds_are_inclusive() -> Result<(), Box<dyn std::error::Error>> {
+        check_eq!(
             UtcInstant::new(UtcInstant::MIN_MS - 1),
             Err(CoreError::DateOutOfRange)
         );
-        assert_eq!(
+        check_eq!(
             UtcInstant::new(UtcInstant::MAX_MS + 1),
             Err(CoreError::DateOutOfRange)
         );
-        assert_eq!(
-            UtcInstant::new(UtcInstant::MIN_MS).unwrap().unix_ms(),
+        check_eq!(
+            UtcInstant::new(UtcInstant::MIN_MS)?.unix_ms(),
             UtcInstant::MIN_MS
         );
-        assert!(UtcInstant::new(UtcInstant::MAX_MS).is_ok());
+        check!(UtcInstant::new(UtcInstant::MAX_MS).is_ok());
+        Ok(())
     }
 
     #[test]
@@ -259,25 +309,28 @@ mod tests {
     }
 
     #[test]
-    fn unknown_birth_hour_never_enables_angles_or_moon_contacts() {
-        let at = UtcInstant::new(0).unwrap();
+    fn unknown_birth_hour_never_enables_angles_or_moon_contacts(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let at = UtcInstant::new(0)?;
         let birth = BirthTime::EstimatedLocalNoon(at);
-        assert_eq!(birth.instant(), at);
-        assert!(!birth.allows_angles_and_houses());
-        assert!(!birth.allows_natal_contact(Body::Moon));
-        assert!(birth.allows_natal_contact(Body::Sun));
-        assert!(BirthTime::Known(at).allows_natal_contact(Body::Moon));
-        assert!(BirthTime::Known(at).allows_angles_and_houses());
+        check_eq!(birth.instant(), at);
+        check!(!birth.allows_angles_and_houses());
+        check!(!birth.allows_natal_contact(Body::Moon));
+        check!(birth.allows_natal_contact(Body::Sun));
+        check!(BirthTime::Known(at).allows_natal_contact(Body::Moon));
+        check!(BirthTime::Known(at).allows_angles_and_houses());
+        Ok(())
     }
 
     #[test]
-    fn typed_zodiac_conversion_matches_r0() {
-        let at = UtcInstant::new(946_728_000_000).unwrap();
-        let angle = Longitude::new(12.0).unwrap();
-        assert_eq!(angle.in_zodiac(at, Zodiac::Tropical), angle);
-        assert_eq!(
+    fn typed_zodiac_conversion_matches_r0() -> Result<(), Box<dyn std::error::Error>> {
+        let at = UtcInstant::new(946_728_000_000)?;
+        let angle = Longitude::new(12.0)?;
+        check_eq!(angle.in_zodiac(at, Zodiac::Tropical), angle);
+        check_eq!(
             angle.in_zodiac(at, Zodiac::Sidereal).degrees(),
-            zodiac_longitude(12.0, at.unix_ms() as f64, Zodiac::Sidereal)
+            zodiac_longitude(12.0, at.unix_ms_f64(), Zodiac::Sidereal)
         );
+        Ok(())
     }
 }

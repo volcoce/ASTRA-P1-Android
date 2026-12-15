@@ -1,3 +1,36 @@
 [workspace]
 members = ["astra-core"]
 resolver = "2"
+
+# Shared policy: every workspace crate inherits these lints.
+[workspace.lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+warnings = { level = "deny", priority = -1 }
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
+nursery = { level = "deny", priority = -1 }
+allow_attributes_without_reason = "deny"
+dbg_macro = "deny"
+mem_forget = "deny"
+undocumented_unsafe_blocks = "deny"
+large_stack_arrays = "deny"
+inefficient_to_string = "deny"
+
+# Panic-prone operations and unchecked conversions.
+unwrap_used = "deny"
+expect_used = "deny"
+indexing_slicing = "deny"
+arithmetic_side_effects = "deny"
+unreachable = "deny"
+unimplemented = "deny"
+# Name on Rust 1.85; renamed unchecked_time_subtraction in Rust 1.92.
+unchecked_duration_subtraction = "deny"
+todo = "deny"
+string_slice = "deny"
+panic_in_result_fn = "deny"
+panic = "deny"
+exit = "deny"
+as_conversions = "deny"
