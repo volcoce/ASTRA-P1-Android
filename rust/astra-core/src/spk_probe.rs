@@ -174,10 +174,15 @@ impl<'a> Kernel<'a> {
                 if kernel.int(add_index(p, 24)?)? != 1 || kernel.int(add_index(p, 28)?)? != 2 {
                     return Err(SpkError::Unsupported);
                 }
-                let first = usize::try_from(kernel.int(add_index(p, 32)?)?).map_err(|_| SpkError::Format)?;
-                let final_word =
-                    usize::try_from(kernel.int(add_index(p, 36)?)?).map_err(|_| SpkError::Format)?;
-                if start > end || first == 0 || final_word >= free || final_word < add_index(first, 6)? {
+                let first = usize::try_from(kernel.int(add_index(p, 32)?)?)
+                    .map_err(|_| SpkError::Format)?;
+                let final_word = usize::try_from(kernel.int(add_index(p, 36)?)?)
+                    .map_err(|_| SpkError::Format)?;
+                if start > end
+                    || first == 0
+                    || final_word >= free
+                    || final_word < add_index(first, 6)?
+                {
                     return Err(SpkError::Format);
                 }
                 let initial = kernel.word(sub_index(final_word, 3)?)?;
@@ -188,9 +193,13 @@ impl<'a> Kernel<'a> {
                     || record_size < 5
                     || sub_index(record_size, 2)? % 3 != 0
                     || count == 0
-                    || record_size.checked_mul(count) != Some(sub_index(sub_index(final_word, first)?, 3)?)
+                    || record_size.checked_mul(count)
+                        != Some(sub_index(sub_index(final_word, first)?, 3)?)
                     || start < initial
-                    || end > initial + interval * f64::from(u32::try_from(count).map_err(|_| SpkError::Format)?)
+                    || end
+                        > initial
+                            + interval
+                                * f64::from(u32::try_from(count).map_err(|_| SpkError::Format)?)
                 {
                     return Err(SpkError::Format);
                 }

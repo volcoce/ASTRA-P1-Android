@@ -88,8 +88,7 @@ pub fn tropical_houses(
     let fallback = || TropicalHouses {
         ascendant: asc,
         midheaven: mc,
-        cusps: [0_u8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
-            .map(|i| norm(asc + 30.0 * f64::from(i))),
+        cusps: [0_u8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(|i| norm(asc + 30.0 * f64::from(i))),
         system: HouseSystem::Equal,
         polar_fallback: true,
     };
@@ -101,7 +100,18 @@ pub fn tropical_houses(
     }
     let ra0 = equatorial(mc, eps).0;
     let mut cusps = [
-        asc, 0.0, 0.0, norm(ic), 0.0, 0.0, norm(desc), 0.0, 0.0, mc, 0.0, 0.0,
+        asc,
+        0.0,
+        0.0,
+        norm(ic),
+        0.0,
+        0.0,
+        norm(desc),
+        0.0,
+        0.0,
+        mc,
+        0.0,
+        0.0,
     ];
     for (house, start, finish) in [
         (11_usize, mc, first),
