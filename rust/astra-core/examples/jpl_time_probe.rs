@@ -1,7 +1,7 @@
 //! Independent-oracle CSV emitter, no production ABI.
 use astra_core::contract::UtcInstant;
 use astra_core::jpl_time::{
-    from_tdb, from_tt, from_ut1, from_utc, Estimate, Evidence, Offset, Rotation, TimeError,
+    from_tdb, from_tt, from_ut1, from_utc, Epoch, Estimate, Evidence, Offset, Rotation, TimeError,
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -87,30 +87,34 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             _ => return Err("invalid time scale".into()),
         }
         .map_err(|e| format!("{e:?}"))?;
-        let print = |value: Option<Estimate>| {
-            value.map_or_else(|| "-".to_owned(), |v| format!("{:.12}", v.seconds()))
-        };
-        let err = |value: Option<Estimate>| {
-            value
-                .and_then(Estimate::uncertainty)
-                .map_or_else(|| "-".to_owned(), |v| format!("{v:.12}"))
-        };
-        let tai = result.tai_minus_utc.map(|v| v.value);
-        println!(
-            "{id},{},{},{},{},{},{},{},{},{},{},{},{}",
-            print(Some(result.tt)),
-            print(Some(result.tdb)),
-            print(result.ut1),
-            print(result.delta_t),
-            print(result.dut1),
-            print(tai),
-            err(Some(result.tt)),
-            err(result.ut1),
-            err(result.delta_t),
-            err(result.dut1),
-            err(Some(result.tdb)),
-            result.tdb_in_reference_interval
-        );
+        emit(id, result);
     }
     Ok(())
+}
+
+fn emit(id: &str, result: Epoch<'_>) {
+    let print = |value: Option<Estimate>| {
+        value.map_or_else(|| "-".to_owned(), |v| format!("{:.12}", v.seconds()))
+    };
+    let err = |value: Option<Estimate>| {
+        value
+            .and_then(Estimate::uncertainty)
+            .map_or_else(|| "-".to_owned(), |v| format!("{v:.12}"))
+    };
+    let tai = result.tai_minus_utc.map(|v| v.value);
+    println!(
+        "{id},{},{},{},{},{},{},{},{},{},{},{},{}",
+        print(Some(result.tt)),
+        print(Some(result.tdb)),
+        print(result.ut1),
+        print(result.delta_t),
+        print(result.dut1),
+        print(tai),
+        err(Some(result.tt)),
+        err(result.ut1),
+        err(result.delta_t),
+        err(result.dut1),
+        err(Some(result.tdb)),
+        result.tdb_in_reference_interval
+    );
 }
