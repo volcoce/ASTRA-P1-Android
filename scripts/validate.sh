@@ -18,7 +18,7 @@ Usage: bash scripts/validate.sh [all|stage] [--with-deps]
   rust-toolchain, rust-format, rust-lint, rust-tests, rust-wasm, rust-parity
                             Rust toolchain and individual validation gates
   android-sdk, signing, android-build, android-evidence
-                            Android SDK, preview key, build/lint/test, XML gate
+                            Android SDK, preview key, build/lint/test, XML and APK asset gates
   --with-deps               Install Chromium OS dependencies (Ubuntu; only
                             for all or browser-install)
 Historical B6 and physical device validation are separate protocols.
@@ -147,6 +147,9 @@ case "$stage" in
     ;;
   android-evidence)
     python3 scripts/check-android-test-results.py app/build/test-results/testDebugUnitTest
+    python3 tests/test_apk_assets.py
+    python3 scripts/check-apk-assets.py app/build/outputs/apk/debug/app-debug.apk \
+      app/runtime-assets.txt app/src/main/assets
     ;;
   *)
     usage >&2

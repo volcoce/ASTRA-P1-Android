@@ -84,6 +84,8 @@ test('Android verifies unit-test evidence before uploading the preview APK', () 
   const validation = read('scripts/validate.sh');
   assert.match(validation, /android-build\)\s+gradle --no-daemon :app:assembleDebug :app:lintDebug :app:testDebugUnitTest/);
   assert.match(validation, /android-evidence\)\s+python3 scripts\/check-android-test-results\.py app\/build\/test-results\/testDebugUnitTest/);
+  assert.match(validation, /python3 tests\/test_apk_assets\.py/);
+  assert.match(validation, /python3 scripts\/check-apk-assets\.py app\/build\/outputs\/apk\/debug\/app-debug\.apk/);
   assert.ok(verify > source.indexOf('bash scripts/validate.sh android-build') && verify < source.indexOf('Upload preview APK pending final validation'));
   assert.ok(source.includes('ASTRA-android-unit-tests'));
   assert.match(source, /Upload preview APK pending final validation\s+if: \$\{\{ success\(\) && steps\.android\.outcome == 'success' \}\}/);
