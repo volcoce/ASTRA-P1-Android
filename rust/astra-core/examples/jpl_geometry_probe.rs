@@ -2,7 +2,7 @@
 use astra_core::contract::{BirthTime, GeoPosition, UtcInstant};
 use astra_core::jpl_eop::{Policy, Provider};
 use astra_core::jpl_geometry::{
-    birth_input_spread, combined_input_spread, BirthUncertainty, Orientation,
+    birth_input_spread, combined_input_spread, BirthUncertainty, GeometryError, Orientation,
 };
 
 fn birth_spread_csv(
@@ -54,6 +54,30 @@ fn birth_spread_csv(
     Ok(format!("{birth_csv},{combined_csv}"))
 }
 
+// Separate tagged records keep the original 36-case oracle unchanged.
+fn polar_boundary_csv(
+    day: i64,
+    ms: i64,
+    orientation: &Orientation<'_>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let circle = 90.0 - orientation.true_obliquity_deg();
+    for sign in [-1.0, 1.0] {
+        for lon in [0.0, 90.0] {
+            for offset in [-0.001, -0.0002, 0.0002, 0.001] {
+                let lat = sign * (circle + offset);
+                let site = GeoPosition::new(lat, lon)?;
+                let result = match orientation.corrected_placidus(site) {
+                    Ok(houses) => houses.cusps_deg.map(|v| format!("{v:.12}")).join(","),
+                    Err(GeometryError::CircumpolarPlacidus) => ["-"; 12].join(","),
+                    Err(error) => return Err(format!("polar boundary {lat},{lon}: {error:?}").into()),
+                };
+                println!("polar,{day},{ms},{lat:.12},{lon},{offset},{result}");
+            }
+        }
+    }
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let path = std::env::args().nth(1).ok_or("EOP snapshot required")?;
     let text = std::fs::read_to_string(path)?;
@@ -75,6 +99,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .map_err(|e| format!("{e:?}"))?;
             if !corrected.celestial_pole_offsets_applied() {
                 return Err("pole offsets not applied".into());
+            }
+            if matches!((day, ms), (57_754, 0) | (61_390, 43_200_000)) {
+                polar_boundary_csv(day, ms, &corrected)?;
             }
             for (lat, lon) in [(0.0, 0.0), (48.0, 2.0), (-33.0, 151.0)] {
                 let location = GeoPosition::new(lat, lon)?;
@@ -136,10 +163,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let cusps = angles.equal_cusps_deg.map(|v| format!("{v:.12}")).join(",");
                 println!(
                     "{day},{ms},{lat},{lon},{:.12},{:.12},{:.12},{:.12},{uncertainty},{matrix},{azimuth:.12},{:.12},{:.12},{:.12},{:.12},{cusps},{corrected_matrix},{corrected_azimuth:.12},{:.12},{:.12},{:.12},{nx:.15},{ny:.15},{nz:.15},{placidus_cusps},{spread},{birth_spread}",
-                    orientation.era_deg,
-                    orientation.gmst_deg,
-                    orientation.gast_deg,
-                    orientation.true_obliquity_deg,
+                    orientation.era_deg(),
+                    orientation.gmst_deg(),
+                    orientation.gast_deg(),
+                    orientation.true_obliquity_deg(),
                     horizontal.altitude_deg,
                     angles.local_sidereal_deg,
                     angles.ascendant_deg,

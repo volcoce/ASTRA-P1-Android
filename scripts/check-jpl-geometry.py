@@ -34,7 +34,9 @@ with open(sys.argv[1]) as f:
     assert f.readline().startswith("astra-eop-v1,")
     rows = {int(r[0]): r for r in csv.reader(f)}
 with open(sys.argv[2]) as f:
-    results = list(csv.reader(f))
+    all_results = list(csv.reader(f))
+results = [r for r in all_results if r[0] != "polar"]
+polar_results = [r for r in all_results if r[0] == "polar"]
 
 expected_cases = {(d, t, lat, lon) for d in DAYS for t in TIMES for lat, lon in SITES}
 assert len(results) == len(expected_cases)
@@ -373,3 +375,86 @@ print(f"JPL birth input spread: {len(seen)} cases x 27 grid scenarios PASS; "
 
 print(f"JPL combined input spread: {combined_cases} cases x 864 scenarios PASS; "
       f"max spread delta {max_combined_delta:.12g} deg")
+
+# Independent boundary oracle: use ERFA's corrected frame, check physical
+# rise/set existence by the maximum ecliptic declination and corrected
+# latitude. For accepted cusps verify the actual semi-arc equations.
+polar_seen = set()
+polar_ok = polar_refused = 0
+max_polar_residual = 0.
+for row in polar_results:
+    assert len(row) == 18, row
+    day, ms = map(int, row[1:3])
+    lat, lon, offset = map(float, row[3:6])
+    sign = 1 if lat > 0 else -1
+    key = day, ms, sign, lon, offset
+    assert key not in polar_seen, key
+    polar_seen.add(key)
+    start = rows[day]
+    finish = rows[day+1] if ms else start
+    leap = tai(day+1)-tai(day) if ms else 0
+    f = ms/1000/(86400+leap)
+    xp, yp, dut, dx, dy = [
+        float(start[i])+f*(float(finish[i])-float(start[i])-(leap if i == 8 else 0))
+        for i in (4, 6, 8, 10, 12)]
+    civil = dt.datetime.fromtimestamp(((day-40587)*86400000+ms)/1000, dt.timezone.utc)
+    utc = erfa.dtf2d("UTC", civil.year, civil.month, civil.day,
+                     civil.hour, civil.minute, civil.second)
+    tt = erfa.taitt(*erfa.utctai(*utc))
+    ut = erfa.utcut1(*utc, dut)
+    eps = erfa.obl06(*tt)+erfa.nut06a(*tt)[1]
+    assert abs(abs(lat)-(90-math.degrees(eps)+offset)) < ANGLE_TOL, key
+    x, y, cio = erfa.xys06a(*tt)
+    ci = erfa.c2ixys(x+math.radians(dx/3600000), y+math.radians(dy/3600000), cio)
+    pm = erfa.pom00(math.radians(xp/3600), math.radians(yp/3600), erfa.sp00(*tt))
+    matrix = erfa.c2tcio(ci, erfa.era00(*ut), pm)
+    rot = np.array([[1, 0, 0], [0, math.cos(eps), math.sin(eps)],
+                    [0, -math.sin(eps), math.cos(eps)]])
+    axes = matrix @ erfa.pnm06a(*tt).T @ rot.T
+    pole = pm[:, 2]
+    p, l = map(math.radians, (lat, lon))
+    up = np.array([math.cos(p)*math.cos(l), math.cos(p)*math.sin(l), math.sin(p)])
+    east = np.cross(pole, up)
+    east /= np.linalg.norm(east)
+    upper = np.cross(east, pole)
+    corrected_lat = math.asin(float(np.clip(up @ pole, -1, 1)))
+    max_decl = math.asin(float(np.linalg.norm(axes[:, :2].T @ pole)))
+    rises_and_sets = abs(corrected_lat)+max_decl < math.pi/2
+    assert rises_and_sets == (offset < 0), key
+    if not rises_and_sets:
+        assert row[6:] == ["-"]*12, key
+        polar_refused += 1
+        continue
+    cusps = np.array(row[6:], dtype=float)
+    assert np.all(np.isfinite(cusps)) and np.all((cusps >= 0) & (cusps < 360)), key
+    offsets = (cusps-cusps[0]) % 360
+    assert np.all(np.diff(offsets) > 0), key
+    for i in range(6):
+        angle(cusps[i+6], cusps[i]+180)
+    for i, normal, positive in ((0, up, east), (9, east, upper)):
+        v = np.cross([0., 0., 1.], axes.T @ normal)
+        if v @ (axes.T @ positive) < 0:
+            v = -v
+        angle(cusps[i], direction_angle(v))
+    for i, fraction, below in ((10, 1/3, False), (11, 2/3, False),
+                               (1, 1/3, True), (2, 2/3, True)):
+        rad = math.radians(cusps[i])
+        direction = axes @ np.array([math.cos(rad), math.sin(rad), 0.])
+        dec = math.asin(float(direction @ pole))
+        arc = math.degrees(math.acos(-math.tan(corrected_lat)*math.tan(dec)))
+        hour = math.degrees(math.atan2(direction @ east, direction @ upper))
+        if hour < -90:
+            hour += 360
+        target = arc+(180-arc)*fraction if below else arc*fraction
+        residual = abs(hour-target)
+        assert residual <= 1e-6, (key, i, residual)
+        max_polar_residual = max(max_polar_residual, residual)
+    polar_ok += 1
+expected_polar = {(d, t, sign, lon, offset)
+                  for d, t in ((57754, 0), (61390, 43200000))
+                  for sign in (-1, 1) for lon in (0., 90.)
+                  for offset in (-.001, -.0002, .0002, .001)}
+assert polar_seen == expected_polar
+assert polar_ok == polar_refused == 16
+print(f"JPL polar boundary: {polar_ok} valid, {polar_refused} circumpolar refusals PASS; "
+      f"max semi-arc residual {max_polar_residual:.12g} deg")

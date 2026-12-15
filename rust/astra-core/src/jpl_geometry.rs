@@ -22,17 +22,25 @@ pub enum GeometryError {
     InvalidBirthUncertainty,
 }
 
+/// Epoch-bound orientation with read-only derived quantities.
+///
+/// ```compile_fail
+/// use astra_core::jpl_geometry::Orientation;
+/// fn corrupt(mut orientation: Orientation<'_>) {
+///     orientation.true_obliquity_deg = f64::NAN;
+/// }
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Orientation<'a> {
     sample: Sample<'a>,
     matrix: [[f64; 3]; 3],
     corrected_pole_itrs: Option<[f64; 3]>,
-    pub era_deg: f64,
-    pub gmst_deg: f64,
-    pub gast_deg: f64,
-    pub true_obliquity_deg: f64,
+    era_deg: f64,
+    gmst_deg: f64,
+    gast_deg: f64,
+    true_obliquity_deg: f64,
     /// UT1 source-error contribution only; not total physical accuracy.
-    pub era_source_error_arcsec: Option<f64>,
+    era_source_error_arcsec: Option<f64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -344,7 +352,8 @@ impl LocalFrame {
             }
         }
         let root = mc + (lo + hi) / 2.0;
-        if self.residual(root, fraction, below)?.abs() > 1e-10 {
+        let residual = self.residual(root, fraction, below)?;
+        if !residual.is_finite() || residual.abs() > 1e-10 {
             return Err(GeometryError::NoPlacidusRoot);
         }
         Ok(degrees(root))
@@ -356,6 +365,9 @@ impl LocalFrame {
         let [axis_x, axis_y] = self.axes;
         let max_sin_decl = dot(axis_x, self.pole).hypot(dot(axis_y, self.pole));
         let sin_lat = dot(self.zenith, self.pole);
+        if !sin_lat.is_finite() || !max_sin_decl.is_finite() {
+            return Err(GeometryError::UndefinedAngles);
+        }
         if sin_lat.hypot(max_sin_decl) >= 1.0 - 1e-12 {
             return Err(GeometryError::CircumpolarPlacidus);
         }
@@ -417,13 +429,13 @@ fn intersection(
 ) -> Result<f64, GeometryError> {
     let a = dot(normal, axis_x);
     let b = dot(normal, axis_y);
-    if a.hypot(b) <= 1e-12 {
+    if !a.is_finite() || !b.is_finite() || a.hypot(b) <= 1e-12 {
         return Err(GeometryError::UndefinedAngles);
     }
     let mut angle = (-a).atan2(b);
     let (sin, cos) = angle.sin_cos();
     let side = dot(positive, axis_x).mul_add(cos, dot(positive, axis_y) * sin);
-    if side.abs() <= 1e-12 {
+    if !side.is_finite() || side.abs() <= 1e-12 {
         return Err(GeometryError::UndefinedAngles);
     }
     if side < 0.0 {
@@ -508,6 +520,36 @@ impl<'a> Orientation<'a> {
         self.matrix = c2tcio(&rc2i, era00(J2000, ut_days), &rpom);
         self.corrected_pole_itrs = Some(rpom.map(|[_, _, z]| z));
         Ok(())
+    }
+
+    /// Nominal Earth rotation angle, in degrees.
+    #[must_use]
+    pub const fn era_deg(&self) -> f64 {
+        self.era_deg
+    }
+
+    /// Nominal Greenwich mean sidereal time, in degrees.
+    #[must_use]
+    pub const fn gmst_deg(&self) -> f64 {
+        self.gmst_deg
+    }
+
+    /// Nominal Greenwich apparent sidereal time, in degrees.
+    #[must_use]
+    pub const fn gast_deg(&self) -> f64 {
+        self.gast_deg
+    }
+
+    /// Model true obliquity, in degrees.
+    #[must_use]
+    pub const fn true_obliquity_deg(&self) -> f64 {
+        self.true_obliquity_deg
+    }
+
+    /// UT1 source-error contribution only, in arcseconds.
+    #[must_use]
+    pub const fn era_source_error_arcsec(&self) -> Option<f64> {
+        self.era_source_error_arcsec
     }
 
     /// Whether both measured or predicted celestial pole offsets were used.
@@ -643,7 +685,7 @@ impl<'a> Orientation<'a> {
         let normal = cross(pole, zenith);
         let [x, y, z] = normal;
         let length = x.hypot(y).hypot(z);
-        if length <= 1e-12 {
+        if !length.is_finite() || length <= 1e-12 {
             return Err(GeometryError::UndefinedAngles);
         }
         let east = normal.map(|v| v / length);
@@ -686,13 +728,13 @@ impl<'a> Orientation<'a> {
         let (sin_eps, cos_eps) = self.true_obliquity_deg.to_radians().sin_cos();
         let a = cos_phi * cos_t;
         let b = (cos_phi * sin_t).mul_add(cos_eps, sin_phi * sin_eps);
-        if a.hypot(b) <= 1e-12 {
+        if !a.is_finite() || !b.is_finite() || a.hypot(b) <= 1e-12 {
             return Err(GeometryError::UndefinedAngles);
         }
         let mut asc = (-a).atan2(b);
         let (sin_asc, cos_asc) = asc.sin_cos();
         let east = (-sin_t).mul_add(cos_asc, cos_t * cos_eps * sin_asc);
-        if east.abs() <= 1e-12 {
+        if !east.is_finite() || east.abs() <= 1e-12 {
             return Err(GeometryError::UndefinedAngles);
         }
         if east < 0.0 {
@@ -714,6 +756,56 @@ mod tests {
     use super::*;
 
     const DATA: &str = include_str!("../../../tests/fixtures/jpl-eop-selected.csv");
+
+    #[test]
+    fn nonfinite_orientation_is_refused() -> Result<(), String> {
+        let p = Provider::parse(DATA).map_err(|e| format!("{e:?}"))?;
+        let at = UtcInstant::new(1_483_228_800_000).map_err(|e| format!("{e:?}"))?;
+        let sample = p
+            .sample(at, Policy::ObservedOnly)
+            .map_err(|e| format!("{e:?}"))?;
+        let mut orientation = Orientation::from_sample(sample)
+            .and_then(Orientation::with_celestial_pole_offsets)
+            .map_err(|e| format!("{e:?}"))?;
+        let site = GeoPosition::new(48.0, 2.0).map_err(|e| format!("{e:?}"))?;
+        check!(orientation.era_deg().is_finite());
+        check!(orientation.gmst_deg().is_finite());
+        check!(orientation.gast_deg().is_finite());
+        check!(orientation.true_obliquity_deg().is_finite());
+        check!(orientation.era_source_error_arcsec().is_some());
+        // Deliberate internal corruption, impossible through the public API.
+        orientation.true_obliquity_deg = f64::NAN;
+        check_eq!(
+            orientation.corrected_angles(site),
+            Err(GeometryError::UndefinedAngles)
+        );
+        check_eq!(
+            orientation.corrected_placidus(site),
+            Err(GeometryError::UndefinedAngles)
+        );
+        check_eq!(
+            orientation.nominal_angles(site),
+            Err(GeometryError::UndefinedAngles)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn exact_grazing_geometry_is_refused() -> Result<(), String> {
+        let eps = 23.44_f64.to_radians();
+        let (sin, cos) = eps.sin_cos();
+        for sign in [-1.0, 1.0] {
+            let frame = LocalFrame {
+                pole: [0.0, 0.0, 1.0],
+                zenith: [sin, 0.0, sign * cos],
+                east: [0.0, 1.0, 0.0],
+                upper: [1.0, 0.0, 0.0],
+                axes: [[1.0, 0.0, 0.0], [0.0, cos, sin]],
+            };
+            check_eq!(frame.placidus(), Err(GeometryError::CircumpolarPlacidus));
+        }
+        Ok(())
+    }
 
     #[test]
     fn explicit_pole_offset_policy() -> Result<(), String> {
