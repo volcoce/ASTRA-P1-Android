@@ -1,0 +1,125 @@
+<!DOCTYPE html >
+<html lang="en" >
+    <head>
+
+
+	<title>EOP 20u24 C04 (IAU2000A, dX, dY) 0hUTC - one file (1962-now) - EOP 20u24 C04 series for 1964 - now / 0hUTC / dX, dY / IAU2000A</title>
+		<link rel="stylesheet" href="https://datacenter.iers.org/font_g.css" type="text/css" /><link rel="stylesheet" href="https://datacenter.iers.org/iers_page_g.css" type="text/css" />    </head>
+    <body>
+
+        <div>
+            <div id="content" class="altGrid" style="padding-left:0px">
+                <a id="Inhalt" name="Inhalt"></a>
+                    <h1 style="text-align:left" class="isFirstInSlot">Product: EOP 20u24 C04 (IAU2000A, dX, dY) 0hUTC - one file (1962-now)<br>EOP 20u24 C04 series for 1964 - now / 0hUTC / dX, dY / IAU2000A - Version metadata</h1>
+                <div>
+                    <h2 style="text-align:left">Available downloads</h2>
+                    <ul class="links"><li style="text-align:left">
+ 
+				<a title="eopc04_20u24.1962-now.txt (Opens new window)" target="_blank" class="MetaDownloadLink" href="https://datacenter.iers.org/data/254/eopc04_20u24.1962-now.txt"><img src="https://datacenter.iers.org/img001.gif" style="border:none; margin-right:2px" />eopc04_20u24.1962-now.txt</a>
+                                </li><li style="text-align:left">
+ 
+				<a title="eopc04_20u24.1962-now.xml (Opens new window)" target="_blank" class="MetaDownloadLink" href="https://datacenter.iers.org/data/xml/eopc04_20u24.1962-now.xml"><img src="https://datacenter.iers.org/img001.gif" style="border:none; margin-right:2px" />eopc04_20u24.1962-now.xml</a>
+                                </li><li style="text-align:left">
+ 
+				<a title="eopc04_20u24.1962-now.csv (Opens new window)" target="_blank" class="MetaDownloadLink" href="https://datacenter.iers.org/data/csv/eopc04_20u24.1962-now.csv"><img src="https://datacenter.iers.org/img001.gif" style="border:none; margin-right:2px" />eopc04_20u24.1962-now.csv</a>
+                                </li><li style="text-align:left">
+ 
+				<a title="eopc04_20u24.1962-now.html (Opens new window)" target="_blank" class="MetaDownloadLink" href="https://datacenter.iers.org/data/html/eopc04_20u24.1962-now.html"><img src="https://datacenter.iers.org/img001.gif" style="border:none; margin-right:2px" />eopc04_20u24.1962-now.html</a>
+                                </li><li style="text-align:left">
+ 
+				<a title="eopc04_20u24.1962-now.json (Opens new window)" target="_blank" class="MetaDownloadLink" href="https://datacenter.iers.org/data/json/eopc04_20u24.1962-now.json"><img src="https://datacenter.iers.org/img001.gif" style="border:none; margin-right:2px" />eopc04_20u24.1962-now.json</a>
+                                </li></ul>
+                    
+                </div>
+		<h2>Metadata for original file</h2>
+
+                    <table class="metadata">
+			<tr>
+				<td class="left">Content</td>
+				<td><p style="margin-right:10em">Combined Earth orientation parameter solution consistent with the International Terrestrial Reference Frame (ITRF) 2020-u2024</br></br>Features: </br></br>1) Contain daily values of 8 Earth orientation parameters with their formal errors: </br></br>- Pole coordinates x, y (")</br>- UT1 - UTC (ms)</br>- Celestial pole offsets dX, dY or dPsi, dEps (")</br>- Pole coordinate rates xrt, yrt ("/day)</br>- Length of day offset LOD   (s)</br></br>2) Download from https://hpiers.obspm.fr/iers/eop/eopc04/</br></br>version: eopc04.1962-now   :   sampled values at  0hUT /  dX, dY IAU 2000 </br></p></td>
+			</tr>
+			<tr>
+				<td class="left">Format</td>
+				<td><p style="margin-right:10em">ASCII</p></td>
+			</tr>
+			<tr>
+				<td class="left">Format Description</td>
+				<td><p style="margin-right:10em">4(i4),f10.2,2(f12.6),f12.7,2(f12.6),2(f12.6),f12.7,2(f12.6),f12.7,2(f12.6),2(f12.6),f12.7</p></td>
+			</tr>
+			<tr>
+				<td class="left">Documentation</td>
+				<td><p style="margin-right:10em">General information: https://hpiers.obspm.fr/iers/eop/eopc04/readme</br>			Information on updates: https://hpiers.obspm.fr/iers/eop/eopc04/updateC04.txt</br>			</p></td>
+			</tr>
+			<tr>
+				<td class="left">Title</td>
+				<td><p style="margin-right:10em">EOP 20u24 C04 series for 1964 - now / 0hUTC / dX, dY / IAU2000A</p></td>
+			</tr>
+			<tr>
+				<td class="left">Data</td>
+				<td><p style="margin-right:10em">YR, MM, DD, HH, MJD, x("), y("), UT1-UTC(s), dX("), dY("), xrt("), yrt("), LOD(s), x Er, y Er, UT1-UTC Er, dX Er, dY Er, xrt Er, yrt Er, LOD Er</p></td>
+			</tr>
+			<tr>
+				<td class="left">Data Points</td>
+				<td><p style="margin-right:10em">23695</p></td>
+			</tr>
+			<tr>
+				<td class="left">Time Start</td>
+				<td><p style="margin-right:10em">1962-01-01</p></td>
+			</tr>
+			<tr>
+				<td class="left">Time End</td>
+				<td><p style="margin-right:10em">2026-11-15</p></td>
+			</tr>
+			<tr>
+				<td class="left">Time Interval</td>
+				<td><p style="margin-right:10em">1 day</p></td>
+			</tr>
+			<tr>
+				<td class="left">Accuracy</td>
+				<td><pre xml:space="preserve">-                       Min          Max      Average      Average (last 365 days)</br>sigma_X ["]         0.000030     0.030000     0.006142     0.000042</br>sigma_Y ["]         0.000029     0.030000     0.006117     0.000043</br>sigma_x_rate ["]    0.000044     0.014968     0.000290     0.000084</br>sigma_y_rate ["]    0.000053     0.006008     0.000293     0.000090</br>sigma_UT1-UTC [s]  0.0000028    0.0040747    0.0005568    0.0000353</br>sigma_LOD [s]      0.0000062    0.0014310    0.0003223    0.0000111</br>sigma_dX ["]        0.000011     0.064912     0.001135     0.002479</br>sigma_dY ["]        0.000006     0.071205     0.000839     0.002908
+						</pre></td>
+			</tr>
+			<tr>
+				<td class="left">Keywords</td>
+				<td><p style="margin-right:10em">EOP, Long term series, 20u24 C04, IAU 2006/2000A</p></td>
+			</tr>
+			<tr>
+				<td class="left">Frequency</td>
+				<td><p style="margin-right:10em">daily</p></td>
+			</tr>
+			<tr>
+				<td class="left">Source</td>
+				<td><p style="margin-right:10em">https://hpiers.obspm.fr/iers/eop/eopc04/</p></td>
+			</tr>
+			<tr>
+				<td class="left">Created by</td>
+				<td><p style="margin-right:10em">IERS Earth Orientation Centre</p></td>
+			</tr>
+			<tr>
+				<td class="left">Published by</td>
+				<td><p style="margin-right:10em">IERS Earth Orientation Centre</p></td>
+			</tr>
+			<tr>
+				<td class="left">Date</td>
+				<td><p>2026-12-15</p></td>
+			</tr>
+			<tr>
+				<td class="left">Contact</td>
+				<td><p style="margin-right:10em">services.iers@obspm.fr</p></td>
+			</tr>
+			<tr>
+				<td class="left">Distribution</td>
+				<td><p style="margin-right:10em">onLine</p></td>
+			</tr> </table>
+
+            </div>
+            <!-- #content -->
+        </div>
+        <!-- #wrapperContent -->
+        <div id="supplement">
+
+        </div>
+        <!-- #supplement -->          
+        <div id="clear"></div>
+    </body></html>
+

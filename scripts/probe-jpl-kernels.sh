@@ -73,6 +73,17 @@ if [[ "$subdaily_status" -ne 0 ]]; then
   exit "$subdaily_status"
 fi
 
+# Paired empirical C04 study, entirely offline with installed ERFA.
+c04_status=0
+"$work/venv/bin/python" -E scripts/check-jpl-c04.py "$work/c04" || c04_status=$?
+if [[ -n "${ASTRA_JPL_EVIDENCE_DIR:-}" && -d "$work/c04" ]]; then
+  mkdir -p "$ASTRA_JPL_EVIDENCE_DIR/c04"
+  cp "$work/c04/"* "$ASTRA_JPL_EVIDENCE_DIR/c04/"
+fi
+if [[ "$c04_status" -ne 0 ]]; then
+  exit "$c04_status"
+fi
+
 # Explicitly bracketed research events, not a calendar discovery API.
 (cd rust && cargo run --quiet --locked --release --example jpl_event_probe --features jpl-apparent-probe -- "$work/de442s.bsp") > "$work/events.csv"
 if [[ -n "${ASTRA_JPL_EVIDENCE_DIR:-}" ]]; then
