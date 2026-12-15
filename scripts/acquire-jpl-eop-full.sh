@@ -1,25 +1,55 @@
 #!/usr/bin/env bash
-# Explicit research-only acquisition of a pinned weekly IERS/USNO snapshot.
+# Replay a pinned upstream source locally; no network or implicit refresh.
 set -euo pipefail
-cd -- "$(dirname -- "$0")/.."
+root="$(cd -- "$(dirname -- "$0")/.." && pwd -P)"
 dest="${1:?output directory required}"
-mkdir -p "$dest"
-url=https://maia.usno.navy.mil/ser7/finals2000A.all
-sha=583bae556bf098158e66e775b888dbd4560ba09424e070d42097f79c810b3f9eb4c6be3703d6da29c909ee2037138b5c828d015b9468f2c962a1c58d9f27c60d
-raw="$dest/finals2000A.all"
-# Optional archived copy must pass the same pinned upstream digest.
-if [[ -n "${ASTRA_EOP_ARCHIVE:-}" ]]; then
-  cp -- "$ASTRA_EOP_ARCHIVE" "$raw"
-else
-  curl --fail --location --retry 2 --connect-timeout 15 --max-time 120 --max-filesize 8000000 \
-    "$url" --output "$raw"
-fi
-printf '%s  %s\n' "$sha" "$raw" | sha512sum --check
+archive="${ASTRA_EOP_ARCHIVE:-$root/tests/fixtures/jpl-eop-full/2026-12-10/finals2000A.all}"
+manifest="$root/tests/fixtures/jpl-eop-full/2026-12-10/source.json"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+raw="$work/finals2000A.all"
+cp -- "$archive" "$raw"
+python - "$manifest" "$raw" <<'PY'
+import hashlib
+import json
+from pathlib import Path
+import sys
+pin = json.loads(Path(sys.argv[1]).read_text())
+raw = Path(sys.argv[2]).read_bytes()
+assert len(raw) == pin["raw_bytes"], "raw length mismatch"
+assert hashlib.sha256(raw).hexdigest() == pin["raw_sha256"], "raw SHA-256 mismatch"
+assert hashlib.sha512(raw).hexdigest() == pin["raw_sha512"], "raw SHA-512 mismatch"
+blob = b"blob " + str(len(raw)).encode() + b"\0" + raw
+assert hashlib.sha1(blob).hexdigest() == pin["raw_git_blob"], "Git blob mismatch"
+print("Pinned raw EOP archive: byte length, SHA-256, SHA-512 and Git blob PASS")
+PY
 version=iers-usno-2026-12-10-full-v1
-python scripts/import-jpl-eop.py "$raw" "$dest/eop-full.csv" --version "$version" --source "$url"
-python scripts/import-jpl-eop.py "$raw" "$dest/eop-repeat.csv" --version "$version" --source "$url"
-cmp "$dest/eop-full.csv" "$dest/eop-repeat.csv"
-cmp "$dest/eop-full.provenance.json" "$dest/eop-repeat.provenance.json"
-rm -- "$dest/eop-repeat.csv" "$dest/eop-repeat.provenance.json"
-sha256sum "$raw" "$dest/eop-full.csv"
-wc -c "$raw" "$dest/eop-full.csv"
+url=https://maia.usno.navy.mil/ser7/finals2000A.all
+for name in eop-full eop-repeat; do
+  python "$root/scripts/import-jpl-eop.py" "$raw" "$work/$name.csv" --version "$version" --source "$url"
+done
+cmp "$work/eop-full.csv" "$work/eop-repeat.csv"
+cmp "$work/eop-full.provenance.json" "$work/eop-repeat.provenance.json"
+python - "$manifest" "$work/eop-full.csv" <<'PY'
+import hashlib
+import json
+from pathlib import Path
+import sys
+pin = json.loads(Path(sys.argv[1]).read_text())
+csv = Path(sys.argv[2])
+data = csv.read_bytes()
+assert len(data) == pin["normalized_bytes"], "normalized length mismatch"
+assert hashlib.sha256(data).hexdigest() == pin["normalized_sha256"], "normalized SHA-256 mismatch"
+assert len(data.splitlines()) - 1 == pin["populated_rows"], "normalized row count mismatch"
+assert json.loads(csv.with_suffix(".provenance.json").read_text()) == {
+    "schema": "astra-eop-v1",
+    "version": pin["version"],
+    "source": pin["source"],
+    "raw_sha256": pin["raw_sha256"],
+    "normalized_sha256": pin["normalized_sha256"],
+    "rows": pin["populated_rows"],
+}, "normalized provenance mismatch"
+print("Offline double import and pinned normalized snapshot: PASS")
+PY
+mkdir -p -- "$dest"
+cp -- "$raw" "$work/eop-full.csv" "$work/eop-full.provenance.json" "$manifest" "$dest/"

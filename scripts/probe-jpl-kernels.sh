@@ -42,14 +42,17 @@ cmp tests/fixtures/jpl-eop-selected.provenance.json "$work/eop-selected.provenan
 (cd rust && cargo run --quiet --locked --release --example jpl_eop_probe --features jpl-apparent-probe -- ../tests/fixtures/jpl-eop-selected.csv) > "$work/eop-results.csv"
 "$work/venv/bin/python" scripts/check-jpl-eop.py "$work/eop-selected.csv" "$work/eop-results.csv"
 
-# Full weekly source acquisition and exhaustive daily/noon sampling.
-bash scripts/acquire-jpl-eop-full.sh "$work/full-eop"
-(cd rust && cargo run --quiet --locked --release --example jpl_eop_probe --features jpl-apparent-probe -- "$work/full-eop/eop-full.csv" --full) > "$work/full-eop/results.csv"
-if [[ -n "${ASTRA_JPL_EVIDENCE_DIR:-}" ]]; then
+# Pinned full source replay; no EOP download or implicit refresh.
+python scripts/test-jpl-eop-archive.py
+full_status=0
+bash scripts/replay-jpl-eop-full.sh "$work/full-eop" "$work/venv/bin/python" || full_status=$?
+if [[ -n "${ASTRA_JPL_EVIDENCE_DIR:-}" && -d "$work/full-eop" ]]; then
   mkdir -p "$ASTRA_JPL_EVIDENCE_DIR/full-eop"
   cp "$work/full-eop/"* "$ASTRA_JPL_EVIDENCE_DIR/full-eop/"
 fi
-"$work/venv/bin/python" scripts/check-jpl-eop-full.py "$work/full-eop/finals2000A.all" "$work/full-eop/eop-full.csv" "$work/full-eop/results.csv"
+if [[ "$full_status" -ne 0 ]]; then
+  exit "$full_status"
+fi
 
 # Earth orientation and geometric horizon; independent ERFA matrix and vector oracle.
 (cd rust && cargo run --quiet --locked --release --example jpl_geometry_probe --features jpl-apparent-probe -- ../tests/fixtures/jpl-eop-selected.csv) > "$work/geometry-results.csv"
