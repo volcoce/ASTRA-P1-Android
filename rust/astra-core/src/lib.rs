@@ -69,7 +69,7 @@ pub fn zodiac_longitude(tropical: f64, unix_ms: f64, mode: Zodiac) -> f64 {
     reason = "Stable scalar WASM ABI requires an unmangled export"
 )]
 #[no_mangle]
-pub extern "C" const fn astra_abi_version() -> u32 {
+pub const extern "C" fn astra_abi_version() -> u32 {
     1
 }
 

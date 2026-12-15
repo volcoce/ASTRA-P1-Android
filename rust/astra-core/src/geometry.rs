@@ -100,7 +100,9 @@ pub fn tropical_houses(
         return Ok(Some(fallback()));
     }
     let ra0 = equatorial(mc, eps).0;
-    let mut cusps = [asc, 0.0, 0.0, norm(ic), 0.0, 0.0, norm(desc), 0.0, 0.0, mc, 0.0, 0.0];
+    let mut cusps = [
+        asc, 0.0, 0.0, norm(ic), 0.0, 0.0, norm(desc), 0.0, 0.0, mc, 0.0, 0.0,
+    ];
     for (house, start, finish) in [
         (11_usize, mc, first),
         (12, mc, first),
