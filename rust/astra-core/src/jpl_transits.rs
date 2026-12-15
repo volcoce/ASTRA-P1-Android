@@ -452,7 +452,7 @@ mod tests {
             let x = tt / 3600.0 - 4.25;
             Ok(x.mul_add(x, 1.0))
         })
-            .map_err(|error| format!("{error:?}"))?;
+        .map_err(|error| format!("{error:?}"))?;
         check!(tangent.windows.is_empty());
         check!(tangent
             .contacts
