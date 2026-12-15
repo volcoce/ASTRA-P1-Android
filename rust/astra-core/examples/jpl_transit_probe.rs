@@ -22,13 +22,33 @@ fn main() -> Result<(), Box<dyn Error>> {
             start_tt: start.parse()?,
             end_tt: end.parse()?,
         };
-        let result = search_transits(&kernel, query).map_err(|error| format!("{name}: {error:?}"))?;
-        println!("{name},summary,{},{},{}", result.windows.len(), result.contacts.len(), result.sample_step_seconds);
+        let result =
+            search_transits(&kernel, query).map_err(|error| format!("{name}: {error:?}"))?;
+        println!(
+            "{name},summary,{},{},{}",
+            result.windows.len(),
+            result.contacts.len(),
+            result.sample_step_seconds
+        );
         for window in result.windows {
-            println!("{name},window,{:.9},{:.9},{},{},{}", window.start_tt, window.end_tt, window.start_clipped, window.end_clipped, window.uncertain);
+            println!(
+                "{name},window,{:.9},{:.9},{},{},{}",
+                window.start_tt,
+                window.end_tt,
+                window.start_clipped,
+                window.end_clipped,
+                window.uncertain
+            );
         }
         for contact in result.contacts {
-            println!("{name},contact,{:.9},{:?},{:?},{:.12},{:?}", contact.tt_seconds, contact.level, contact.kind, contact.residual_deg, contact.motion);
+            println!(
+                "{name},contact,{:.9},{:?},{:?},{:.12},{:?}",
+                contact.tt_seconds,
+                contact.level,
+                contact.kind,
+                contact.residual_deg,
+                contact.motion
+            );
         }
     }
     Ok(())

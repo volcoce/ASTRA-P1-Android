@@ -1,9 +1,9 @@
 //! Experimental bounded search of tropical transits to a fixed natal longitude.
 //! Results are in TT; a sampled search cannot prove global root completeness.
 
-use crate::{angular_distance, signed_angle};
 use crate::jpl_apparent_probe::{apparent_position, ApparentError, DynamicalEpoch};
 use crate::spk_probe::Kernel;
+use crate::{angular_distance, signed_angle};
 
 const STEP_SECONDS: f64 = 3600.0;
 const MAX_SPAN_SECONDS: f64 = 1460.0 * 86_400.0;
@@ -182,28 +182,33 @@ fn add_contact(
     });
 }
 
-fn scan(
+fn sample_points(
     query: TransitQuery,
-    evaluate: impl Fn(f64) -> Result<f64, TransitError>,
-) -> Result<TransitSearch, TransitError> {
-    validate(query)?;
-    let mut samples = vec![point(&evaluate, query.start_tt)?];
+    evaluate: &impl Fn(f64) -> Result<f64, TransitError>,
+) -> Result<(Vec<Point>, Vec<Point>), TransitError> {
+    let mut samples = vec![point(evaluate, query.start_tt)?];
     let mut tt = query.start_tt;
     // Extra near-edge samples reduce the chance of missing a reversal close to a requested endpoint.
     let edge = (query.end_tt - query.start_tt).min(1.0) / 2.0;
     if query.start_tt + edge > query.start_tt {
-        samples.push(point(&evaluate, query.start_tt + edge)?);
+        samples.push(point(evaluate, query.start_tt + edge)?);
     }
-    while tt < query.end_tt {
+    for _ in 0..35_040 {
+        if tt >= query.end_tt {
+            break;
+        }
         let next = (tt + STEP_SECONDS).min(query.end_tt);
         if next <= tt {
             return Err(TransitError::NoConvergence);
         }
-        samples.push(point(&evaluate, next)?);
+        samples.push(point(evaluate, next)?);
         tt = next;
     }
+    if tt < query.end_tt {
+        return Err(TransitError::NoConvergence);
+    }
     if query.end_tt - edge < query.end_tt {
-        samples.push(point(&evaluate, query.end_tt - edge)?);
+        samples.push(point(evaluate, query.end_tt - edge)?);
     }
     samples.sort_by(|a, b| a.tt.total_cmp(&b.tt));
     samples.dedup_by(|a, b| a.tt.total_cmp(&b.tt).is_eq());
@@ -215,14 +220,66 @@ fn scan(
         if (b.value - a.value).abs() > 90.0 || (c.value - b.value).abs() > 90.0 {
             continue;
         }
-        let minimum = b.value <= a.value && b.value <= c.value
-            && (b.value < a.value || b.value < c.value);
-        let maximum = b.value >= a.value && b.value >= c.value
-            && (b.value > a.value || b.value > c.value);
+        let minimum =
+            b.value <= a.value && b.value <= c.value && (b.value < a.value || b.value < c.value);
+        let maximum =
+            b.value >= a.value && b.value >= c.value && (b.value > a.value || b.value > c.value);
         if minimum || maximum {
-            turns.push(extremum(&evaluate, a.tt, c.tt, minimum)?);
+            turns.push(extremum(evaluate, a.tt, c.tt, minimum)?);
         }
     }
+    Ok((samples, turns))
+}
+
+fn build_windows(
+    query: TransitQuery,
+    evaluate: &impl Fn(f64) -> Result<f64, TransitError>,
+    contacts: &[Contact],
+    mut boundaries: Vec<f64>,
+) -> Result<Vec<TransitWindow>, TransitError> {
+    boundaries.sort_by(f64::total_cmp);
+    boundaries.dedup_by(|a, b| a.total_cmp(b).is_eq());
+    let uncertain = |start: f64, end: f64| {
+        contacts.iter().any(|contact| {
+            contact.kind == ContactKind::TangentCandidate
+                && contact.level != ContactLevel::Exact
+                && start - STEP_SECONDS <= contact.tt_seconds
+                && contact.tt_seconds <= end + STEP_SECONDS
+        })
+    };
+    let mut windows: Vec<TransitWindow> = Vec::new();
+    for pair in boundaries.windows(2) {
+        let [start, end] = pair else {
+            return Err(TransitError::InvalidSample);
+        };
+        let middle = point(evaluate, f64::midpoint(*start, *end))?;
+        if middle.value.abs() <= query.orb_deg {
+            if let Some(last) = windows.last_mut() {
+                if last.end_tt.total_cmp(start).is_eq() {
+                    last.end_tt = *end;
+                    last.end_clipped = end.total_cmp(&query.end_tt).is_eq();
+                    last.uncertain |= uncertain(*start, *end);
+                    continue;
+                }
+            }
+            windows.push(TransitWindow {
+                start_tt: *start,
+                end_tt: *end,
+                start_clipped: start.total_cmp(&query.start_tt).is_eq(),
+                end_clipped: end.total_cmp(&query.end_tt).is_eq(),
+                uncertain: uncertain(*start, *end),
+            });
+        }
+    }
+    Ok(windows)
+}
+
+fn scan(
+    query: TransitQuery,
+    evaluate: impl Fn(f64) -> Result<f64, TransitError>,
+) -> Result<TransitSearch, TransitError> {
+    validate(query)?;
+    let (mut samples, turns) = sample_points(query, &evaluate)?;
     let mut contacts = Vec::new();
     let mut boundaries = vec![query.start_tt, query.end_tt];
     let levels = [
@@ -235,7 +292,13 @@ fn scan(
         boundaries.push(turn.tt);
         for (level, label) in levels {
             if (turn.value - level).abs() <= ANGLE_LIMIT {
-                add_contact(&mut contacts, *turn, level, label, ContactKind::TangentCandidate);
+                add_contact(
+                    &mut contacts,
+                    *turn,
+                    level,
+                    label,
+                    ContactKind::TangentCandidate,
+                );
             }
         }
     }
@@ -282,44 +345,26 @@ fn scan(
         }
         for endpoint in [samples.first(), samples.last()].into_iter().flatten() {
             if (endpoint.value - level).abs() <= ANGLE_LIMIT {
-                add_contact(&mut contacts, *endpoint, level, label, ContactKind::Endpoint);
+                add_contact(
+                    &mut contacts,
+                    *endpoint,
+                    level,
+                    label,
+                    ContactKind::Endpoint,
+                );
             }
         }
     }
     contacts.sort_by(|a, b| a.tt_seconds.total_cmp(&b.tt_seconds));
-    contacts.dedup_by(|a, b| a.level == b.level && a.kind == b.kind
-        && a.tt_seconds.total_cmp(&b.tt_seconds).is_eq());
-    boundaries.sort_by(f64::total_cmp);
-    boundaries.dedup_by(|a, b| a.total_cmp(b).is_eq());
-    let uncertain = |start: f64, end: f64| contacts.iter().any(|contact| {
-        contact.kind == ContactKind::TangentCandidate && contact.level != ContactLevel::Exact
-            && start - STEP_SECONDS <= contact.tt_seconds && contact.tt_seconds <= end + STEP_SECONDS
+    contacts.dedup_by(|a, b| {
+        a.level == b.level && a.kind == b.kind && a.tt_seconds.total_cmp(&b.tt_seconds).is_eq()
     });
-    let mut windows: Vec<TransitWindow> = Vec::new();
-    for pair in boundaries.windows(2) {
-        let [start, end] = pair else {
-            return Err(TransitError::InvalidSample);
-        };
-        let middle = point(&evaluate, f64::midpoint(*start, *end))?;
-        if middle.value.abs() <= query.orb_deg {
-            if let Some(last) = windows.last_mut() {
-                if last.end_tt.total_cmp(start).is_eq() {
-                    last.end_tt = *end;
-                    last.end_clipped = end.total_cmp(&query.end_tt).is_eq();
-                    last.uncertain |= uncertain(*start, *end);
-                    continue;
-                }
-            }
-            windows.push(TransitWindow {
-                start_tt: *start,
-                end_tt: *end,
-                start_clipped: start.total_cmp(&query.start_tt).is_eq(),
-                end_clipped: end.total_cmp(&query.end_tt).is_eq(),
-                uncertain: uncertain(*start, *end),
-            });
-        }
-    }
-    Ok(TransitSearch { windows, contacts, sample_step_seconds: STEP_SECONDS })
+    let windows = build_windows(query, &evaluate, &contacts, boundaries)?;
+    Ok(TransitSearch {
+        windows,
+        contacts,
+        sample_step_seconds: STEP_SECONDS,
+    })
 }
 
 /// Search tropical, geocentric transits to one fixed natal longitude.
@@ -333,7 +378,10 @@ fn scan(
 ///
 /// # Errors
 /// Invalid inputs, unavailable ephemeris states or nonconvergent refinement.
-pub fn search_transits(kernel: &Kernel<'_>, query: TransitQuery) -> Result<TransitSearch, TransitError> {
+pub fn search_transits(
+    kernel: &Kernel<'_>,
+    query: TransitQuery,
+) -> Result<TransitSearch, TransitError> {
     let longitude = |tt| -> Result<f64, TransitError> {
         let epoch = DynamicalEpoch::from_tt_seconds(tt)?;
         Ok(apparent_position(kernel, query.target, epoch)?.longitude_deg)
@@ -368,10 +416,14 @@ pub fn search_transits(kernel: &Kernel<'_>, query: TransitQuery) -> Result<Trans
 mod tests {
     use super::*;
 
-    fn query(orb: f64) -> TransitQuery {
+    const fn query(orb: f64) -> TransitQuery {
         TransitQuery {
-            target: 199, natal_deg: 0.0, aspect_deg: 90.0, orb_deg: orb,
-            start_tt: 0.0, end_tt: 36_000.0,
+            target: 199,
+            natal_deg: 0.0,
+            aspect_deg: 90.0,
+            orb_deg: orb,
+            start_tt: 0.0,
+            end_tt: 36_000.0,
         }
     }
 
@@ -380,31 +432,63 @@ mod tests {
         let result = scan(query(0.1), |tt| {
             let x = tt / 3600.0;
             Ok((x - 2.0) * (x - 5.0) * (x - 8.0) / 10.0)
-        }).map_err(|error| format!("{error:?}"))?;
+        })
+        .map_err(|error| format!("{error:?}"))?;
         check_eq!(result.windows.len(), 3);
-        check_eq!(result.contacts.iter().filter(|c| c.level == ContactLevel::Exact && c.kind == ContactKind::Crossing).count(), 3);
+        check_eq!(
+            result
+                .contacts
+                .iter()
+                .filter(|c| c.level == ContactLevel::Exact && c.kind == ContactKind::Crossing)
+                .count(),
+            3
+        );
         Ok(())
     }
 
     #[test]
     fn tangent_and_subgrid_window() -> Result<(), Box<dyn std::error::Error>> {
-        let tangent = scan(query(1.0), |tt| Ok((tt / 3600.0 - 4.25).powi(2) + 1.0))
+        let tangent = scan(query(1.0), |tt| {
+            let x = tt / 3600.0 - 4.25;
+            Ok(x.mul_add(x, 1.0))
+        })
             .map_err(|error| format!("{error:?}"))?;
         check!(tangent.windows.is_empty());
-        check!(tangent.contacts.iter().any(|c| c.level == ContactLevel::UpperOrb && c.kind == ContactKind::TangentCandidate));
+        check!(tangent
+            .contacts
+            .iter()
+            .any(|c| c.level == ContactLevel::UpperOrb && c.kind == ContactKind::TangentCandidate));
         let narrow = scan(query(0.001), |tt| Ok((tt / 3600.0 - 4.25).powi(2)))
             .map_err(|error| format!("{error:?}"))?;
         check_eq!(narrow.windows.len(), 1);
-        check!(narrow.contacts.iter().any(|c| c.level == ContactLevel::Exact && c.kind == ContactKind::TangentCandidate));
+        check!(narrow
+            .contacts
+            .iter()
+            .any(|c| c.level == ContactLevel::Exact && c.kind == ContactKind::TangentCandidate));
         Ok(())
     }
 
     #[test]
     fn clipped_and_invalid() -> Result<(), Box<dyn std::error::Error>> {
         let result = scan(query(1.0), |_| Ok(0.5)).map_err(|error| format!("{error:?}"))?;
-        check_eq!(result.windows, vec![TransitWindow { start_tt: 0.0, end_tt: 36_000.0, start_clipped: true, end_clipped: true, uncertain: false }]);
-        check_eq!(scan(query(0.0), |_| Ok(0.0)), Err(TransitError::InvalidQuery));
-        check_eq!(scan(query(1.0), |_| Ok(f64::NAN)), Err(TransitError::InvalidSample));
+        check_eq!(
+            result.windows,
+            vec![TransitWindow {
+                start_tt: 0.0,
+                end_tt: 36_000.0,
+                start_clipped: true,
+                end_clipped: true,
+                uncertain: false
+            }]
+        );
+        check_eq!(
+            scan(query(0.0), |_| Ok(0.0)),
+            Err(TransitError::InvalidQuery)
+        );
+        check_eq!(
+            scan(query(1.0), |_| Ok(f64::NAN)),
+            Err(TransitError::InvalidSample)
+        );
         Ok(())
     }
 }
