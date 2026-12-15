@@ -25,7 +25,7 @@ function referenceLongitude(ms, ra, dec) {
 }
 
 test('DE405 sample: derived reference values and current JS longitude baseline', () => {
-  const positions = rows('r3-de405-2026-positions.csv');
+  const positions = rows('de405-2026-positions.csv');
   assert.equal(positions.length, 8);
   const max = {Sun: 0, Moon: 0};
   for (const [day, rawMs, sunRa, sunDec, moonRa, moonDec, sun, moon] of positions) {
@@ -46,7 +46,7 @@ test('DE405 sample: derived reference values and current JS longitude baseline',
 });
 
 test('DE405 sample: all four published phase-angle events match legacy JS', () => {
-  const phases = rows('r3-de405-2026-phases.csv');
+  const phases = rows('de405-2026-phases.csv');
   assert.equal(phases.length, 4);
   for (const [date, rawMs, rawPhase] of phases) {
     const ms = Number(rawMs);
@@ -58,7 +58,7 @@ test('DE405 sample: all four published phase-angle events match legacy JS', () =
 });
 
 test('legacy golden fixture remains tied to the active JS engine', () => {
-  const values = rows('r3-legacy-positions.csv');
+  const values = rows('legacy-ephemeris-positions.csv');
   assert.equal(values.length, 12);
   for (const [date, rawMs, sun, moon, phase] of values) {
     const ms = Number(rawMs);

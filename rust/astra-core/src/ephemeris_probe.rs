@@ -1,6 +1,6 @@
 //! Experimental longitude-only port of Astronomy Engine 2.1.19.
 //! Derived from the MIT-licensed JavaScript model (Don Cross).
-//! See docs/rust-r3-ephemeris.md for provenance, limits and validation.
+//! See docs/jpl-ephemeris.md for provenance, limits and validation.
 //! This is not a production provider or a complete ephemeris.
 
 /*

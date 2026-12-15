@@ -133,5 +133,5 @@ test('Rust parity runs the native ephemeris comparison with locked JS dependenci
   const script = read('scripts/validate.sh');
   const install = workflow.indexOf('bash scripts/validate.sh dependencies');
   assert.ok(install >= 0 && install < workflow.indexOf('bash scripts/validate.sh rust-parity'));
-  assert.ok(script.includes('node --test tests/rust-parity.mjs tests/r3-native-parity.mjs'));
+  assert.ok(script.includes('node --test tests/rust-parity.mjs tests/ephemeris-native-parity.mjs'));
 });

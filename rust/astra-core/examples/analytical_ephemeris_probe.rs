@@ -67,7 +67,7 @@ fn main() {
     scalar_times.sort_by(f64::total_cmp);
     grouped_times.sort_by(f64::total_cmp);
     eprintln!(
-        "R3 native grouped benchmark: {} evaluations per path; median scalar {:.3} ms, grouped {:.3} ms, ratio {:.3}x",
+        "Ephemeris native grouped benchmark: {} evaluations per path; median scalar {:.3} ms, grouped {:.3} ms, ratio {:.3}x",
         instants.len() * REPEATS,
         scalar_times[2] * 1000.0,
         grouped_times[2] * 1000.0,

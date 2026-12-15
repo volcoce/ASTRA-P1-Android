@@ -123,7 +123,7 @@ case "$stage" in
     cargo build --workspace --locked --release --target wasm32-unknown-unknown
     ;;
   rust-parity)
-    node --test tests/rust-parity.mjs tests/r3-native-parity.mjs
+    node --test tests/rust-parity.mjs tests/ephemeris-native-parity.mjs
     ;;
   android-sdk)
     : "${ANDROID_HOME:?Set ANDROID_HOME to the Android SDK directory}"

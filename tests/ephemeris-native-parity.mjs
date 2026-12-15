@@ -10,9 +10,9 @@ const min = -2208988800000n;
 const max = 4133980799999n;
 const tolerance = 1e-7;
 
-test('native R3 longitude parity across the UTC contract', () => {
+test('native Ephemeris longitude parity across the UTC contract', () => {
   const run = spawnSync('cargo', [
-    'run', '--quiet', '--release', '--locked', '--example', 'r3_probe'
+    'run', '--quiet', '--release', '--locked', '--example', 'analytical_ephemeris_probe'
   ], {
     cwd: fileURLToPath(new URL('../rust/', import.meta.url)),
     encoding: 'utf8',
@@ -43,10 +43,10 @@ test('native R3 longitude parity across the UTC contract', () => {
   for (const [index, name] of ['Sun', 'Moon', 'Phase'].entries()) {
     const sorted = errors[index].sort((a, b) => a - b);
     const rms = Math.sqrt(sorted.reduce((sum, error) => sum + error * error, 0) / sorted.length);
-    console.log('R3 ' + name + ' JS/native residuals (arcsec): median=' +
+    console.log('Ephemeris ' + name + ' JS/native residuals (arcsec): median=' +
       sorted[Math.floor(sorted.length / 2)].toExponential(6) +
       ' P95=' + sorted[Math.ceil(sorted.length * 0.95) - 1].toExponential(6) +
       ' max=' + sorted.at(-1).toExponential(6) + ' RMS=' + rms.toExponential(6));
   }
-  console.log('R3 native/JS comparisons: ' + rows.length * 3);
+  console.log('Ephemeris native/JS comparisons: ' + rows.length * 3);
 });

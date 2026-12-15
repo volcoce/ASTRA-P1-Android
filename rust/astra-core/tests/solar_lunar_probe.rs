@@ -11,7 +11,7 @@ const PHASE_ARCSEC: f64 = 60.0;
 
 #[test]
 fn independent_de405_longitude_sample() {
-    let csv = include_str!("../../../tests/fixtures/r3-de405-2026-positions.csv");
+    let csv = include_str!("../../../tests/fixtures/de405-2026-positions.csv");
     let mut count = 0;
     let mut max_solar: f64 = 0.0;
     let mut max_lunar: f64 = 0.0;
@@ -35,7 +35,7 @@ fn independent_de405_longitude_sample() {
 
 #[test]
 fn independent_phase_angle_sample() {
-    let csv = include_str!("../../../tests/fixtures/r3-de405-2026-phases.csv");
+    let csv = include_str!("../../../tests/fixtures/de405-2026-phases.csv");
     let mut count = 0;
     let mut max_phase: f64 = 0.0;
     for line in csv.lines().skip(1) {
@@ -54,7 +54,7 @@ fn independent_phase_angle_sample() {
 
 #[test]
 fn legacy_longitude_and_phase_parity() {
-    let csv = include_str!("../../../tests/fixtures/r3-legacy-positions.csv");
+    let csv = include_str!("../../../tests/fixtures/legacy-ephemeris-positions.csv");
     let mut count = 0;
     for line in csv.lines().skip(1) {
         let row: Vec<&str> = line.split(',').collect();
@@ -91,7 +91,7 @@ fn grouped_results_match_scalar_paths() {
 fn known_utc_independent_sample() {
     // Diagnostic comparison only: the published coordinates use an
     // approximate obliquity conversion and cannot certify absolute accuracy.
-    let csv = include_str!("../../../tests/fixtures/r3-de405-2026-positions.csv");
+    let csv = include_str!("../../../tests/fixtures/de405-2026-positions.csv");
     let mut max_legacy = [0.0_f64; 2];
     let mut max_known = [0.0_f64; 2];
     let mut count = 0;
