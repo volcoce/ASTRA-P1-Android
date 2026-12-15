@@ -4,7 +4,7 @@ on:
     types: [created]
   issues:
     types: [closed, reopened]
-  pull_request_target:
+  pull_request:
     branches: [main]
     types: [opened, reopened, ready_for_review, converted_to_draft, synchronize, edited, closed]
   push:
@@ -40,8 +40,9 @@ jobs:
       ((github.event_name == 'issue_comment' && !github.event.issue.pull_request &&
       github.event.comment.user.login == 'volcoce' && startsWith(github.event.comment.body, '/board ')) ||
       github.event_name == 'issues' ||
-      (github.event_name == 'pull_request_target' && github.event.pull_request.user.login == 'volcoce' &&
-      github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'pull_request' && github.event.pull_request.user.login == 'volcoce' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.base.repo.full_name == github.repository && github.event.pull_request.base.ref == 'main') ||
       ((github.event_name == 'workflow_dispatch' || github.event_name == 'push' || github.event_name == 'schedule') &&
       github.ref == 'refs/heads/main'))
     runs-on: ubuntu-24.04
@@ -49,7 +50,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          # Never checkout the PR head or merge ref in this privileged workflow.
+          # Same-repository owner PRs only. Never checkout the PR head or merge ref.
           ref: refs/heads/main
           persist-credentials: false
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5

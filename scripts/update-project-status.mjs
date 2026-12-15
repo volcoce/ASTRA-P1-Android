@@ -227,7 +227,7 @@ export function lifecycle(event, name, actor, ref) {
   if (name === 'issues' && ['closed', 'reopened'].includes(event.action) && !event.issue?.pull_request) {
     return { numbers: [String(event.issue.number)], reopened: event.action === 'reopened', apply: true };
   }
-  if (name === 'pull_request_target' && trustedPull(event.pull_request) &&
+  if (name === 'pull_request' && trustedPull(event.pull_request) &&
       ['opened', 'reopened', 'ready_for_review', 'converted_to_draft', 'synchronize', 'edited', 'closed'].includes(event.action)) {
     const numbers = referencedIssues(event.pull_request.body);
     const removed = event.action === 'edited' ? referencedIssues(event.changes?.body?.from)
