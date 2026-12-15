@@ -146,10 +146,6 @@ mod tests {
         clippy::suboptimal_flops,
         reason = "Match the reference non-fused cusp formula"
     )]
-
-
-
-
     fn equal_and_whole_preserve_angles() -> Result<(), Box<dyn std::error::Error>> {
         let birth = BirthTime::Known(UtcInstant::new(0).map_err(|error| format!("{error:?}"))?);
         for system in [HouseSystem::Equal, HouseSystem::Whole] {

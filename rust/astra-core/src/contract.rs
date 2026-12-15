@@ -253,10 +253,6 @@ mod tests {
     use super::*;
 
     #[test]
-
-
-
-
     fn rejects_invalid_angles() -> Result<(), Box<dyn std::error::Error>> {
         check_eq!(Longitude::new(f64::NAN), Err(CoreError::NonFiniteAngle));
         check_eq!(
@@ -326,10 +322,6 @@ mod tests {
     }
 
     #[test]
-
-
-
-
     fn typed_zodiac_conversion_matches_r0() -> Result<(), Box<dyn std::error::Error>> {
         let at = UtcInstant::new(946_728_000_000)?;
         let angle = Longitude::new(12.0)?;

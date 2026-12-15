@@ -39,7 +39,7 @@ fn independent_de405_longitude_sample() -> Result<(), Box<dyn Error>> {
         check!(lunar_error <= POSITION_ARCSEC, "{date} lunar error");
         count = count.checked_add(1).ok_or("fixture count overflow")?;
     }
-    assert_eq!(count, 8);
+    check_eq!(count, 8);
     println!("DE405 maxima: Sun {max_solar:.6} arcsec, Moon {max_lunar:.6} arcsec");
     Ok(())
 }
@@ -58,7 +58,7 @@ fn independent_phase_angle_sample() -> Result<(), Box<dyn Error>> {
         check!(error <= PHASE_ARCSEC, "{date} phase error");
         count = count.checked_add(1).ok_or("fixture count overflow")?;
     }
-    assert_eq!(count, 4);
+    check_eq!(count, 4);
     println!("DE405 maximum phase residual: {max_phase:.6} arcsec");
     Ok(())
 }
@@ -82,7 +82,7 @@ fn legacy_longitude_and_phase_parity() -> Result<(), Box<dyn Error>> {
         }
         count = count.checked_add(1).ok_or("fixture count overflow")?;
     }
-    assert_eq!(count, 12);
+    check_eq!(count, 12);
     Ok(())
 }
 
@@ -137,7 +137,7 @@ fn known_utc_independent_sample() -> Result<(), Box<dyn Error>> {
         }
         count = count.checked_add(1).ok_or("fixture count overflow")?;
     }
-    assert_eq!(count, 8);
+    check_eq!(count, 8);
     println!("UTC/TT sample maxima arcsec: legacy {max_legacy:?}, known UTC {max_known:?}");
     Ok(())
 }
