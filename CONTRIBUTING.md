@@ -74,6 +74,8 @@ Android Preview, Rust Core Parity and Repository Standards run for pushes and pu
 
 The [historical B6 audit](docs/css-b6-validation.md) compares immutable revisions, not the current application. Preserve its narrow audit-file triggers, manual dispatch, exact comparison rules and evidence. Current-version CSS/UI regression checks remain in Android Preview.
 
+During the front-end migration, Android and Web CI completion is not a prerequisite for starting or continuing isolated Rust research and development ([#23](https://github.com/volcoce/Astra/issues/23), [#52](https://github.com/volcoce/Astra/issues/52)). Strict Rust format, lint, locked unit and numerical parity checks, applicable independent JPL/ERFA validation, and Repository Standards remain mandatory. Existing Android/Web checks remain required for release and for merges wherever main protection requires them. Do not bypass main protection or activate experimental Rust in production.
+
 For merge review, require the current `debug`, `rust-core` and `repository-standards` checks through repository branch protection or an equivalent ruleset. Historical B6 must pass when its audit protocol changes; do not make a path-filtered check universally required. Repository settings are external to this code.
 
 Record physical Galaxy A15 and TalkBack evidence using the [device validation protocol](docs/p0-android-validation.md). A green automated check does not replace the physical record.

@@ -428,3 +428,118 @@ and skips only genuinely empty/date-only records. Eleven malformed-input
 regressions plus a legitimate date-only gap and two byte-identical imports
 are checked offline. The normalized fixture and scientific thresholds are
 unchanged. Full upstream snapshot acquisition and validation remain open.
+
+## Experimental Earth orientation and local geometry — current research scope
+
+The optional `jpl_geometry` module binds TT and UT1 to one versioned EOP
+sample and exposes read-only ERA (IAU 2000), GMST (IAU 2006), GAST and
+true obliquity (IAU 2006/2000A). It uses SOFA-derived `c2t06a` for the
+nominal GCRS-to-ITRS rotation with polar motion xp/yp. Local north/east/up
+projection uses the geodetic zenith; azimuth is north through east and
+undefined at zenith/nadir. All directions are geometric, not observed
+positions. No refraction, observer displacement, parallax, diurnal
+aberration or vertical deflection is included.
+
+### Corrected frames and houses
+
+The explicit `with_celestial_pole_offsets` operation requires both dX/dY
+(Bulletin A milliarcseconds), adds them to model CIP X/Y in radians and
+keeps model CIO locator s (IERS Conventions 2010 §5.10,
+https://iers-conventions.obspm.fr/content/tn36.pdf). The corrected rotation
+uses c2ixys, era00, sp00, pom00 and c2tcio; xp/yp are arcseconds and DUT1
+seconds. Nominal GAST, obliquity, ASC/MC and equal cusps remain available
+separately. The corrected astronomical meridian contains the corrected
+CIP expressed in ITRS and the geodetic zenith. CIP cross zenith points
+east; normal cross CIP selects the upper equatorial branch. The true
+ecliptic remains the IAU model equinox and obliquity transformed through
+the corrected matrix. ASC is the eastern horizon intersection; MC is the
+upper-meridian ecliptic intersection, not necessarily positive altitude.
+
+Corrected Placidus divides the diurnal semi-arc
+acos(-tan(latitude)*tan(declination)) into thirds for houses 11/12 and
+the nocturnal semi-arc into thirds for houses 2/3, using latitude relative
+to the corrected CIP. Bracketed bisection solves the MC–ASC and ASC–IC
+intervals; opposite cusps are 180 degrees apart. Roots must be finite,
+ordered and satisfy residual <= 1e-10 radian. Missing offsets, polar,
+grazing and circumpolar geometry or failed roots are explicit errors,
+never equal-house fallback. The full ecliptic must rise and set; no
+claim that Placidus is defined at every latitude.
+
+Orientation fields are private with read-only accessors; source sample
+and rotation are returned by value. Nonfinite intersection coefficients
+and branch tests are rejected. The compile-fail example prohibits
+external obliquity mutation; internal regression tests exercise NaN
+rejection and exactly grazing geometry in both hemispheres.
+
+### Uncertainty and evidence
+
+The ERA source-error contribution is UT1 uncertainty times the IAU
+rotation rate, not total angular uncertainty. Interpolated total UT1
+uncertainty remains unknown. The source sample preserves version, epoch,
+quality and separate published errors.
+
+- `placidus_eop_spread`: 32 simultaneous +/- corners for DUT1, xp/yp,
+  dX/dY, with TT and site fixed. Exact daily samples only; unknown
+  magnitudes or interpolation return None, not zero.
+- `birth_input_spread`: 27 center/end-point configurations of known
+  birth time and explicit geodetic half-widths, resampling EOP at every
+  epoch under the same prediction policy. Limits: one hour and five
+  degrees per coordinate; ordinary Unix UTC milliseconds, not SI-second
+  intervals across leap seconds. Longitude wraps at the antimeridian.
+- `combined_input_spread`: 27 x 32 = 864 evaluations plus nominal
+  reference. At interpolated epochs maximum published endpoint errors
+  serve as sensitivity inputs only; `interpolated_eop` flags them.
+  Unknown interpolation error is excluded, not treated as zero.
+
+All three return maximum sampled circular displacement from the nominal
+solution, not certified bounds over a continuous box, probability,
+covariance or total physical accuracy. Missing birth time/widths or
+source magnitudes remain unknown; invalid coverage or geometry is an
+error when encountered. Zero widths may duplicate grid points. The
+known-epoch geometry API leaves birth-time policy to callers.
+
+### Reproducible validation and review
+
+The last fully validated research head was
+`2166b594543c806cb2ba644daab002bedc6c2fa0`:
+[Rust Core Parity](https://github.com/volcoce/Astra/actions/runs/49653578308)
+and [JPL Research Validation](https://github.com/volcoce/Astra/actions/runs/49653578186)
+passed. The archived [review](https://github.com/volcoce/Astra/pull/97#issuecomment-7750740740)
+identified the mutable-orientation API defect; the hardening increment
+addresses it and adds polar-boundary coverage. Its exact-head CI is
+pending at authoring. Earlier incremental results and failures are
+preserved in Git history, CI runs and PR comments.
+
+| Comparison at 2166b59 | Evidence | Maximum difference |
+| --- | --- | --- |
+| Rust tests, all features | 50 passed | — |
+| Nominal Earth geometry | 36/36 | 1.05205799628e-9 deg |
+| Corrected pole offsets | 36/36 | 2.95557356367e-10 deg |
+| Corrected meridian | 36/36 | 1.05251274363e-9 deg |
+| Corrected Placidus | 36/36, 432 cusps | 1.05262643046e-9 deg |
+| EOP corner spread | 18 x 32; 18 unknown interpolation cases | 1.37496206423e-9 deg |
+| Birth grid spread | 36 x 27 | 1.32316579915e-9 deg |
+| Combined spread | 9 x 864 | 1.37823713553e-9 deg |
+
+The pinned ERFA/NumPy oracle compares all 14 returned maximum shifts
+(ASC/MC and twelve cusps) per spread case, not every intermediate Rust
+corner independently. Numerical gates remain 1e-7 degree angles,
+2e-10 matrix entries, 1e-6 degree semi-arc residual and 2e-8 degree
+spread differences. The new boundary oracle adds 32 tagged cases,
+at two epochs, two longitudes and both hemispheres, at +/-0.001 and
++/-0.0002 degrees around the nominal polar circle. ERFA checks the
+actual corrected rise/set condition, sixteen valid solutions' cusp
+order, cardinal angles, opposition and semi-arc residuals, and sixteen
+explicit circumpolar refusals. Results pending exact-head CI.
+
+### Remaining limitations and release gates
+
+The fixture is only 13 selected daily rows, six geometry dates and three
+ordinary sites. The combined oracle uses nine cases and limited input
+widths; the new polar cases are not exhaustive. Complete upstream EOP
+coverage, subdaily interpolation error and tides, actual local vertical,
+model and ephemeris physical error and a certified uncertainty method
+remain open. Same-model numerical agreement is not absolute accuracy.
+Research only: no new dependency, no production ABI or JS change,
+no activation. #52 and #23 remain open; the existing main protection
+and physical release checks remain in force.
