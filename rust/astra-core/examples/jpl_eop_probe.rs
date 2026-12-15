@@ -14,11 +14,7 @@ fn param(p: Option<Parameter>) -> String {
     )
 }
 
-fn emit(
-    p: &Provider<'_>,
-    day: i64,
-    times: &[i64],
-) -> Result<(), Box<dyn std::error::Error>> {
+fn emit(p: &Provider<'_>, day: i64, times: &[i64]) -> Result<(), Box<dyn std::error::Error>> {
     for &ms in times {
         let value = day
             .checked_sub(40_587)
@@ -57,7 +53,6 @@ fn emit(
     Ok(())
 }
 
-
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let file = std::env::args().nth(1).ok_or("EOP snapshot required")?;
     let text = std::fs::read_to_string(file)?;
@@ -69,7 +64,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     } else {
         for day in [
-            57_752_i64, 57_753, 57_754, 57_755, 61_388, 61_389, 61_390, 61_391, 61_392, 61_393, 61_394,
+            57_752_i64, 57_753, 57_754, 57_755, 61_388, 61_389, 61_390, 61_391, 61_392, 61_393,
+            61_394,
         ] {
             emit(&p, day, &[0, 1, 21_600_000, 43_200_000, 86_399_999])?;
         }

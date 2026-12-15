@@ -570,6 +570,25 @@ Unconfirmed future UTC offsets, gaps and out-of-coverage intervals must
 remain explicit refusals; forecasts do not authorize a future leap policy.
 The existing fixture/geometry gates are unchanged. Artifacts retain raw,
 normalized, provenance and sample CSVs; no generated datasets are committed.
-The direct download in the review environment failed, so acquisition,
-actual populated-row count, full comparison and exact-head CI remain pending.
+The first CI acquisition on 333d8b8 verified upstream SHA-512 and two
+byte-identical imports. The raw artifact was downloaded and independently
+rehashed: 3,783,124 bytes, SHA-256
+74671baa82f08f085e122d98692ffd94e716f3329aef1d7187bb755d9ed77a7d;
+normalized CSV 2,160,580 bytes, SHA-256
+e3c96723dbf3a3b535d6ff93eae16b18cce59b519cb95ab6a197adc0543adeed.
+All 20,123 source dates are consecutive; 20,073 populated rows cover
+1973-01-02 through 2027-12-17, with 50 date-only trailing rows through
+2028-02-05. The emitted 40,146 samples contain 39,443 successful returns,
+702 unknown-UTC refusals and one coverage refusal; scientific comparison
+failed and these counts alone do not certify the returned values.
+
+The full oracle discovered a historical leap-table error: USNO tai-utc.dat
+places the 1985-07-01 transition at JD 2446247.5 (MJD 46247), whereas
+Rust used MJD 46248. Independent inspection of archived outputs found
+12 parameter mismatches at noon on June 30 and July 1, 1985, including
+approximately 0.5 s DUT1 error. Correct the table entry, add literal
+boundary regressions and independent ERFA fixtures for every post-1972
+leap boundary (including the existing 2017 cases), plus both 1985 noon
+cases. All numeric tolerances remain unchanged. The full oracle must pass
+on the corrected exact head before scientific acceptance.
 No production activation or new dependency. #52 stays open.

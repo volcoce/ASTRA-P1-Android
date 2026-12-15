@@ -30,7 +30,9 @@ with normalized.open() as f:
     assert version.startswith("astra-eop-v1,iers-usno-2026-12-10-")
     rows = list(csv.reader(f))
 assert rows == list(source.values()), "normalization lost or changed source fields"
-assert len(rows) > 19000
+assert len(rows) == 20073 and min(source) == 41684 and max(source) == 61756
+print(f"Full EOP source: {len(dates)} dates, {len(rows)} populated rows; "
+      f"MJD {min(source)}..{max(source)}, {len(dates)-len(rows)} empty dates PASS")
 
 def tai(day):
     y, m, d, _ = erfa.jd2cal(2400000.5, float(day))
@@ -76,7 +78,10 @@ with results.open() as f:
             a, b = float(left[j]), float(right[j])
             value = a+(b-a-(leap if i == 2 else 0))*fraction
             err = max(float(left[j+1]), float(right[j+1])) if left[j+1] and right[j+1] else None
-            compare(value, row[4+3*i])
+            try:
+                compare(value, row[4+3*i])
+            except AssertionError as exc:
+                raise AssertionError((key, "parameter", i, value, row[4+3*i])) from exc
             compare(err, row[5+3*i])
             quality = "Predicted" if "P" in (left[flag], right[flag]) else "Observed"
             assert row[6+3*i] == quality, row
@@ -90,6 +95,7 @@ with results.open() as f:
         compare(None if ms or not left[9] else float(left[9]), row[23])
         valid += 1
 assert seen == expected_keys
+assert valid == 39443 and refused == 703
 print(f"Full EOP: {len(dates)} source dates, {len(source)} Bulletin A rows, "
       f"{len(dates)-len(source)} date-only placeholders; "
       f"{valid} valid and {refused} explicit refusals PASS")
