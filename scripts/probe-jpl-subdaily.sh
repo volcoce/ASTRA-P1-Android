@@ -20,3 +20,12 @@ python -E "$root/scripts/check-jpl-subdaily.py" generate > "$dest/epochs.txt"
   < "$dest/epochs.txt" > "$dest/rust.csv"
 cp -- "$ref/SHA256SUMS" "$dest/source-SHA256SUMS"
 python -E "$root/scripts/check-jpl-subdaily.py" "$dest/rust.csv" "$dest/fortran.csv" "$dest/report.json"
+
+# Independent frame/house oracle uses Fortran at the sample's TT epochs.
+oracle="${2:?Python interpreter with pinned ERFA required}"
+"$oracle" -E "$root/scripts/check-jpl-subdaily-geometry.py" generate > "$dest/geometry-epochs.txt"
+"$work/reference" < "$dest/geometry-epochs.txt" > "$dest/geometry-fortran.csv"
+(cd "$root/rust" && cargo run --quiet --locked --offline --release \
+  --example jpl_subdaily_geometry_probe --features jpl-apparent-probe -- ../tests/fixtures/jpl-eop-selected.csv) > "$dest/geometry-rust.csv"
+"$oracle" -E "$root/scripts/check-jpl-subdaily-geometry.py" \
+  "$root/tests/fixtures/jpl-eop-selected.csv" "$dest/geometry-fortran.csv" "$dest/geometry-rust.csv"

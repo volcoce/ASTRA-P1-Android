@@ -696,7 +696,7 @@ Subdaily residual uncertainty is unknown.
 After installing pinned Rust dependencies and GNU Fortran, run:
 
 ```bash
-bash scripts/probe-jpl-subdaily.sh /tmp/astra-subdaily
+bash scripts/probe-jpl-subdaily.sh /tmp/astra-subdaily /path/to/venv/bin/python
 ```
 
 The independent comparator compiles the original, unmodified IERS
@@ -719,3 +719,40 @@ corrected matrices. Separately study C04 0h/12h interpolation residuals,
 observations versus predictions and remaining model uncertainty. No
 physical accuracy certification, automatic restoration, production
 activation or closure of #52/#23.
+
+### Explicit restoration in orientation
+
+Head 1d274b5 passed Rust and JPL, 56 tests including doctest, 387
+Fortran epochs / 2,709 components and four published reference epochs;
+maximum difference 2.66020183659e-9 in native micro-units.
+[Rust evidence](https://github.com/volcoce/Astra/actions/runs/49670972091)
+and [JPL evidence](https://github.com/volcoce/Astra/actions/runs/49670972073).
+
+IERS TN36 sections 5.5.1.1 and 5.5.3.1 prescribe restoration after
+interpolation for regularized daily IERS pole and UT1 data, including
+daily epochs. The USNO matrix calculator uses finals2000A with explicit
+tide/libration options. New Orientation::from_regularized_sample is
+an explicit caller assertion of this convention, not a classifier of
+arbitrary input products. It evaluates the frozen single-TT-MJD model
+once, adds ocean plus libration to xp/yp (microarcseconds / 1e6) and
+DUT1 (microseconds / 1e6), and derives UT1, ERA, GMST, GAST and nominal
+rotation from the restored values. Explicit dX/dY correction uses the
+same effective UT1 and restored polar motion; repeated pole correction
+is idempotent. Local corrected ASC, MC and Placidus use that matrix
+and pole. No long-period/secular libration or zonal-tide change.
+LOD is not used for instantaneous orientation; ocean LOD remains absent.
+
+The source sample and published errors are unchanged. Effective UT1
+seconds are a deterministic value, not a new observational estimate.
+The existing source-error corner spread preserves the deterministic
+correction at the same epoch. Birth and combined grid functions still
+use the original daily model, not the restored model; no claim of
+subdaily physical uncertainty or automatic application. Existing API
+and production paths unchanged.
+
+A separate Fortran/ERFA oracle evaluates 12 TT epochs and three sites:
+36 cases, 432 cusps, both matrices, effective UT1, sidereal angles,
+ASC/MC, opposition, order and independent semi-arc roots. Existing
+8e-6 s, 2e-10 matrix, 1e-7 degree and 1e-6 degree residual gates are
+unchanged. Exact-head tests pending. Physical residual study with C04
+and corrected birth/combined sensitivity remain future research.

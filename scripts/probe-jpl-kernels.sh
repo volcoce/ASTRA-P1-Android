@@ -64,7 +64,7 @@ fi
 
 # Original IERS Fortran oracle for deterministic subdaily EOP deltas.
 subdaily_status=0
-bash scripts/probe-jpl-subdaily.sh "$work/subdaily" || subdaily_status=$?
+bash scripts/probe-jpl-subdaily.sh "$work/subdaily" "$work/venv/bin/python" || subdaily_status=$?
 if [[ -n "${ASTRA_JPL_EVIDENCE_DIR:-}" ]]; then
   mkdir -p "$ASTRA_JPL_EVIDENCE_DIR/subdaily"
   cp "$work/subdaily/"* "$ASTRA_JPL_EVIDENCE_DIR/subdaily/"
