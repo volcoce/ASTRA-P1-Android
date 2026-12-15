@@ -1,0 +1,43 @@
+{
+  "verified_on": "2026-12-15",
+  "notes": "Selected rows transcribed and checked against public products; not full raw file snapshots. Future prediction is a frozen sample, not certified latest forecast. UTC scenarios are synthetic.",
+  "sources": [
+    {
+      "url": "https://maia.usno.navy.mil/ser7/historic_deltat.data",
+      "case_ids": [
+        "historic1900"
+      ],
+      "row": "1900.000     -2.70     0.07      3.21     0.31",
+      "columns": "year, TDT-UT1 s, error s, LOD ms, error ms"
+    },
+    {
+      "url": "https://maia.usno.navy.mil/ser7/deltat.data",
+      "case_ids": [
+        "observed2000"
+      ],
+      "row": "2000  1  1  63.8285",
+      "columns": "year month day TT-UT1 s; no error column"
+    },
+    {
+      "url": "https://maia.usno.navy.mil/ser7/deltat.preds",
+      "case_ids": [
+        "future2030",
+        "futureutc2030"
+      ],
+      "row": "62502.000 2030.00 69.97 [blank] 0.768",
+      "columns": "MJD year TT-UT s UT1-UTC s error s"
+    },
+    {
+      "url": "https://hpiers.obspm.fr/eop-pc/index.php?index=TAI-UTC_tab",
+      "notes": "Checked 1961–1971 table; USNO direct URL unavailable in review"
+    },
+    {
+      "url": "https://docs.rs/sofars/0.6.1/sofars/ts/fn.dat.html",
+      "notes": "1960 provenance from Explanatory Supplement 1992; 1961 onward USNO"
+    },
+    {
+      "url": "https://datacenter.iers.org/data/html/bulletinc-072.html",
+      "notes": "2026-07-06; no leap second end December 2026"
+    }
+  ]
+}
