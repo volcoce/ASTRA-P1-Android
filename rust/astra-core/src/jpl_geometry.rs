@@ -124,7 +124,10 @@ pub fn birth_input_spread(
     site: GeoPosition,
     uncertainty: BirthUncertainty,
 ) -> Result<Option<BirthInputSpread>, GeometryError> {
-    Ok(birth_grid_spread(provider, policy, birth, site, uncertainty, GridMode::Birth)?.map(|v| v.spread))
+    Ok(
+        birth_grid_spread(provider, policy, birth, site, uncertainty, GridMode::Birth)?
+            .map(|v| v.spread),
+    )
 }
 
 /// Combined sampled sensitivity, not a total physical uncertainty bound.
@@ -153,7 +156,14 @@ pub fn combined_input_spread(
     site: GeoPosition,
     uncertainty: BirthUncertainty,
 ) -> Result<Option<CombinedInputSpread>, GeometryError> {
-    birth_grid_spread(provider, policy, birth, site, uncertainty, GridMode::Combined)
+    birth_grid_spread(
+        provider,
+        policy,
+        birth,
+        site,
+        uncertainty,
+        GridMode::Combined,
+    )
 }
 
 /// Combined birth and EOP sensitivity with explicit subdaily restoration.
