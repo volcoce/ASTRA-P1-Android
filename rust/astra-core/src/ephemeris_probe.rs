@@ -231,13 +231,11 @@ fn terrestrial_days(ut: f64) -> f64 {
     let year = 2000.0 + (ut - 14.0) / 365.24217;
     let delta = if year < 1900.0 {
         let t = year - 1860.0;
-        7.62 + 0.5737 * t - 0.251754 * t.powi(2) + 0.01680668 * t.powi(3)
-            - 0.0004473624 * t.powi(4)
+        7.62 + 0.5737 * t - 0.251754 * t.powi(2) + 0.01680668 * t.powi(3) - 0.0004473624 * t.powi(4)
             + t.powi(5) / 233174.0
     } else if year < 1920.0 {
         let t = year - 1900.0;
-        -2.79 + 1.494119 * t - 0.0598939 * t.powi(2) + 0.0061966 * t.powi(3)
-            - 0.000197 * t.powi(4)
+        -2.79 + 1.494119 * t - 0.0598939 * t.powi(2) + 0.0061966 * t.powi(3) - 0.000197 * t.powi(4)
     } else if year < 1941.0 {
         let t = year - 1920.0;
         21.2 + 0.84493 * t - 0.0761 * t.powi(2) + 0.0020936 * t.powi(3)
@@ -268,10 +266,7 @@ fn utc_days(at: UtcInstant) -> f64 {
 }
 
 fn mean_obliquity(t: f64) -> f64 {
-    (((((-434e-10 * t - 576e-9) * t + 0.0020034) * t - 0.0001831) * t
-        - 46.836769)
-        * t
-        + 84381.406)
+    (((((-434e-10 * t - 576e-9) * t + 0.0020034) * t - 0.0001831) * t - 46.836769) * t + 84381.406)
         * ARCSEC
 }
 
@@ -283,7 +278,11 @@ fn nutation_longitude(t: f64) -> f64 {
     let node = angle(450160.398036 - t * 6962890.5431);
     let terms = [
         (node, -172064161.0 - 174666.0 * t, 33386.0),
-        (2.0 * (latitude - elongation + node), -13170906.0 - 1675.0 * t, -13696.0),
+        (
+            2.0 * (latitude - elongation + node),
+            -13170906.0 - 1675.0 * t,
+            -13696.0,
+        ),
         (2.0 * (latitude + node), -2276413.0 - 234.0 * t, 2796.0),
         (2.0 * node, 2074554.0 + 207.0 * t, -698.0),
         (solar_anomaly, 1475877.0 - 3633.0 * t, 11817.0),
@@ -309,14 +308,11 @@ fn lunar_longitude(ut: f64) -> f64 {
     let v = 0.84 * r0 + 0.31 * ot + 14.27 * rt + 7.26 * st + 0.28 * it + 0.24 * l0;
     let b = 2.94 * r0 + 0.31 * ot + 14.27 * rt + 9.34 * st + 1.12 * it + 0.83 * l0;
     let o = -6.4 * r0 - 1.89 * l0;
-    let r = 0.21 * r0 + 0.31 * ot + 14.27 * rt - 88.7 * st - 15.3 * it + 0.24 * l0
-        - 1.86 * ue;
+    let r = 0.21 * r0 + 0.31 * ot + 14.27 * rt - 88.7 * st - 15.3 * it + 0.24 * l0 - 1.86 * ue;
     let m = -3332e-9 * sin_turn(0.59734 - 5.37261 * t)
         - 539e-9 * sin_turn(0.35498 - 5.37899 * t)
         - 64e-9 * sin_turn(0.39943 - 5.37511 * t);
-    let argument = |turns: f64, correction: f64| {
-        TAU * turns.rem_euclid(1.0) + correction * ARCSEC
-    };
+    let argument = |turns: f64, correction: f64| TAU * turns.rem_euclid(1.0) + correction * ARCSEC;
     let mean = argument(0.60643382 + 1336.85522467 * t - 313e-8 * t2, v);
     let args = [
         argument(0.37489701 + 1325.55240982 * t + 2565e-8 * t2, b),
@@ -391,17 +387,13 @@ fn earth_j2000(ut: f64) -> [f64; 3] {
 // rotate to mean ecliptic. Nutation in longitude is applied separately.
 fn ecliptic_of_date([x, y, z]: [f64; 3], t: f64) -> f64 {
     let o = 84381.406 * ARCSEC;
-    let psi = ((((-951e-10 * t + 132851e-9) * t - 0.00114045) * t - 1.0790069) * t
-        + 5038.481507)
+    let psi = ((((-951e-10 * t + 132851e-9) * t - 0.00114045) * t - 1.0790069) * t + 5038.481507)
         * t
         * ARCSEC;
-    let omega = (((((3337e-10 * t - 467e-9) * t - 0.00772503) * t + 0.0512623) * t
-        - 0.025754)
-        * t
+    let omega = (((((3337e-10 * t - 467e-9) * t - 0.00772503) * t + 0.0512623) * t - 0.025754) * t
         + 84381.406)
         * ARCSEC;
-    let chi = ((((-56e-9 * t + 170663e-9) * t - 0.00121197) * t - 2.3814292) * t
-        + 10.556403)
+    let chi = ((((-56e-9 * t + 170663e-9) * t - 0.00121197) * t - 2.3814292) * t + 10.556403)
         * t
         * ARCSEC;
     let (c, a) = o.sin_cos();
