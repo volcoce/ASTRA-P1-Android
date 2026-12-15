@@ -25,6 +25,10 @@ impl State {
     }
 
     fn add(self, other: Self, sign: f64) -> Self {
+        #[expect(
+            clippy::suboptimal_flops,
+            reason = "Preserve the validated non-fused floating-point arithmetic order"
+        )]
         fn combine([x, y, z]: [f64; 3], [a, b, c]: [f64; 3], sign: f64) -> [f64; 3] {
             [x + sign * a, y + sign * b, z + sign * c]
         }
@@ -127,6 +131,10 @@ impl<'a> Kernel<'a> {
     ///
     /// # Errors
     /// Returns `Format` for invalid binary layout or `Unsupported` for other formats.
+    #[expect(
+        clippy::suboptimal_flops,
+        reason = "Preserve the validated non-fused floating-point arithmetic order"
+    )]
     pub fn parse(bytes: &'a [u8]) -> Result<Self, SpkError> {
         if bytes.len() < 1024 || bytes.len() % 1024 != 0 || !bytes.starts_with(b"DAF/SPK ") {
             return Err(SpkError::Format);
@@ -228,6 +236,14 @@ impl<'a> Kernel<'a> {
     pub fn segment_count(&self) -> usize {
         self.segments.len()
     }
+
+    #[expect(
+
+        clippy::suboptimal_flops,
+
+        reason = "Preserve the validated non-fused floating-point arithmetic order"
+
+    )]
 
     fn relative(&self, segment: Segment, et: f64) -> Result<State, SpkError> {
         let last = sub_index(segment.count, 1)?;

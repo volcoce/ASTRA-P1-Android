@@ -42,6 +42,10 @@ pub fn angular_distance(first: f64, second: f64) -> f64 {
 /// Legacy approximate Lahiri ayanamsa, not an independent ephemeris.
 /// Preserve coefficients and arithmetic order until separately validated.
 #[must_use]
+#[expect(
+    clippy::suboptimal_flops,
+    reason = "Preserve the validated non-fused floating-point arithmetic order"
+)]
 pub fn lahiri_approx(unix_ms: f64) -> f64 {
     let years = (unix_ms - J2000_UNIX_MS) / (365.2425 * MS_PER_DAY);
     23.857_092_353_708_822 + 0.013_969_007_2 * years + 3.580_693_91e-8 * years * years

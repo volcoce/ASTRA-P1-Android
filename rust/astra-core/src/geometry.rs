@@ -54,6 +54,10 @@ fn bisect(fn_value: impl Fn(f64) -> f64, first: f64, last: f64) -> Option<f64> {
 ///
 /// # Errors
 /// Returns an error for invalid sidereal time or a location at a geographic pole.
+#[expect(
+    clippy::suboptimal_flops,
+    reason = "Preserve the validated non-fused floating-point arithmetic order"
+)]
 pub fn tropical_houses(
     birth: BirthTime,
     location: GeoPosition,
@@ -69,7 +73,7 @@ pub fn tropical_houses(
     if lat.abs() > 89.999 {
         return Err(GeometryError::GeographicPole);
     }
-    let jd = birth.instant().unix_ms() as f64 / 86_400_000.0 + 2_440_587.5;
+    let jd = birth.instant().unix_ms_f64() / 86_400_000.0 + 2_440_587.5;
     let centuries = (jd - 2_451_545.0) / 36525.0;
     let eps = (84381.448 - 46.8150 * centuries - 0.00059 * centuries * centuries
         + 0.001_813 * centuries * centuries * centuries)
@@ -124,8 +128,8 @@ pub fn tropical_houses(
         (9, desc, mc + 360.0),
     ] {
         let equation = |l| {
-            let (ra, dec) = equatorial(l, eps);
-            let cos_arc = -phi.tan() * dec.to_radians().tan();
+            let (ra, declination) = equatorial(l, eps);
+            let cos_arc = -phi.tan() * declination.to_radians().tan();
             let semi = cos_arc.acos().to_degrees();
             let target = match house {
                 11 => -semi / 3.0,
@@ -158,6 +162,7 @@ pub fn tropical_houses(
 }
 
 /// Experimental scalar ABI for cross-language parity tests only.
+///
 /// Field 0 is ASC, 1 is MC, 2..=13 are cusps 1..=12, 14 is
 /// the polar fallback indicator (0 = Placidus, 1 = equal houses).
 /// Invalid inputs return NaN. No production application integration.
@@ -175,15 +180,10 @@ pub extern "C" fn astra_tropical_house_value(
 ) -> f64 {
     use crate::contract::UtcInstant;
 
-    if !unix_ms.is_finite()
-        || unix_ms.fract() != 0.0
-        || unix_ms < UtcInstant::MIN_MS as f64
-        || unix_ms > UtcInstant::MAX_MS as f64
-        || field > 14
-    {
+    if field > 14 {
         return f64::NAN;
     }
-    let Ok(at) = UtcInstant::new(unix_ms as i64) else {
+    let Ok(at) = UtcInstant::from_unix_ms_f64(unix_ms) else {
         return f64::NAN;
     };
     let Ok(location) = GeoPosition::new(latitude, longitude) else {

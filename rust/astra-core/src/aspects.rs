@@ -89,9 +89,23 @@ fn match_raw(first: f64, second: f64, limit: OrbLimit) -> Result<Option<AspectMa
         }
     }
     // Compare the unrounded orb, then round the positive value for display.
-    Ok((delta <= limit.0).then(|| AspectMatch {
+    if delta > limit.0 {
+        return Ok(None);
+    }
+    let rounded = (100.0 * delta).round();
+    if !(0.0..=18_000.0).contains(&rounded) {
+        return Err(AspectError::InvalidAngle);
+    }
+    #[expect(
+        clippy::as_conversions,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "Rounded integral orb checked in 0..=18000 before conversion"
+    )]
+    let orb_hundredths = rounded as u16;
+    Ok(Some(AspectMatch {
         aspect,
-        orb_hundredths: (100.0 * delta).round() as u16,
+        orb_hundredths,
     }))
 }
 
@@ -150,6 +164,7 @@ pub fn natal_aspects(
 }
 
 /// Experimental scalar test ABI, not a production interface.
+///
 /// -2 invalid input; -1 no match; otherwise aspect code * 10000 + orb hundredths.
 /// Raw angles follow legacy arithmetic before normalization; typed API uses Longitude.
 #[expect(
@@ -165,7 +180,12 @@ pub extern "C" fn astra_natal_aspect(first: f64, second: f64, max_orb: f64) -> i
         return -2;
     }
     match match_raw(first, second, limit) {
-        Ok(Some(matched)) => matched.aspect.code() * 10_000 + i32::from(matched.orb_hundredths),
+        Ok(Some(matched)) => matched
+            .aspect
+            .code()
+            .checked_mul(10_000)
+            .and_then(|code| code.checked_add(i32::from(matched.orb_hundredths)))
+            .unwrap_or(-2),
         Ok(None) => -1,
         Err(_) => -2,
     }

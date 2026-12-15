@@ -31,6 +31,14 @@ impl HouseDivision {
     }
 }
 
+#[expect(
+
+    clippy::suboptimal_flops,
+
+    reason = "Preserve the validated non-fused floating-point arithmetic order"
+
+)]
+
 fn divide(ascendant: f64, system: HouseSystem) -> Result<[f64; 12], HouseError> {
     let start = match system {
         HouseSystem::Equal => ascendant,

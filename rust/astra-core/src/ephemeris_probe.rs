@@ -1,4 +1,5 @@
 //! Experimental longitude-only port of Astronomy Engine 2.1.19.
+//!
 //! Derived from the MIT-licensed JavaScript model (Don Cross).
 //! See docs/jpl-ephemeris.md for provenance, limits and validation.
 //! This is not a production provider or a complete ephemeris.
@@ -227,6 +228,10 @@ const LUNAR_TERMS: &[(f64, [i32; 4])] = &[
 
 // Match the legacy engine's Delta T approximation, including the margin
 // around 1900 and its extrapolated future values. UT is days from J2000.
+#[expect(
+    clippy::suboptimal_flops,
+    reason = "Preserve the validated non-fused floating-point arithmetic order"
+)]
 fn terrestrial_days(ut: f64) -> f64 {
     let year = 2000.0 + (ut - 14.0) / 365.24217;
     let delta = if year < 1900.0 {
@@ -264,14 +269,30 @@ fn terrestrial_days(ut: f64) -> f64 {
 }
 
 fn utc_days(at: UtcInstant) -> f64 {
-    (at.unix_ms() as f64 - J2000_UNIX_MS) / MS_PER_DAY
+    (at.unix_ms_f64() - J2000_UNIX_MS) / MS_PER_DAY
 }
+
+#[expect(
+
+    clippy::suboptimal_flops,
+
+    reason = "Preserve the validated non-fused floating-point arithmetic order"
+
+)]
 
 fn mean_obliquity(t: f64) -> f64 {
     (((((-434e-10 * t - 576e-9) * t + 0.002_003_4) * t - 0.000_183_1) * t - 46.836_769) * t
         + 84381.406)
         * ARCSEC
 }
+
+#[expect(
+
+    clippy::suboptimal_flops,
+
+    reason = "Preserve the validated non-fused floating-point arithmetic order"
+
+)]
 
 fn nutation_longitude(t: f64) -> f64 {
     let angle = |v: f64| (v % 1_296_000.0) * ARCSEC;
@@ -297,6 +318,18 @@ fn nutation_longitude(t: f64) -> f64 {
     (-0.000_135 + sum * 1e-7) * ARCSEC
 }
 
+#[expect(
+
+    clippy::suboptimal_flops,
+
+    reason = "Preserve the validated non-fused floating-point arithmetic order"
+
+)]
+
+#[expect(
+    clippy::many_single_char_names,
+    reason = "Mathematical symbols follow the reference formula for auditability"
+)]
 fn lunar_longitude(t: f64, nutation: f64) -> f64 {
     let t2 = t * t;
     let sin_turn = |x: f64| (TAU * x).sin();
@@ -332,8 +365,10 @@ fn lunar_longitude(t: f64, nutation: f64) -> f64 {
     // amplitude factors instead of exponentiating for each periodic term.
     let powers = scales.map(|factor| {
         let mut values = [1.0; 7];
-        for n in 1..values.len() {
-            values[n] = values[n - 1] * factor;
+        let mut previous = 1.0;
+        for value in values.iter_mut().skip(1) {
+            previous *= factor;
+            *value = previous;
         }
         values
     });
@@ -343,7 +378,10 @@ fn lunar_longitude(t: f64, nutation: f64) -> f64 {
         let mut scale = 1.0;
         for ((arg, values), order) in args.iter().zip(powers.iter()).zip(orders) {
             angle += arg * f64::from(order);
-            scale *= values[order.unsigned_abs() as usize];
+            let Some(value) = values.get(usize::from(order.unsigned_abs())) else {
+                return f64::NAN;
+            };
+            scale *= value;
         }
         correction += amplitude * scale * angle.sin();
     }
@@ -383,6 +421,18 @@ fn earth_j2000(ut: f64) -> [f64; 3] {
     earth_j2000_tt(terrestrial_days(ut))
 }
 
+#[expect(
+
+    clippy::suboptimal_flops,
+
+    reason = "Preserve the validated non-fused floating-point arithmetic order"
+
+)]
+
+#[expect(
+    clippy::many_single_char_names,
+    reason = "Mathematical symbols follow the reference formula for auditability"
+)]
 fn earth_j2000_tt(tt: f64) -> [f64; 3] {
     let t = tt / 365_250.0;
     let l = vsop(EARTH_L, t);
@@ -400,6 +450,14 @@ fn earth_j2000_tt(tt: f64) -> [f64; 3] {
 
 // Precess the J2000 equatorial vector to mean equator of date, then
 // rotate to mean ecliptic. Nutation in longitude is applied separately.
+#[expect(
+    clippy::suboptimal_flops,
+    reason = "Preserve the validated non-fused floating-point arithmetic order"
+)]
+#[expect(
+    clippy::many_single_char_names,
+    reason = "Mathematical symbols follow the reference formula for auditability"
+)]
 fn ecliptic_of_date([x, y, z]: [f64; 3], t: f64, nutation: f64) -> f64 {
     let o = 84381.406 * ARCSEC;
     let psi = ((((-951e-10 * t + 132_851e-9) * t - 0.001_140_45) * t - 1.079_006_9) * t
@@ -456,6 +514,9 @@ fn solar_from_earth(earth: [f64; 3], t: f64, nutation: f64) -> f64 {
 }
 
 /// Geocentric apparent tropical solar longitude, matching the legacy Sun path.
+///
+/// # Errors
+/// Returns `NonFiniteAngle` if the computed longitude is nonfinite.
 pub fn sun_longitude(at: UtcInstant) -> Result<Longitude, CoreError> {
     let ut = utc_days(at);
     let t = terrestrial_days(ut) / 36525.0;
@@ -463,13 +524,19 @@ pub fn sun_longitude(at: UtcInstant) -> Result<Longitude, CoreError> {
     Longitude::new(solar_from_earth(earth, t, nutation_longitude(t)))
 }
 
-/// Geocentric ecliptic-of-date lunar longitude, matching EclipticGeoMoon.
+/// Geocentric ecliptic-of-date lunar longitude, matching `EclipticGeoMoon`.
+///
+/// # Errors
+/// Returns `NonFiniteAngle` if the computed longitude is nonfinite.
 pub fn moon_longitude(at: UtcInstant) -> Result<Longitude, CoreError> {
     let t = terrestrial_days(utc_days(at)) / 36525.0;
     Longitude::new(lunar_longitude(t, nutation_longitude(t)))
 }
 
 /// Oriented lunar phase angle, matching the legacy non-aberrated Sun convention.
+///
+/// # Errors
+/// Returns `NonFiniteAngle` if the computed longitude is nonfinite.
 pub fn lunar_phase_angle(at: UtcInstant) -> Result<Longitude, CoreError> {
     let ut = utc_days(at);
     let t = terrestrial_days(ut) / 36525.0;
@@ -489,14 +556,21 @@ pub struct SolarLunarPosition {
 
 /// Compute the three daily-sky outputs together, sharing the lunar series,
 /// geometric Earth vector, time conversion and nutation.
+///
+/// # Errors
+/// Returns `NonFiniteAngle` if the computed longitude is nonfinite.
 pub fn solar_lunar_position(at: UtcInstant) -> Result<SolarLunarPosition, CoreError> {
     solar_lunar_position_with_time(utc_days(at), terrestrial_days)
 }
 
 /// Experimental alternative for confirmed ordinary UTC instants only.
+///
 /// The calculation uses TT directly, including the continuous light-time
 /// iteration; it does not treat the emission epoch as a civil UTC label.
 /// No fallback to a polynomial is implicit.
+///
+/// # Errors
+/// Returns `NonFiniteAngle` if the computed longitude is nonfinite.
 pub fn solar_lunar_position_known_utc(
     at: UtcInstant,
 ) -> Result<Option<SolarLunarPosition>, CoreError> {
@@ -536,6 +610,9 @@ pub fn spk_comparison_epoch(at: UtcInstant) -> f64 {
 
 /// Shared legacy ecliptic-of-date rotation for a geometric J2000 vector.
 /// This does not add light time, stellar aberration or gravitational deflection.
+///
+/// # Errors
+/// Returns `NonFiniteAngle` if the computed longitude is nonfinite.
 pub fn geometric_spk_longitude(vector: [f64; 3], et: f64) -> Result<Longitude, CoreError> {
     let t = et / (86400.0 * 36525.0);
     Longitude::new(ecliptic_of_date(vector, t, nutation_longitude(t)))

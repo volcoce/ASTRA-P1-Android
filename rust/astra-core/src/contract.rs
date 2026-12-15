@@ -36,6 +36,10 @@ impl std::error::Error for CoreError {}
 pub struct Longitude(f64);
 
 impl Longitude {
+    /// Constructs a normalized finite longitude.
+    ///
+    /// # Errors
+    /// Returns `NonFiniteAngle` for NaN or infinity.
     pub fn new(degrees: f64) -> Result<Self, CoreError> {
         if !degrees.is_finite() {
             return Err(CoreError::NonFiniteAngle);
@@ -50,7 +54,7 @@ impl Longitude {
 
     #[must_use]
     pub fn in_zodiac(self, at: UtcInstant, mode: Zodiac) -> Self {
-        Self(zodiac_longitude(self.0, at.0 as f64, mode))
+        Self(zodiac_longitude(self.0, at.unix_ms_f64(), mode))
     }
 }
 
@@ -62,6 +66,10 @@ impl UtcInstant {
     pub const MIN_MS: i64 = -2_208_988_800_000;
     pub const MAX_MS: i64 = 4_133_980_799_999;
 
+    /// Constructs a supported UTC instant.
+    ///
+    /// # Errors
+    /// Returns `DateOutOfRange` outside the supported interval.
     pub fn new(unix_ms: i64) -> Result<Self, CoreError> {
         if !(Self::MIN_MS..=Self::MAX_MS).contains(&unix_ms) {
             return Err(CoreError::DateOutOfRange);
@@ -73,6 +81,36 @@ impl UtcInstant {
     pub const fn unix_ms(self) -> i64 {
         self.0
     }
+
+    /// UTC milliseconds, exactly representable throughout the supported interval.
+    #[must_use]
+    #[expect(
+        clippy::as_conversions,
+        clippy::cast_precision_loss,
+        reason = "Validated UTC milliseconds have magnitude below 2^53"
+    )]
+    pub const fn unix_ms_f64(self) -> f64 {
+        self.0 as f64
+    }
+
+    /// Constructs a supported UTC instant from an exact floating-point integer.
+    ///
+    /// # Errors
+    /// Returns `DateOutOfRange` for fractional, nonfinite or out-of-range values.
+    pub fn from_unix_ms_f64(value: f64) -> Result<Self, CoreError> {
+        if !(-2_208_988_800_000.0..=4_133_980_799_999.0).contains(&value)
+            || value.fract() != 0.0
+        {
+            return Err(CoreError::DateOutOfRange);
+        }
+        #[expect(
+            clippy::as_conversions,
+            clippy::cast_possible_truncation,
+            reason = "Finite integral value checked against the exact supported UTC interval"
+        )]
+        let millis = value as i64;
+        Self::new(millis)
+    }
 }
 
 /// Geographic position in degrees; east/north positive.
@@ -83,6 +121,10 @@ pub struct GeoPosition {
 }
 
 impl GeoPosition {
+    /// Constructs a geographic position.
+    ///
+    /// # Errors
+    /// Returns `InvalidLatitude` or `InvalidLongitude` outside the valid ranges.
     pub fn new(latitude: f64, longitude: f64) -> Result<Self, CoreError> {
         if !(-90.0..=90.0).contains(&latitude) {
             return Err(CoreError::InvalidLatitude);
@@ -285,7 +327,7 @@ mod tests {
         assert_eq!(angle.in_zodiac(at, Zodiac::Tropical), angle);
         assert_eq!(
             angle.in_zodiac(at, Zodiac::Sidereal).degrees(),
-            zodiac_longitude(12.0, at.unix_ms() as f64, Zodiac::Sidereal)
+            zodiac_longitude(12.0, at.unix_ms_f64(), Zodiac::Sidereal)
         );
     }
 }

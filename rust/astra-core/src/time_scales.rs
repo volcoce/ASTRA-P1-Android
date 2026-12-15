@@ -1,4 +1,5 @@
 //! Experimental UTC/TT conversion, independent of the legacy Delta T polynomial.
+//!
 //! Source: USNO tai-utc.dat and IERS Bulletin C 72 (2026-07-06).
 //! Only the confirmed post-1972 UTC interval is covered. No extrapolation.
 
@@ -45,7 +46,8 @@ const TAI_UTC: &[(i64, i32)] = &[
 ];
 
 /// Conventional TT - UTC in seconds, for ordinary POSIX milliseconds.
-/// The inserted 23:59:60 itself is not representable by UtcInstant.
+///
+/// The inserted 23:59:60 itself is not representable by `UtcInstant`.
 /// Outside the confirmed interval return None, never assume future offsets.
 #[must_use]
 pub fn known_tt_minus_utc_seconds(at: UtcInstant) -> Option<f64> {
