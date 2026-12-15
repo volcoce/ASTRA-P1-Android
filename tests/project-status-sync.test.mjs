@@ -137,11 +137,16 @@ test('automatic Done requires completed issue and checked acceptance, not merge'
 });
 test('lifecycle events are owner-only and target trusted base, audit never applies', () => {
   const e = { repository: repo, action: 'opened', pull_request: pull };
-  assert.deepEqual(lifecycle(e, 'pull_request_target', 'volcoce', 'refs/heads/main'),
+  assert.deepEqual(lifecycle(e, 'pull_request', 'volcoce', 'refs/heads/main'),
     { numbers: ['52','23'], finishedPull: false, apply: true });
-  assert.equal(lifecycle(e, 'pull_request_target', 'other', 'refs/heads/main'), null);
+  assert.equal(lifecycle(e, 'pull_request', 'other', 'refs/heads/main'), null);
+  assert.equal(lifecycle(e, 'pull_request_target', 'volcoce', 'refs/heads/main'), null);
+  assert.equal(lifecycle({ ...e, pull_request: { ...pull, base: { repo, ref: 'feature' } } },
+    'pull_request', 'volcoce', 'refs/pull/90/merge'), null);
+  assert.deepEqual(lifecycle({ ...e, action: 'closed' }, 'pull_request', 'volcoce', 'refs/heads/main'),
+    { numbers: ['52','23'], finishedPull: true, apply: true });
   assert.equal(lifecycle({ ...e, pull_request: { ...pull, head: { repo: { full_name: 'fork/Astra' } } } },
-    'pull_request_target', 'volcoce', 'refs/heads/main'), null);
+    'pull_request', 'volcoce', 'refs/heads/main'), null);
   const audit = { ...event, issue: { number: 23 }, comment: { user: { login: 'volcoce' }, body: '/board audit' } };
   assert.deepEqual(lifecycle(audit, 'issue_comment', 'volcoce'), { all: true, apply: false });
   assert.equal(lifecycle({ ...audit, issue: { number: 52 } }, 'issue_comment', 'volcoce'), null);
@@ -174,7 +179,7 @@ test('automatic writes recheck the live status and acceptance before mutation', 
 test('editing a PR reference includes the former card for reconciliation', () => {
   const changed = { repository: repo, action: 'edited', pull_request: { ...pull, body: 'Refs #23.' },
     changes: { body: { from: 'Refs #52, #23.' } } };
-  const context = lifecycle(changed, 'pull_request_target', 'volcoce', 'refs/heads/main');
+  const context = lifecycle(changed, 'pull_request', 'volcoce', 'refs/heads/main');
   assert.deepEqual(context.numbers, ['23', '52']);
   assert.deepEqual(context.removed, ['52']);
   assert.equal(lifecyclePlan(open, 'In Review', [changed.pull_request], { removedReference: true }).status, 'In Progress');
