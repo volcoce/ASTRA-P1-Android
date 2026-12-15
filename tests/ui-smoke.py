@@ -545,6 +545,15 @@ if __name__ == '__main__':
             assert page.locator('.natal-explore-list > p:not(.natal-position-legend)').count()==0
             assert 'rétrograde' in page.locator('.natal-position-legend').inner_text()
             assert page.locator('.natal-explore .natal-position').count()==10
+            for position in page.locator('.natal-explore .natal-position').all():
+                planet=position.locator('.position-planet > span:last-child').inner_text()
+                sign=position.locator('.position-value > span:last-child').inner_text()
+                expected=planet+' en '+sign+(', rétrograde' if position.locator('.position-retrograde').inner_text()=='R' else '')
+                house=position.locator('.position-house')
+                if house.count() and house.inner_text()!='—':
+                    number=['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII'].index(house.inner_text())+1
+                    expected+=f', maison {number}'
+                expect(position).to_have_accessible_name(expected)
             assert page.locator('.natal-explore .position-retrograde').count()==10
             assert page.locator('.natal-explore [data-natal-body="Mercury"].natal-position .position-retrograde').inner_text()=='R'
             assert page.locator('.natal-explore [data-natal-body="Sun"].natal-position .position-retrograde').inner_text()==''
@@ -904,6 +913,7 @@ if __name__ == '__main__':
             first_house=page.locator('.natal-house-chip').first
             assert first_house.locator('.natal-house-sign').inner_text()=='Vierge'
             assert first_house.locator('.natal-house-angle').inner_text()=='01°30′00″'
+            expect(first_house).to_have_accessible_name('Maison 1 en Vierge, 01°30′00″')
             assert first_house.evaluate("e=>getComputedStyle(e).textAlign")=='center'
             assert page.locator('#app .natal-disclaimer, #app .astra-angle-note, #app .astra-event-data-note').count()==0
             assert page.locator('#natalChart .natal-position').count()==0
@@ -1801,6 +1811,15 @@ if __name__ == '__main__':
             assert page.locator('.astra-calendar-day-summary').count()==0
             assert page.locator('.astra-personal-create').count()==0
             assert page.locator('[data-calendar-view]').count()==0
+            # Calendar dates expose a complete spoken date and named counts,
+            # not the decorative count glyph or literal plural placeholders.
+            spoken_day=page.locator('.calendar .day[data-day="2026-11-23"]')
+            spoken_name=spoken_day.get_attribute('aria-label')
+            assert spoken_name.startswith('lundi 23 novembre 2026, 5 événements exacts, 1 aspect actif'),spoken_name
+            assert '(s)' not in spoken_name and '✦' not in spoken_name
+            expect(spoken_day).to_have_accessible_name(spoken_name)
+            assert spoken_day.locator('.count').get_attribute('aria-hidden')=='true'
+            assert spoken_day.get_attribute('aria-pressed') in ('true','false')
             # Five exact events remain in ONE card before and after expansion.
             # The expansion button is a footer rather than a second event card.
             page.locator('.calendar .day[data-day="2026-11-23"]').click()
@@ -2046,7 +2065,9 @@ if __name__ == '__main__':
             moon_summary=page.locator('.natal-summary-item[data-natal-body="Moon"]')
             assert moon_summary.get_attribute('aria-label')=='Lune en Bélier, position indicative'
             assert 'indicatives' in page.locator('.natal-distribution-caption').inner_text()
-            page.locator('.natal-wheel [data-natal-body="Moon"]').click()
+            moon_hit=page.locator('.natal-wheel [data-natal-body="Moon"]')
+            expect(moon_hit).to_have_accessible_name('Voir Lune en Bélier, 7°, position indicative')
+            moon_hit.click()
             reading=page.locator('#natalSelectionInfo .natal-reading-more')
             assert reading.get_attribute('open') is None
             reading.locator('summary').click()

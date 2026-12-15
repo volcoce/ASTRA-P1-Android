@@ -1124,7 +1124,14 @@
       const phaseName=lunarLabel(phaseAngle);
       const moonIndicator=Number.isFinite(phaseAngle)?
         '<span class="moon-phase-badge" aria-hidden="true">'+moonPhaseIcon(phaseAngle)+'</span>':'';
-      cells.push(`<button type="button" class="day ${day===selected?'selected':''} ${day===isoDay(new Date())?'today':''} ${phase?'moon-'+phase:''}" data-day="${day}" aria-pressed="${day===selected}" ${day===todayKey?'aria-current="date"':''} aria-label="${safe(displayDate(day))}, ${total} événement(s) exact(s), ${personalCount} événement(s) personnel(s), ${entry.active.length} aspect(s) actif(s)${Number.isFinite(phaseAngle)?', '+phaseName+' à midi':''}${phase?', '+phaseLabel:''}, ${solarNameForDay}${ingressLabel}" data-solar-element="${solarIndex===null?'unknown':['fire','earth','air','water'][solarIndex%4]}"${ingress?' data-solar-ingress="true"':''}><span class="astra-calendar-date-number">${d}</span><span class="count">${total?total+' ✦':entry.active.length?entry.active.length+' ~':''}</span>${moonIndicator}${state.journal[day]?'<span class="pinhole"></span>':''}</button>`);
+      const countLabel=(n,singular,plural)=>n+' '+(n===1?singular:plural);
+      const eventLabels=[
+        total?countLabel(total,'événement exact','événements exacts'):'',
+        personalCount?countLabel(personalCount,'événement personnel','événements personnels'):'',
+        entry.active.length?countLabel(entry.active.length,'aspect actif','aspects actifs'):''
+      ].filter(Boolean);
+      const eventContext=eventLabels.length?eventLabels.join(', '):'Aucun événement ni aspect actif affiché';
+      cells.push(`<button type="button" class="day ${day===selected?'selected':''} ${day===isoDay(new Date())?'today':''} ${phase?'moon-'+phase:''}" data-day="${day}" aria-pressed="${day===selected}" ${day===todayKey?'aria-current="date"':''} aria-label="${safe(displayDate(day))}, ${safe(eventContext)}${Number.isFinite(phaseAngle)?', '+phaseName+' à midi':''}${phase?', '+phaseLabel:''}, ${solarNameForDay}${ingressLabel}" data-solar-element="${solarIndex===null?'unknown':['fire','earth','air','water'][solarIndex%4]}"${ingress?' data-solar-ingress="true"':''}><span class="astra-calendar-date-number">${d}</span><span class="count" aria-hidden="true">${total?total+' ✦':entry.active.length?entry.active.length+' ~':''}</span>${moonIndicator}${state.journal[day]?'<span class="pinhole"></span>':''}</button>`);
     }
     // One continuous solar ribbon behind each week's dates, not seven cards.
     const weeks=[];
@@ -1273,8 +1280,9 @@
     const classes='natal-hit '+(transit?'natal-transit-hit':'natal-planet-hit')+
       ' '+(body==='Sun'?'is-sun':body==='Moon'?'is-moon':'is-other')+(active?' is-active':'');
     const attr=transit?'data-transit-body':'data-natal-body';
-    const accessible=safe(planets[body]+(transit?' en transit':'')+' · '+
-      (dateOnly&&body==='Moon'?'position indicative · ':'')+E.formatSign(lng));
+    const [degree,signName]=E.formatSign(lng).split(' ');
+    const accessible=safe(planets[body]+' en '+signName+', '+degree+
+      (transit?', en transit':'')+(dateOnly&&body==='Moon'?', position indicative':''));
     const shifted=Math.abs(((labelLongitude-lng+540)%360)-180)>1e-5;
     const [lx,ly]=polarPoint(labelLongitude,radius+(markerRadius>=radius?12:-12));
     const leader=shifted?'<line class="wheel-planet-leader" x1="'+tx+'" y1="'+ty+
@@ -1677,7 +1685,7 @@
       const approx=uncertain&&body==='Moon';
       const signName=zodiacNames[signIndex];
       const houseNumber=house(lng);
-      return '<button type="button" class="natal-position" data-natal-body="'+body+'" aria-pressed="'+(natalSelection?.kind==='planet'&&natalSelection.id===body)+'" aria-label="'+safe(planets[body]+(retro?', rétrograde':'')+', '+signName+(showDegrees?', '+degree:'')+(houseNumber?', maison '+houseNumber:'')+(approx?', position indicative':''))+'">'+
+      return '<button type="button" class="natal-position" data-natal-body="'+body+'" aria-pressed="'+(natalSelection?.kind==='planet'&&natalSelection.id===body)+'" aria-label="'+safe(planets[body]+' en '+signName+(retro?', rétrograde':'')+(showDegrees?', '+degree:'')+(houseNumber?', maison '+houseNumber:'')+(approx?', position indicative':''))+'">'+
         '<span class="position-planet"><span class="position-glyph" aria-hidden="true">'+natalGlyphs[body]+'\uFE0E</span><span>'+safe(planets[body])+'</span></span>'+
         '<span class="position-retrograde" aria-hidden="true">'+(retro?'R':'')+'</span>'+
         '<span class="position-value"><span class="position-sign-glyph" data-element="'+['fire','earth','air','water'][signIndex%4]+'" aria-hidden="true">'+zodiacSymbols[signIndex]+'\uFE0E</span><span>'+safe(signName)+(approx?' ≈':'')+'</span></span>'+
@@ -1690,7 +1698,7 @@
       '<p class="natal-position-legend"><span>R</span> — rétrograde'+(uncertain?' · Positions indicatives à midi.':'')+'</p>';
     const houseButtons=h?h.cusps.map((lng,i)=>{
       const [angle,signName]=E.formatSignExact(lng).split(' ');
-      return '<button type="button" class="natal-house-chip" data-natal-house="'+(i+1)+'" aria-pressed="'+(natalSelection?.kind==='house'&&Number(natalSelection.id)===i+1)+'" aria-label="'+safe('Maison '+roman[i+1]+', '+signName+', '+angle)+'">'+
+      return '<button type="button" class="natal-house-chip" data-natal-house="'+(i+1)+'" aria-pressed="'+(natalSelection?.kind==='house'&&Number(natalSelection.id)===i+1)+'" aria-label="'+safe('Maison '+(i+1)+' en '+signName+', '+angle)+'">'+
         '<strong class="natal-house-number">'+roman[i+1]+'</strong>'+
         '<span class="natal-house-sign">'+safe(signName)+'</span>'+
         '<small class="natal-house-angle">'+safe(angle)+'</small></button>';

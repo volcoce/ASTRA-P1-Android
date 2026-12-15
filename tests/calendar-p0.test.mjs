@@ -68,7 +68,16 @@ test('Calendar: one month grid; personal events rendered in calendar, no duplica
 test('Calendar: date buttons announce exact astronomical and personal counts',()=>{
   const markup=calendar();
   assert.match(markup,/aria-current="date" aria-label="vendredi 20 novembre 2026/);
-  assert.match(markup,/événement\(s\) personnel\(s\)/);
+  assert.match(markup,/vendredi 20 novembre 2026, 2 événements exacts,/);
+  assert.match(markup,/jeudi 19 novembre 2026, Aucun événement ni aspect actif affiché,/);
+  assert.doesNotMatch(markup,/événement\(s\)/);
+  assert.match(markup,/<span class="count" aria-hidden="true">2 ✦<\/span>/);
+  context.state.calendarEvents.push({start:'2026-11-20',end:'2026-11-20'});
+  try {
+    assert.match(calendar(),/vendredi 20 novembre 2026, 2 événements exacts, 1 événement personnel,/);
+    context.state.calendarEvents.push({start:'2026-11-20',end:'2026-11-20'});
+    assert.match(calendar(),/vendredi 20 novembre 2026, 2 événements exacts, 2 événements personnels,/);
+  } finally { context.state.calendarEvents.length=0; }
   assert.match(markup,/Position solaire indisponible/);
 });
 
