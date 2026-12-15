@@ -190,12 +190,21 @@ pub enum Policy {
     AllowPrediction,
 }
 
+/// Explicit experimental interpolation selection. The default stays linear.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Interpolation {
+    Linear,
+    /// Four consecutive nodes for x, y, UT1 and LOD; dX/dY stay linear.
+    MixedLagrange4,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Sample<'a> {
     at: UtcInstant,
     version: &'a str,
     left_mjd: i64,
     right_mjd: i64,
+    interpolation: Interpolation,
     values: Values,
 }
 
@@ -218,6 +227,14 @@ impl<'a> Sample<'a> {
     #[must_use]
     pub const fn right_mjd(self) -> i64 {
         self.right_mjd
+    }
+
+    /// Actual method; exact daily rows use the original linear-path evidence.
+    /// For mixed interpolation the outer source dates are one day before
+    /// left_mjd and one day after right_mjd. No gap or fallback is allowed.
+    #[must_use]
+    pub const fn interpolation(self) -> Interpolation {
+        self.interpolation
     }
 
     #[must_use]
@@ -313,20 +330,59 @@ impl<'a> Provider<'a> {
     /// # Errors
     /// Coverage, missing day, unconfirmed leap offset or forbidden prediction.
     pub fn sample(&self, at: UtcInstant, policy: Policy) -> Result<Sample<'_>, EopError> {
+        self.sample_with_interpolation(at, policy, Interpolation::Linear)
+    }
+
+    /// Explicit interpolation; mixed mode requires both outer days even
+    /// when the central interval is valid. Exact rows are unchanged.
+    ///
+    /// For cubic fields, published error magnitudes are the maximum of
+    /// all four source magnitudes (unknown if any missing), not a weighted
+    /// bound or physical uncertainty. Negative weights can amplify errors.
+    /// Missing optional cubic LOD remains absent. dX/dY use the two
+    /// central rows only, with their original quality and error rules.
+    ///
+    /// # Errors
+    /// Coverage, gap, unconfirmed UTC, invalid interpolant or forbidden prediction.
+    pub fn sample_with_interpolation(
+        &self,
+        at: UtcInstant,
+        policy: Policy,
+        interpolation: Interpolation,
+    ) -> Result<Sample<'_>, EopError> {
         let count = self.rows.partition_point(|r| r.at <= at);
         let left = self
             .rows
             .get(count.checked_sub(1).ok_or(EopError::Coverage)?)
             .ok_or(EopError::Coverage)?;
-        let (right, values) = if left.at == at {
+        let (right, values, actual) = if left.at == at {
             tai(at)?;
-            (left, left.values)
+            (left, left.values, Interpolation::Linear)
         } else {
             let right = self.rows.get(count).ok_or(EopError::Coverage)?;
             if left.mjd.checked_add(1) != Some(right.mjd) {
                 return Err(EopError::Gap);
             }
-            (right, interpolate(*left, *right, at)?)
+            let values = match interpolation {
+                Interpolation::Linear => interpolate(*left, *right, at)?,
+                Interpolation::MixedLagrange4 => {
+                    let before = self
+                        .rows
+                        .get(count.checked_sub(2).ok_or(EopError::Coverage)?)
+                        .ok_or(EopError::Coverage)?;
+                    let after = self
+                        .rows
+                        .get(count.checked_add(1).ok_or(EopError::Coverage)?)
+                        .ok_or(EopError::Coverage)?;
+                    if before.mjd.checked_add(1) != Some(left.mjd)
+                        || right.mjd.checked_add(1) != Some(after.mjd)
+                    {
+                        return Err(EopError::Gap);
+                    }
+                    interpolate_mixed([before, left, right, after], at)?
+                }
+            };
+            (right, values, interpolation)
         };
         if policy == Policy::ObservedOnly
             && [
@@ -348,6 +404,7 @@ impl<'a> Provider<'a> {
             version: self.version,
             left_mjd: left.mjd,
             right_mjd: right.mjd,
+            interpolation: actual,
             values,
         })
     }
@@ -375,6 +432,85 @@ fn interpolate(left: Row, right: Row, at: UtcInstant) -> Result<Values, EopError
         dy: optional(first.dy, last.dy, f),
         lod: optional(first.lod, last.lod, f),
     })
+}
+
+fn cubic_parameter(
+    parameters: [Parameter; 4],
+    weights: [f64; 4],
+    offsets: [f64; 4],
+    restore: f64,
+    limit: f64,
+) -> Result<Parameter, EopError> {
+    let value = parameters
+        .into_iter()
+        .zip(weights)
+        .zip(offsets)
+        .map(|((p, w), offset)| (p.value - offset) * w)
+        .sum::<f64>()
+        + restore;
+    if !value.is_finite() || value.abs() > limit {
+        return Err(EopError::Time);
+    }
+    Ok(Parameter {
+        value,
+        source_error: parameters
+            .into_iter()
+            .try_fold(0.0_f64, |maximum, p| Some(maximum.max(p.source_error?))),
+        quality: parameters
+            .into_iter()
+            .fold(Quality::Observed, |quality, p| quality.combine(p.quality)),
+    })
+}
+
+fn cubic_weights([a, b, c, d]: [f64; 4]) -> Result<[f64; 4], EopError> {
+    if !(a < b && b < 0.0 && 0.0 < c && c < d) {
+        return Err(EopError::Time);
+    }
+    // Coordinates are SI seconds relative to the target, at zero.
+    let weight = |node: f64, others: [f64; 3]| {
+        others
+            .into_iter()
+            .map(|other| -other / (node - other))
+            .product::<f64>()
+    };
+    Ok([
+        weight(a, [b, c, d]),
+        weight(b, [a, c, d]),
+        weight(c, [a, b, d]),
+        weight(d, [a, b, c]),
+    ])
+}
+
+fn interpolate_mixed(rows: [&Row; 4], at: UtcInstant) -> Result<Values, EopError> {
+    let [first, left, right, last] = rows;
+    let [a, b, c, d] = rows.map(|row| tai(row.at));
+    let offsets = [a?, b?, c?, d?];
+    let [a, b, c, d] = offsets;
+    let current = tai(at)?;
+    let seconds =
+        |row: &Row, offset| (row.at.unix_ms_f64() - at.unix_ms_f64()) / 1000.0 + offset - current;
+    let weights = cubic_weights([
+        seconds(first, a),
+        seconds(left, b),
+        seconds(right, c),
+        seconds(last, d),
+    ])?;
+    let mut result = interpolate(*left, *right, at)?;
+    let cubic = |parameters, limit| cubic_parameter(parameters, weights, [0.0; 4], 0.0, limit);
+    result.x = cubic(rows.map(|row| row.values.x), 10.0)?;
+    result.y = cubic(rows.map(|row| row.values.y), 10.0)?;
+    result.dut1 = cubic_parameter(
+        rows.map(|row| row.values.dut1),
+        weights,
+        offsets,
+        current,
+        10.0,
+    )?;
+    result.lod = match rows.map(|row| row.values.lod) {
+        [Some(a), Some(b), Some(c), Some(d)] => Some(cubic([a, b, c, d], 1000.0)?),
+        _ => None,
+    };
+    Ok(result)
 }
 
 #[cfg(test)]
@@ -462,6 +598,69 @@ mod tests {
             p.sample(at(61_407, 0)?, Policy::AllowPrediction),
             Err(EopError::Coverage)
         );
+        Ok(())
+    }
+
+    #[test]
+    fn mixed_stencil_and_exact_rows() -> Result<(), String> {
+        let p = provider()?;
+        let method = Interpolation::MixedLagrange4;
+        let epoch = at(57_753, 0)?;
+        check_eq!(
+            p.sample(epoch, Policy::ObservedOnly),
+            p.sample_with_interpolation(epoch, Policy::ObservedOnly, method)
+        );
+        let middle = p
+            .sample_with_interpolation(at(57_753, 43_200_000)?, Policy::ObservedOnly, method)
+            .map_err(|e| format!("{e:?}"))?;
+        check_eq!(middle.interpolation(), method);
+        check_eq!(middle.left_mjd(), 57_753);
+        check_eq!(middle.right_mjd(), 57_754);
+        check_eq!(middle.values().x.source_error, Some(0.000_052));
+        check!((middle.values().dut1.value + 0.408_239).abs() < 0.000_1);
+        let linear = p
+            .sample(at(57_753, 43_200_000)?, Policy::ObservedOnly)
+            .map_err(|e| format!("{e:?}"))?;
+        check_eq!(middle.values().dx, linear.values().dx);
+        check_eq!(middle.values().dy, linear.values().dy);
+        check_eq!(
+            middle
+                .epoch()
+                .map_err(|e| format!("{e:?}"))?
+                .ut1
+                .ok_or("UT1")?
+                .uncertainty(),
+            None
+        );
+        check_eq!(
+            p.sample_with_interpolation(at(57_752, 1)?, Policy::ObservedOnly, method),
+            Err(EopError::Coverage)
+        );
+        check_eq!(
+            p.sample_with_interpolation(at(57_754, 1)?, Policy::ObservedOnly, method),
+            Err(EopError::Gap)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn mixed_outer_quality_and_missing_fields() -> Result<(), String> {
+        let data = "astra-eop-v1,synthetic\n57752,P,I,I,0.08,,0.26,0.2,-0.4,0.1,0.01,0.1,-0.1,0.1,,\n57753,I,I,I,0.08,0.1,0.26,0.1,-0.4,0.1,0.01,0.1,-0.1,0.1,0.8,0.1\n57754,I,I,I,0.08,0.1,0.26,0.1,0.6,0.1,0.01,0.1,-0.1,0.1,0.8,0.1\n57755,I,I,I,0.08,0.1,0.26,0.1,0.6,0.1,0.01,0.1,-0.1,0.1,0.8,0.1\n";
+        let p = Provider::parse(data).map_err(|e| format!("{e:?}"))?;
+        let epoch = at(57_753, 43_200_000)?;
+        let method = Interpolation::MixedLagrange4;
+        check!(p.sample(epoch, Policy::ObservedOnly).is_ok());
+        check_eq!(
+            p.sample_with_interpolation(epoch, Policy::ObservedOnly, method),
+            Err(EopError::PredictionForbidden)
+        );
+        let sample = p
+            .sample_with_interpolation(epoch, Policy::AllowPrediction, method)
+            .map_err(|e| format!("{e:?}"))?;
+        check_eq!(sample.values().x.quality, Quality::Predicted);
+        check_eq!(sample.values().x.source_error, None);
+        check_eq!(sample.values().lod, None);
+        check!((sample.values().dut1.value + 0.4).abs() < 1e-12);
         Ok(())
     }
 

@@ -10,3 +10,8 @@ dest="$(cd -- "$dest" && pwd -P)"
 (cd "$root/rust" && rustup run 1.85.1 cargo run --quiet --offline --locked --release \
   --example jpl_eop_probe --features jpl-apparent-probe -- "$dest/eop-full.csv" --full) > "$dest/results.csv"
 "$oracle" -E "$root/scripts/check-jpl-eop-full.py" "$dest/finals2000A.all" "$dest/eop-full.csv" "$dest/results.csv"
+
+# Explicit mixed mode; preserve the original linear replay and oracle.
+(cd "$root/rust" && rustup run 1.85.1 cargo run --quiet --offline --locked --release \
+  --example jpl_eop_mixed_probe --features jpl-apparent-probe -- "$dest/eop-full.csv" --full) > "$dest/mixed-results.csv"
+"$oracle" -E "$root/scripts/check-jpl-eop-mixed.py" "$dest/eop-full.csv" "$dest/mixed-results.csv" --full

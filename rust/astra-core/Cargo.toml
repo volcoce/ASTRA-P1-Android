@@ -46,5 +46,9 @@ required-features = ["jpl-apparent-probe"]
 name = "jpl_subdaily_geometry_probe"
 required-features = ["jpl-apparent-probe"]
 
+[[example]]
+name = "jpl_eop_mixed_probe"
+required-features = ["jpl-apparent-probe"]
+
 [lints]
 workspace = true
