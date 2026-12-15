@@ -506,8 +506,7 @@ The last fully validated research head was
 and [JPL Research Validation](https://github.com/volcoce/Astra/actions/runs/49653578186)
 passed. The archived [review](https://github.com/volcoce/Astra/pull/97#issuecomment-7750740740)
 identified the mutable-orientation API defect; the hardening increment
-addresses it and adds polar-boundary coverage. Its exact-head CI is
-pending at authoring. Earlier incremental results and failures are
+addresses it and adds polar-boundary coverage. Its final hardening head 74fbb75 passed Rust and JPL, including 53 tests and 32 polar cases. PR #97 was squash-merged as 2872f64. Earlier incremental results and failures are
 preserved in Git history, CI runs and PR comments.
 
 | Comparison at 2166b59 | Evidence | Maximum difference |
@@ -530,7 +529,7 @@ at two epochs, two longitudes and both hemispheres, at +/-0.001 and
 +/-0.0002 degrees around the nominal polar circle. ERFA checks the
 actual corrected rise/set condition, sixteen valid solutions' cusp
 order, cardinal angles, opposition and semi-arc residuals, and sixteen
-explicit circumpolar refusals. Results pending exact-head CI.
+explicit circumpolar refusals. Final head 74fbb75 passed all 32 cases, with maximum semi-arc residual 5.09190911657e-10 degree.
 
 ### Remaining limitations and release gates
 
@@ -543,3 +542,111 @@ remain open. Same-model numerical agreement is not absolute accuracy.
 Research only: no new dependency, no production ABI or JS change,
 no activation. #52 and #23 remain open; the existing main protection
 and physical release checks remain in force.
+
+## Full weekly IERS/USNO snapshot research — #52
+
+Main 2872f64 passed all nine applicable post-merge checks. PR #98
+acquired and validated the complete 2026-12-10 weekly edition of
+[finals2000A.all](https://maia.usno.navy.mil/ser7/finals2000A.all).
+The [IERS product metadata](https://datacenter.iers.org/versionMetadata.php?filename=latestVersionMeta/9_FINALS.ALL_IAU2000_V2013_019.txt)
+and [USNO format](https://maia.usno.navy.mil/ser7/readme.finals2000A)
+identify the daily Bulletin A/B source and its units. USNO's
+[publication page](https://maia.usno.navy.mil/products/bulletin-a.htm)
+states unlimited public distribution. Retain the source and attribution;
+this does not establish licensing of unrelated JPL/SOFA dependencies.
+
+### Exact source and offline replay
+
+The original upstream input is archived, unmodified, at
+`tests/fixtures/jpl-eop-full/2026-12-10/finals2000A.all`; its
+`source.json` records publication, provenance, sizes and hashes.
+The successful [CI archive](https://github.com/volcoce/Astra/actions/runs/49660626121/artifacts/16936821254)
+was downloaded and rehashed, independently confirming the published
+[USNO SHA-512](https://maia.usno.navy.mil/ser7/checksums.sha512), raw and
+normalized SHA-256, and Git blob identity. The same bytes were preserved
+at commit [f46e45b](https://github.com/volcoce/Astra/commit/f46e45b4c7c17103ef81112308ba432bc4879755)
+on a dedicated archive branch via a one-shot transfer from the validated
+artifact; the temporary write-enabled workflow removed itself from the
+archive branch tip and is not included in this PR. No production or
+branch-protection permission changes. The raw source is not a generated
+build output. A path-specific Git attribute disables text conversion
+and large textual diffs; normalized CSV, results and report are generated
+locally or kept as CI evidence, not tracked. Git's content-addressed
+objects and pinned hashes detect substitution; this is not WORM storage
+or a guarantee against repository deletion. Keep backups of Git history.
+
+From the repository root, with Python and the checked-out source:
+
+```bash
+bash scripts/acquire-jpl-eop-full.sh /tmp/astra-eop
+python scripts/test-jpl-eop-archive.py
+```
+
+This offline command stages the raw bytes, verifies length, SHA-256,
+SHA-512 and Git blob, imports twice, compares the results and provenance,
+and verifies the pinned normalized digest before publishing outputs.
+An optional ASTRA_EOP_ARCHIVE path must match exactly; missing or changed
+bytes fail closed, never falling back to a live download. Integrity checks
+are explicit failures, not Python assertions that optimization can remove;
+input reading is bounded to the pinned size plus one byte. Regressions
+cover tampered, missing, oversized and non-file inputs with normal and
+optimized Python. Scientific oracles refuse disabled assertions. To replay the
+full Rust/ERFA comparison without network, first install the pinned Rust
+1.85.1 toolchain, cache locked Cargo dependencies, and prepare a Python
+environment with numpy==2.2.6 and pyerfa==2.0.1.5. Then run:
+
+```bash
+bash scripts/replay-jpl-eop-full.sh /tmp/astra-eop /path/to/venv/bin/python
+```
+
+The EOP replay uses rustup run and cargo --offline --locked; missing
+dependencies fail rather than fetching. The overall JPL research workflow
+still acquires kernels and validation dependencies explicitly; this is an
+offline EOP-only replay, not an offline installation of all tools. The
+workflow tests correct default/override archives and tampered/missing
+inputs, and preserves raw, normalized, provenance, results and JSON
+report. Future editions must use a new reviewed date-specific source
+and manifest; never silently replace the archived bytes.
+
+### Validation evidence and historical correction
+
+| Property | Verified result |
+| --- | --- |
+| Source dates | 20,123 consecutive (1973-01-02 through 2028-02-05) |
+| Populated Bulletin A rows | 20,073 (through 2027-12-17) |
+| Trailing date-only placeholders | 50 |
+| Raw bytes | 3,783,124 |
+| Normalized bytes | 2,160,580 |
+| Raw SHA-256 | `74671baa82f08f085e122d98692ffd94e716f3329aef1d7187bb755d9ed77a7d` |
+| Normalized SHA-256 | `e3c96723dbf3a3b535d6ff93eae16b18cce59b519cb95ab6a197adc0543adeed` |
+| Raw Git blob | `7c81ae341298e0a16bf590f58e34006ddf9cccab` |
+
+The first full oracle on 333d8b8 failed because the historical leap
+transition at 1985-07-01 was incorrectly stored as MJD 46248 instead of
+46247 ([USNO tai-utc.dat](https://maia.usno.navy.mil/ser7/tai-utc.dat)).
+The wrong transition affected two days' interpolation, with up to about
+0.5 seconds of DUT1 error. The corrected head
+`001e76d3b5368c599a8f29dc4079c8fb99c1120c` passed
+[Rust](https://github.com/volcoce/Astra/actions/runs/49660626150) and
+[JPL/ERFA](https://github.com/volcoce/Astra/actions/runs/49660626121):
+53 tests including compile-fail doctest, 115 independent time cases
+covering every post-1972 positive leap transition, and 40,146 full
+midnight/noon EOP outcomes: 39,443 valid, 702 unknown UTC offset
+refusals and one coverage refusal. All 20,073 normalized records match
+the original fixed-column Bulletin A values and flags. Bulletin B is
+preserved in raw bytes, never substituted by the v1 provider. All prior
+geometry, 7,776 combined evaluations and 32 polar checks pass. No
+numerical threshold has been changed. The new offline archive head
+requires its own CI validation before merge.
+
+The full-grid probe uses AllowPrediction and verifies the returned
+quality flags; selected regression tests exercise ObservedOnly refusal.
+The 2027 forecast values remain archived but cannot authorize unknown
+future leap offsets (confirmed only through 2026-12-31). A noon on the
+last confirmed day also requires a confirmed adjacent endpoint.
+No interpolation across gaps, extrapolation or imputed source errors.
+The full comparison is exhaustive at the declared two samples per
+populated day, not across every possible instant. The time/geometry
+research remains experimental; subdaily error, physical uncertainty,
+production packaging and activation remain open. No new dependency
+or closure of #52 or #23.

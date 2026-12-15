@@ -7,6 +7,8 @@ on:
       - 'scripts/*jpl*'
       - 'scripts/*spk*'
       - 'tests/fixtures/jpl-*'
+      - 'tests/fixtures/jpl-eop-full/**'
+      - '.gitattributes'
       - '.github/workflows/jpl-research.yml'
       - 'docs/jpl-ephemeris.md'
   workflow_dispatch:

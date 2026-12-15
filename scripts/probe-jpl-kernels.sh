@@ -42,6 +42,18 @@ cmp tests/fixtures/jpl-eop-selected.provenance.json "$work/eop-selected.provenan
 (cd rust && cargo run --quiet --locked --release --example jpl_eop_probe --features jpl-apparent-probe -- ../tests/fixtures/jpl-eop-selected.csv) > "$work/eop-results.csv"
 "$work/venv/bin/python" scripts/check-jpl-eop.py "$work/eop-selected.csv" "$work/eop-results.csv"
 
+# Pinned full source replay; no EOP download or implicit refresh.
+python scripts/test-jpl-eop-archive.py
+full_status=0
+bash scripts/replay-jpl-eop-full.sh "$work/full-eop" "$work/venv/bin/python" || full_status=$?
+if [[ -n "${ASTRA_JPL_EVIDENCE_DIR:-}" && -d "$work/full-eop" ]]; then
+  mkdir -p "$ASTRA_JPL_EVIDENCE_DIR/full-eop"
+  cp "$work/full-eop/"* "$ASTRA_JPL_EVIDENCE_DIR/full-eop/"
+fi
+if [[ "$full_status" -ne 0 ]]; then
+  exit "$full_status"
+fi
+
 # Earth orientation and geometric horizon; independent ERFA matrix and vector oracle.
 (cd rust && cargo run --quiet --locked --release --example jpl_geometry_probe --features jpl-apparent-probe -- ../tests/fixtures/jpl-eop-selected.csv) > "$work/geometry-results.csv"
 if [[ -n "${ASTRA_JPL_EVIDENCE_DIR:-}" ]]; then

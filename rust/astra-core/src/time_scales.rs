@@ -28,7 +28,7 @@ const TAI_UTC: &[(i64, i32)] = &[
     (44_786, 20),
     (45_151, 21),
     (45_516, 22),
-    (46_248, 23),
+    (46_247, 23),
     (47_161, 24),
     (47_892, 25),
     (48_257, 26),
@@ -93,6 +93,9 @@ mod tests {
             };
             check_eq!(known_tt_minus_utc_seconds(before), expected);
         }
+        // USNO: 1985-07-01 = JD 2446247.5, not 2446248.5.
+        check_eq!(known_tt_minus_utc_seconds(at_mjd(46_246)?), Some(54.184));
+        check_eq!(known_tt_minus_utc_seconds(at_mjd(46_247)?), Some(55.184));
         check_eq!(known_tt_minus_utc_seconds(at_mjd(51_544)?), Some(64.184));
         check_eq!(known_tt_minus_utc_seconds(at_mjd(61_119)?), Some(69.184));
         Ok(())
