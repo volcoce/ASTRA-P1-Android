@@ -472,12 +472,12 @@ impl<'a> Orientation<'a> {
     /// Invalid source time or model domain, or missing UT1.
     pub fn from_regularized_sample(sample: Sample<'a>) -> Result<Self, GeometryError> {
         let correction = evaluate_for_sample(sample).map_err(GeometryError::Subdaily)?;
-        Self::from_model(sample, Some(correction))
+        Self::from_model(sample, Some(&correction))
     }
 
     fn from_model(
         sample: Sample<'a>,
-        subdaily: Option<EpochSubdaily<'a>>,
+        subdaily: Option<&EpochSubdaily<'a>>,
     ) -> Result<Self, GeometryError> {
         let epoch = sample.epoch().map_err(GeometryError::Eop)?;
         let ut1 = epoch.ut1.ok_or(GeometryError::MissingUt1)?;
@@ -497,7 +497,7 @@ impl<'a> Orientation<'a> {
         );
         Ok(Self {
             sample,
-            subdaily,
+            subdaily: subdaily.copied(),
             effective_ut1_seconds,
             matrix,
             corrected_pole_itrs: None,
@@ -509,7 +509,7 @@ impl<'a> Orientation<'a> {
         })
     }
 
-    fn model_shifts(subdaily: Option<EpochSubdaily<'_>>) -> [f64; 3] {
+    fn model_shifts(subdaily: Option<&EpochSubdaily<'_>>) -> [f64; 3] {
         subdaily.map_or([0.0; 3], |model| {
             let d = model.deltas();
             let [ocean_x, ocean_y] = d.ocean_polar_uas;
@@ -549,7 +549,7 @@ impl<'a> Orientation<'a> {
     // Private numerical scenario, never returned as epoch-bound evidence.
     fn apply_pole_offsets(&mut self, shifts: [f64; 5]) -> Result<(), GeometryError> {
         let [rotation, polar_x, polar_y, offset_x, offset_y] = shifts;
-        let [_, model_x, model_y] = Self::model_shifts(self.subdaily);
+        let [_, model_x, model_y] = Self::model_shifts(self.subdaily.as_ref());
         let values = self.sample.values();
         let dx = values
             .dx
