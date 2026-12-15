@@ -141,13 +141,16 @@ pub fn birth_input_spread(
     let nominal = rotation_at(at)?.corrected_placidus(site)?;
     let mut maxima = [0.0_f64; 12];
     let time = i64::from(time);
-    for dt in [-time, 0, time] {
+    let earlier = time
+        .checked_neg()
+        .ok_or(GeometryError::InvalidBirthUncertainty)?;
+    for dt in [earlier, 0, time] {
         let shifted = at
             .unix_ms()
             .checked_add(dt)
             .ok_or(GeometryError::InvalidBirthUncertainty)?;
-        let instant = UtcInstant::new(shifted)
-            .map_err(|_| GeometryError::InvalidBirthUncertainty)?;
+        let instant =
+            UtcInstant::new(shifted).map_err(|_| GeometryError::InvalidBirthUncertainty)?;
         let rotation = rotation_at(instant)?;
         for dlat in [-lat, 0.0, lat] {
             for dlon in [-lon, 0.0, lon] {
@@ -718,7 +721,10 @@ mod tests {
         let known = BirthTime::Known(at);
         let zero = calculate(known, widths).map_err(|e| format!("{e:?}"))?;
         check!(zero.is_some_and(|s| s.cusps_deg.into_iter().all(|v| v < 1e-12)));
-        check_eq!(calculate(BirthTime::EstimatedLocalNoon(at), widths), Ok(None));
+        check_eq!(
+            calculate(BirthTime::EstimatedLocalNoon(at), widths),
+            Ok(None)
+        );
         widths.time_ms = None;
         check_eq!(calculate(known, widths), Ok(None));
         widths.time_ms = Some(60_000);
@@ -732,7 +738,10 @@ mod tests {
             Err(GeometryError::Eop(EopError::Coverage))
         );
         widths.latitude_deg = Some(f64::NAN);
-        check_eq!(calculate(known, widths), Err(GeometryError::InvalidBirthUncertainty));
+        check_eq!(
+            calculate(known, widths),
+            Err(GeometryError::InvalidBirthUncertainty)
+        );
         Ok(())
     }
 
