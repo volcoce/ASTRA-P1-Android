@@ -1,6 +1,6 @@
 # R3 — Ephemeris provider evaluation
 
-Status: initial research and validation plan (2026-12-15). Tracks [#52](https://github.com/volcoce/Astra/issues/52). No provider is approved for production. No runtime, ABI, dependency or license changes.
+Status: initial research and validation plan (2026-12-15). Tracks [#52](https://github.com/volcoce/Astra/issues/52). No provider is approved for production. No production runtime, existing ABI, dependency or license changes.
 
 ## Existing behavior to preserve
 
@@ -38,3 +38,23 @@ First experiment: a bounded port/probe of the MIT Astronomy Engine path, beginni
 4. Pass locked Rust tests, formatting, Clippy, numeric differential checks and required Android CI; document remaining limitations. R4 follows R3 acceptance.
 
 The provider comparison above is preliminary. No measured provider accuracy, build cost, offline kernel size or WASM compatibility is claimed yet. Final physical validation remains a release/activation gate, not a prerequisite for research.
+
+## Initial independent sample and exploratory calculation — 2026-12-15
+
+The Horizons API requests were attempted but unavailable from the research environment. Do not label these fixtures as raw Horizons output. As a limited substitute, transcribe eight published 00:00 UTC equatorial coordinate pairs and four phase instants from Fred Espenak's tables:
+- [2026 Sun geocentric ephemeris](https://www.astropixels.com/ephemeris/sun/sun2026.html).
+- [2026 Moon geocentric ephemeris](https://www.astropixels.com/ephemeris/moon/moon2026.html).
+
+Both sources identify JPL DE405. Required acknowledgement: "Geocentric Ephemeris for the Sun, Moon and Planets Courtesy of Fred Espenak, www.Astropixels.com". The tables grant reproduction with attribution and link. The sampled sexagesimal values and dates are preserved in [the position CSV](../tests/fixtures/r3-de405-2026-positions.csv); [the phase CSV](../tests/fixtures/r3-de405-2026-phases.csv) preserves the published minute-level event times. Retrieved 2026-12-15. These are computed reference ephemerides, not telescope observations. December 21 is a prediction, not a recorded observation.
+
+Convert apparent RA (hours times 15) and declination to longitude using atan2(sin(RA) cos(epsilon) + tan(Dec) sin(epsilon), cos(RA)), normalized to degrees. For this preliminary conversion, epsilon = 23.439 - 0.00000036 times days since J2000 (mean obliquity, [USNO solar formula](https://aa.usno.navy.mil/faq/sun_approx)). The reference is approximate because apparent coordinates and mean obliquity are mixed; do not infer sub-arcsecond absolute accuracy. The JS test independently recomputes the conversion from the raw transcribed values and checks the rounded nine-decimal CSV values. Phase events use the [USNO definition](https://aa.usno.navy.mil/faq/moon_phases), Moon minus Sun longitude at 0, 90, 180 and 270 degrees. Published minute rounding and the frame/time model limit the comparison.
+
+### Experimental Rust functions
+
+The dependency-free `ephemeris_probe` module uses the USNO short apparent solar formula and the low-order lunar orbital elements and 12 longitude corrections described by [Paul Schlyter, Computing planetary positions](https://www.stjarnhimlen.se/comp/ppcomp.html) (based on van Flandern and Pulkkinen, 1980). The lunar epoch is 1999-12-31 00:00 UT, 1.5 days before J2000. It uses six Newton iterations for eccentric anomaly and includes the projection of the inclined orbit. The lunar model neglects TT/UT differences, nutation and higher-order terms. Phase angle is oriented longitude difference, not illuminated fraction or an event finder. This is a small transparent research baseline, **not an Astronomy Engine port, not a provider selection, and not a production substitute**. No new WASM exports are added. Existing dates are accepted as typed UtcInstant; finite boundary tests do not establish accuracy across 1900–2100.
+
+Before evaluating the model, coarse screen limits were set at 0.05 degrees solar, 0.1 degrees lunar and 0.15 degrees phase angle; passing is insufficient for replacing the current engine. Preserve the independent legacy sample with a separate 10-arcsecond positional and 60-arcsecond phase-angle regression limit (the latter reflects minute-rounded source events). These fixed-sample limits are not universal accuracy guarantees.
+
+A local Python transcription of the mathematical probe produced preliminary maximum errors of 33.32 arcsec (Sun), 127.36 arcsec (Moon), and 77.43 arcsec (phase angle). This is not a Rust execution result. The current JS browser engine extracted from the signed baseline APK `77801ad` was evaluated directly on the same fixtures, yielding maxima of 1.712 arcsec solar, 3.365 arcsec lunar and 29.221 arcsec phase angle. These preliminary results are clear evidence **against** promoting the low-order lunar probe: it is less accurate than the active engine and misses the one-arcminute screening target on this sample. The correct next step is a higher-accuracy MIT model evaluation/port, not adjusting production tolerances. Rust native test execution and CI must verify the committed probe.
+
+Remaining work: obtain raw Horizons quantity 31 fixtures over the full date range including margins, reconcile true obliquity, time scales and apparent-place conventions; verify legacy baseline and choose final numerical tolerances; evaluate the higher-accuracy candidate and actual native/WASM performance; implement actual event roots, remaining bodies and transit windows. The initial fixture set is not a full independent accuracy certification.

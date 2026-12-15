@@ -1,9 +1,10 @@
 //! Pure angular calculations, ported from astro/core.mjs.
 //! Angles are degrees; timestamps are Unix milliseconds in UTC.
-//! No astronomical ephemeris provider or personal data lives here.
+//! No production astronomical ephemeris provider or personal data lives here.
 
 pub mod aspects;
 pub mod contract;
+pub mod ephemeris_probe;
 pub mod geometry;
 pub mod houses;
 
