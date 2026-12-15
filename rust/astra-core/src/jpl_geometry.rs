@@ -65,6 +65,17 @@ pub struct CorrectedPlacidus {
     pub cusps_deg: [f64; 12],
 }
 
+/// Largest circular shifts across the 32 published-error corner scenarios.
+///
+/// Degrees, not a certified uncertainty bound or confidence interval.
+/// Excludes time-of-birth, site, ephemeris, model and interpolation errors.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EopCornerSpread {
+    pub ascendant_deg: f64,
+    pub midheaven_deg: f64,
+    pub cusps_deg: [f64; 12],
+}
+
 struct LocalFrame {
     pole: [f64; 3],
     zenith: [f64; 3],
@@ -94,12 +105,7 @@ impl LocalFrame {
 
     // Hour angle eastward from the upper meridian, in radians.
     // The target divides the diurnal or nocturnal semi-arc into thirds.
-    fn residual(
-        &self,
-        longitude: f64,
-        fraction: f64,
-        below: bool,
-    ) -> Result<f64, GeometryError> {
+    fn residual(&self, longitude: f64, fraction: f64, below: bool) -> Result<f64, GeometryError> {
         let v = self.direction(longitude);
         let eastward = dot(v, self.east);
         let meridian = dot(v, self.upper);
@@ -193,7 +199,10 @@ impl LocalFrame {
             h12,
         ];
         let offsets = cusps_deg.map(|v| (v - asc).rem_euclid(360.0));
-        if !offsets.windows(2).all(|pair| matches!(pair, [a, b] if a < b)) {
+        if !offsets
+            .windows(2)
+            .all(|pair| matches!(pair, [a, b] if a < b))
+        {
             return Err(GeometryError::NoPlacidusRoot);
         }
         Ok(CorrectedPlacidus { angles, cusps_deg })
@@ -278,6 +287,13 @@ impl<'a> Orientation<'a> {
     /// # Errors
     /// Missing either pole offset, invalid time evidence or missing UT1.
     pub fn with_celestial_pole_offsets(mut self) -> Result<Self, GeometryError> {
+        self.apply_pole_offsets([0.0; 5])?;
+        Ok(self)
+    }
+
+    // Private numerical scenario, never returned as epoch-bound evidence.
+    fn apply_pole_offsets(&mut self, shifts: [f64; 5]) -> Result<(), GeometryError> {
+        let [dut1_shift, xp_shift, yp_shift, dx_shift, dy_shift] = shifts;
         let values = self.sample.values();
         let dx = values
             .dx
@@ -288,21 +304,21 @@ impl<'a> Orientation<'a> {
         let epoch = self.sample.epoch().map_err(GeometryError::Eop)?;
         let ut1 = epoch.ut1.ok_or(GeometryError::MissingUt1)?;
         let tt_days = epoch.tt.seconds() / DAY;
-        let ut_days = ut1.seconds() / DAY;
+        let ut_days = (ut1.seconds() + dut1_shift) / DAY;
         let (x, y, s) = xys06a(J2000, tt_days);
         let rc2i = c2ixys(
-            x + (dx.value / 3_600_000.0).to_radians(),
-            y + (dy.value / 3_600_000.0).to_radians(),
+            x + ((dx.value + dx_shift) / 3_600_000.0).to_radians(),
+            y + ((dy.value + dy_shift) / 3_600_000.0).to_radians(),
             s,
         );
         let rpom = pom00(
-            (values.x.value / 3600.0).to_radians(),
-            (values.y.value / 3600.0).to_radians(),
+            ((values.x.value + xp_shift) / 3600.0).to_radians(),
+            ((values.y.value + yp_shift) / 3600.0).to_radians(),
             sp00(J2000, tt_days),
         );
         self.matrix = c2tcio(&rc2i, era00(J2000, ut_days), &rpom);
         self.corrected_pole_itrs = Some(rpom.map(|[_, _, z]| z));
-        Ok(self)
+        Ok(())
     }
 
     /// Whether both measured or predicted celestial pole offsets were used.
@@ -381,6 +397,61 @@ impl<'a> Orientation<'a> {
         location: GeoPosition,
     ) -> Result<CorrectedPlacidus, GeometryError> {
         self.corrected_frame(location)?.placidus()
+    }
+
+    /// Evaluate all 32 simultaneous +/- published EOP error corners.
+    ///
+    /// No independence assumption or probabilistic interpretation. Returns
+    /// None for interpolated epochs or any missing source error, never zero
+    /// for unknown uncertainty. The maximum sampled displacement is not
+    /// a bound over the continuous input box or on physical accuracy.
+    ///
+    /// # Errors
+    /// Missing applied offsets, invalid nominal or perturbed geometry.
+    pub fn placidus_eop_spread(
+        &self,
+        location: GeoPosition,
+    ) -> Result<Option<EopCornerSpread>, GeometryError> {
+        let nominal = self.corrected_placidus(location)?;
+        if self.sample.is_interpolated() {
+            return Ok(None);
+        }
+        let values = self.sample.values();
+        let [Some(dut1), Some(xp), Some(yp), Some(dx), Some(dy)] = [
+            values.dut1.source_error,
+            values.x.source_error,
+            values.y.source_error,
+            values.dx.and_then(|v| v.source_error),
+            values.dy.and_then(|v| v.source_error),
+        ] else {
+            return Ok(None);
+        };
+        let mut maxima = [0.0_f64; 12];
+        for mask in 0_u8..32 {
+            let [a, b, c, d, e] = [1_u8, 2, 4, 8, 16].map(|bit| {
+                if mask & bit == 0 {
+                    -1.0
+                } else {
+                    1.0
+                }
+            });
+            let mut trial = *self;
+            trial.apply_pole_offsets([a * dut1, b * xp, c * yp, d * dx, e * dy])?;
+            let houses = trial.corrected_placidus(location)?;
+            for ((maximum, base), perturbed) in maxima
+                .iter_mut()
+                .zip(nominal.cusps_deg)
+                .zip(houses.cusps_deg)
+            {
+                *maximum = maximum.max(crate::angular_distance(base, perturbed));
+            }
+        }
+        let [ascendant_deg, _, _, _, _, _, _, _, _, midheaven_deg, _, _] = maxima;
+        Ok(Some(EopCornerSpread {
+            ascendant_deg,
+            midheaven_deg,
+            cusps_deg: maxima,
+        }))
     }
 
     fn corrected_frame(&self, location: GeoPosition) -> Result<LocalFrame, GeometryError> {
@@ -537,6 +608,31 @@ mod tests {
     }
 
     #[test]
+    fn published_error_zero_and_missing() -> Result<(), String> {
+        let zero = "astra-eop-v1,synthetic\n57754,I,I,I,0.08,0,0.26,0,0.59,0,0.012,0,-0.168,0,,\n";
+        let missing = zero.replace("0.08,0,", "0.08,,");
+        let at = UtcInstant::new(1_483_228_800_000).map_err(|e| format!("{e:?}"))?;
+        let site = GeoPosition::new(48.0, 2.0).map_err(|e| format!("{e:?}"))?;
+        for (data, known) in [(zero, true), (missing.as_str(), false)] {
+            let p = Provider::parse(data).map_err(|e| format!("{e:?}"))?;
+            let sample = p
+                .sample(at, Policy::ObservedOnly)
+                .map_err(|e| format!("{e:?}"))?;
+            let rotation = Orientation::from_sample(sample)
+                .and_then(Orientation::with_celestial_pole_offsets)
+                .map_err(|e| format!("{e:?}"))?;
+            let spread = rotation
+                .placidus_eop_spread(site)
+                .map_err(|e| format!("{e:?}"))?;
+            check_eq!(spread.is_some(), known);
+            if let Some(spread) = spread {
+                check!(spread.cusps_deg.into_iter().all(|v| v < 1e-12));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn exact_and_interpolated_evidence() -> Result<(), String> {
         let p = Provider::parse(DATA).map_err(|e| format!("{e:?}"))?;
         let location = GeoPosition::new(45.0, 0.0).map_err(|e| format!("{e:?}"))?;
@@ -551,6 +647,17 @@ mod tests {
                 rotation.era_source_error_arcsec.is_none(),
                 s.is_interpolated()
             );
+            let corrected = rotation
+                .with_celestial_pole_offsets()
+                .map_err(|e| format!("{e:?}"))?;
+            let spread = corrected
+                .placidus_eop_spread(location)
+                .map_err(|e| format!("{e:?}"))?;
+            check_eq!(spread.is_none(), s.is_interpolated());
+            if let Some(spread) = spread {
+                check!(spread.ascendant_deg > 0.0);
+                check!(spread.midheaven_deg > 0.0);
+            }
             check!(rotation.horizontal([0.0; 3], location).is_err());
             check!(rotation.horizontal([f64::NAN, 1.0, 0.0], location).is_err());
             let angles = rotation

@@ -2,6 +2,7 @@
 import csv
 import datetime as dt
 import math
+from itertools import product
 import sys
 
 import erfa
@@ -41,8 +42,10 @@ seen = set()
 max_angle = max_matrix = max_corrected_angle = max_corrected_matrix = 0.
 max_meridian_angle = max_meridian_normal = 0.
 max_placidus_angle = max_placidus_residual = 0.
+max_spread_delta = 0.
+known_spreads = unknown_spreads = 0
 for row in results:
-    assert len(row) == 63, row
+    assert len(row) == 77, row
     day, ms = map(int, row[:2])
     lat, lon = map(float, row[2:4])
     key = day, ms, lat, lon
@@ -210,7 +213,81 @@ for row in results:
         error, residual = root(start, end, fraction, nocturnal, cusps[i])
         max_placidus_angle = max(max_placidus_angle, error)
         max_placidus_residual = max(max_placidus_residual, residual)
+    # For exact daily samples, independently reconstruct the entire corrected
+    # frame at every published-error corner, then recompute all Placidus roots.
+    # No interpolation uncertainty or probability is fabricated.
+    if ms:
+        assert row[63:77] == ["-"]*14, key
+        unknown_spreads += 1
+        continue
+
+    def scenario_cusps(shifts):
+        dd, sx, sy, sdx, sdy = shifts
+        ut_trial = erfa.utcut1(*utc, dut+dd)
+        ci = erfa.c2ixys(cx+math.radians((dx+sdx)/3600000),
+                         cy+math.radians((dy+sdy)/3600000), cio)
+        pm = erfa.pom00(math.radians((xp+sx)/3600),
+                        math.radians((yp+sy)/3600), erfa.sp00(*tt))
+        c2t = erfa.c2tcio(ci, erfa.era00(*ut_trial), pm)
+        pole_trial = pm[:, 2]
+        east_trial = np.cross(pole_trial, up)
+        east_trial /= np.linalg.norm(east_trial)
+        upper_trial = np.cross(east_trial, pole_trial)
+        axes = c2t @ erfa.pnm06a(*tt).T @ rot.T
+        def intersect(normal, branch):
+            v = np.cross([0., 0., 1.], axes.T @ normal)
+            return direction_angle(v if v @ (axes.T @ branch) > 0 else -v)
+        a0 = intersect(up, east_trial)
+        m0 = intersect(east_trial, upper_trial)
+        a1 = m0 + (a0-m0) % 360
+        lat_trial = math.asin(float(np.clip(up @ pole_trial, -1, 1)))
+        # Project ecliptic vectors into the corrected equatorial basis.
+        coeff = np.stack((east_trial, upper_trial, pole_trial)) @ axes[:, :2]
+
+        def solve(lo, hi, fraction, nocturnal):
+            def residual(lon):
+                rad = math.radians(lon)
+                e, m, d = coeff @ np.array([math.cos(rad), math.sin(rad)])
+                arc = math.degrees(math.acos(-math.tan(lat_trial)*d/math.hypot(e, m)))
+                h = math.degrees(math.atan2(e, m))
+                if h < -90:
+                    h += 360
+                return h-(arc+(180-arc)*fraction if nocturnal else arc*fraction)
+            # Dense grid refinement (not Rust's binary subdivision).
+            assert residual(lo) < 0 < residual(hi), key
+            for _ in range(12):
+                grid = np.linspace(lo, hi, 9)
+                residuals = [residual(v) for v in grid]
+                j = int(np.searchsorted(residuals, 0, side="right"))-1
+                assert 0 <= j < 8, key
+                lo, hi = grid[j], grid[j+1]
+                if hi-lo < 1e-10:
+                    break
+            return (lo+hi)/2 % 360
+
+        h11 = solve(m0, a1, 1/3, False)
+        h12 = solve(m0, a1, 2/3, False)
+        h2 = solve(a1, m0+180, 1/3, True)
+        h3 = solve(a1, m0+180, 2/3, True)
+        return np.array([a0, h2, h3, m0+180, h11+180, h12+180,
+                         a0+180, h2+180, h3+180, m0, h11, h12]) % 360
+
+    errors = np.array([float(left[i]) for i in (9, 5, 7, 11, 13)])
+    central = scenario_cusps(np.zeros(5))
+    spread = np.zeros(12)
+    for signs in product((-1, 1), repeat=5):
+        trial = scenario_cusps(errors*np.array(signs))
+        spread = np.maximum(spread, np.abs((trial-central+180) % 360-180))
+    expected_spread = np.r_[spread[0], spread[9], spread]
+    measured = np.array(row[63:77], dtype=float)
+    assert np.all(np.isfinite(measured)) and np.all(measured >= 0), key
+    assert np.max(measured) > 0, key
+    error = float(np.max(np.abs(measured-expected_spread)))
+    assert error <= 2e-8, (key, error, measured, expected_spread)
+    max_spread_delta = max(max_spread_delta, error)
+    known_spreads += 1
 assert seen == expected_cases
+assert known_spreads == unknown_spreads == 18
 print(f"JPL Earth geometry: {len(seen)}/{len(expected_cases)} cases PASS; "
       f"max angular delta {max_angle:.12g} deg; matrix delta {max_matrix:.12g}")
 
@@ -225,3 +302,7 @@ print(f"JPL corrected meridian: {len(seen)}/{len(expected_cases)} cases PASS; "
 print(f"JPL corrected Placidus: {len(seen)}/{len(expected_cases)} cases PASS; "
       f"max angular delta {max_placidus_angle:.12g} deg; "
       f"semi-arc residual {max_placidus_residual:.12g} deg")
+
+print(f"JPL EOP angle/cusp spread: {known_spreads} daily cases x 32 corners PASS; "
+      f"{unknown_spreads} unknown interpolation cases PASS; "
+      f"max spread delta {max_spread_delta:.12g} deg")

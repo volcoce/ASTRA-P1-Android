@@ -534,3 +534,35 @@ Rust tests additionally refuse high latitudes and missing corrections.
 These are numerical conventions, not total physical accuracy bounds.
 No external house-system dependency, no production changes; scientific
 and strict Rust CI are pending on the new head.
+
+### Published EOP error sensitivity of corrected angles and cusps
+
+Head c71178c passed JPL: 47 all-feature tests and 36/36 corrected
+Placidus cases (432 cusp comparisons), maximum angular difference
+1.05262643046e-9 degree and semi-arc residual 5.03575847688e-10 degree.
+Rust Core Parity failed only two rustfmt differences; this increment
+applies the exact formatting fixes without changing existing equations.
+
+`placidus_eop_spread` recomputes the complete corrected orientation and
+Placidus geometry at all 32 corners of the five-dimensional box defined
+by published daily error magnitudes for DUT1 (seconds), xp/yp (arcsec),
+and dX/dY (mas). TT, the model ecliptic, and the geodetic site remain
+fixed. For each ASC, MC and cusp, return the largest circular angular
+shift from the central solution. The original source sample is not
+mutated or reclassified. A missing error or an interpolated epoch
+returns unknown (None), not zero; a failed nominal or corner geometry
+is an explicit error. Exact zero errors remain distinguishable from
+missing evidence. The 32-corner maximum is a sampled sensitivity,
+not a rigorous bound over the continuous box, a covariance estimate,
+a confidence interval, or total physical accuracy. Birth-time/site
+uncertainty, subdaily interpolation error, model and ephemeris error,
+vertical deflection and other physical effects remain separate work.
+No independence assumption and no production activation.
+
+The independent ERFA/NumPy oracle reconstructs 18 exact daily/site
+cases x 32 corner scenarios and checks all 14 returned angular shifts
+against its independent frame and grid-refined cusps (2e-8 degree
+absolute difference in spread). The 18 interpolated cases must report
+unknown; Rust tests additionally cover exactly zero versus missing
+source error. Existing angle, matrix, semi-arc and other scientific
+gates are unchanged. Results pending exact-head CI.
