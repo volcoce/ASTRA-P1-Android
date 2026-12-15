@@ -55,6 +55,7 @@ def cases():
     print(f'independent Mercury extremum: TT {station:.6f}, longitude {peak:.12f}')
     return [
         ('mercury-triple',199,345.,0.,1.,tt('2026-02-01'),tt('2026-04-20')),
+        ('mercury-continuous',199,345.,0.,10.,tt('2026-02-01'),tt('2026-04-20')),
         ('moon-wrap',301,0.,0.,1.,tt('2026-03-18'),tt('2026-03-22')),
         ('moon-opposition',301,180.,180.,1.,tt('2026-03-18'),tt('2026-03-22')),
         ('moon-square',301,90.,90.,1.,tt('2026-03-18'),tt('2026-03-22')),
@@ -203,10 +204,16 @@ def validate(case,data,station):
             raise ValueError(f'{name}: unexpected tangent uncertainty')
     if len(actual)!=len(roots) or len(got)!=len(windows):
         raise ValueError(f'{name}: cardinality Rust {len(actual)}/{len(got)} reference {len(roots)}/{len(windows)}')
-    if name=='mercury-triple':
-        motion=[m for _,l,m in actual if l=='Exact']
-        if motion!=['Some(Direct)','Some(Retrograde)','Some(Direct)'] or len(got)!=3:
-            raise ValueError(f'{name}: expected three distinct direct/retrograde/direct windows, got {motion}')
+    if name in ('mercury-triple','mercury-continuous'):
+        exact=[(t,m) for t,l,m in actual if l=='Exact']
+        motion=[m for _,m in exact]
+        expected_windows=3 if name=='mercury-triple' else 1
+        if motion!=['Some(Direct)','Some(Retrograde)','Some(Direct)'] or len(got)!=expected_windows:
+            raise ValueError(f'{name}: expected {expected_windows} windows and three direct/retrograde/direct contacts, got {motion}')
+        if name=='mercury-continuous':
+            a,b,_=got[0]
+            if not all(a<t<b for t,_ in exact):
+                raise ValueError(f'{name}: all three contacts must belong to one continuous window')
     if name=='mercury-near-miss' and (got or actual):
         raise ValueError(f'{name}: false positive')
     if name=='mercury-narrow' and (len(got)!=1 or got[0][1]-got[0][0]>=3600):

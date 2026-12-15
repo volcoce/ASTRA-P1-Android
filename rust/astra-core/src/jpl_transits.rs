@@ -447,6 +447,35 @@ mod tests {
     }
 
     #[test]
+    fn three_exact_contacts_in_one_continuous_window() -> Result<(), Box<dyn std::error::Error>> {
+        let result = scan(query(1.1), |tt| {
+            let x = tt / 3600.0;
+            Ok((x - 2.0) * (x - 5.0) * (x - 8.0) / 10.0)
+        })
+        .map_err(|error| format!("{error:?}"))?;
+        let [window] = result.windows.as_slice() else {
+            return Err("expected one continuous window".into());
+        };
+        check!(!window.start_clipped && !window.end_clipped && !window.uncertain);
+        let exact: Vec<_> = result
+            .contacts
+            .iter()
+            .filter(|c| c.level == ContactLevel::Exact)
+            .collect();
+        let [first, second, third] = exact.as_slice() else {
+            return Err("expected three exact contacts in the same window".into());
+        };
+        for contact in [first, second, third] {
+            check_eq!(contact.kind, ContactKind::Crossing);
+            check!(window.start_tt < contact.tt_seconds && contact.tt_seconds < window.end_tt);
+        }
+        check!((first.tt_seconds - 7200.0).abs() <= TIME_LIMIT);
+        check!((second.tt_seconds - 18_000.0).abs() <= TIME_LIMIT);
+        check!((third.tt_seconds - 28_800.0).abs() <= TIME_LIMIT);
+        Ok(())
+    }
+
+    #[test]
     fn tangent_and_subgrid_window() -> Result<(), Box<dyn std::error::Error>> {
         let tangent = scan(query(1.0), |tt| {
             let x = tt / 3600.0 - 4.25;

@@ -268,3 +268,9 @@ motion, clipping and uncertainty. Predeclared timing comparison: 20 ms
 normally, 2 s for the ill-conditioned sub-hour station window, 30 s
 location tolerance for a stationary tangent candidate. No production
 activation or additional dependency. CI evidence pending.
+
+Additional topology regression: compare the same three Mercury conjunctions
+with a 10-degree orb, requiring one continuous window containing all three
+exact contacts in direct/retrograde/direct order. A separate analytical cubic
+unit fixture verifies that splitting the search at extrema does not split a
+continuous in-orb interval. The 1-degree three-window fixture is unchanged.
