@@ -3,6 +3,7 @@ import csv
 import datetime as dt
 import math
 import sys
+import warnings
 import erfa
 
 def opt(s):
@@ -14,6 +15,24 @@ def add(a,b):
 def verify(c, row):
     scale = c["scale"]
     x = float(c["epoch"])
+    if scale == "UTC_DELETED":
+        civil = dt.datetime.fromtimestamp(x/1000, dt.timezone.utc)
+        next_day = civil.date() + dt.timedelta(days=1)
+        old_end = float(erfa.dat(civil.year, civil.month, civil.day, 1.0))
+        new_start = float(erfa.dat(next_day.year, next_day.month, next_day.day, 0.0))
+        deleted_ms = round((old_end-new_start)*1000)
+        remaining_ms = 86400000 - int(x) % 86400000
+        assert deleted_ms > 0 and 0 < remaining_ms <= deleted_ms, c
+        # The exact boundary can differ by roundoff in DTF2D's float comparison.
+        # Independently require its warning for interior deleted labels.
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            erfa.dtf2d("UTC",civil.year,civil.month,civil.day,civil.hour,civil.minute,
+                       civil.second+civil.microsecond/1e6)
+        if remaining_ms < deleted_ms:
+            assert any("time is after end of day" in str(w.message) for w in caught), c
+        assert row == [c["id"], "DELETED"], row
+        return 0.0,0.0
     d, u = opt(c["rotation"]), opt(c["error"])
     scenario, su = opt(c["tai_scenario"]), opt(c["tai_error"])
     ut = delta = dut = tai = ue = de = due = None
@@ -27,6 +46,17 @@ def verify(c, row):
         utc = (x-946728000000)/1000
         offset = 32.184+tai
         tt = utc+offset
+        if scenario is None:
+            # Exercise ERFA's calendar-label validity and quasi-JD -> TAI -> TT
+            # path as well as DAT; the latter alone misses deleted mini-leap labels.
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                a,b=erfa.dtf2d("UTC",civil.year,civil.month,civil.day,civil.hour,civil.minute,
+                              civil.second+civil.microsecond/1e6)
+                a,b=erfa.utctai(a,b)
+                a,b=erfa.taitt(a,b)
+            assert not any("time is after end of day" in str(w.message) for w in caught), c
+            assert abs(float(row[1])-((a-2451545.0)*86400+b*86400))<=8e-6,c
         if d is not None:
             if scale == "UTC_DUT1":
                 dut,due=d,u

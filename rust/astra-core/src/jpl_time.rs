@@ -40,6 +40,7 @@ pub enum TimeError {
     ScenarioRequired,
     UnexpectedScenario,
     NotOrdinaryUtcMillisecond,
+    DeletedUtcLabel,
     NoConvergence,
 }
 
@@ -196,6 +197,20 @@ fn historical_offset(at: UtcInstant) -> Result<f64, TimeError> {
     let &(_, base, reference, rate) = DRIFT
         .get(count.checked_sub(1).ok_or(TimeError::UnsupportedUtc)?)
         .ok_or(TimeError::UnsupportedUtc)?;
+    // A negative mini-leap deletes the final ordinary labels of the day.
+    // Compare both drift expressions at the same following midnight.
+    if let Some(&(effective, next_base, next_reference, next_rate)) = DRIFT.get(count) {
+        let next_day = mjd.floor() + 1.0;
+        if f64::from(effective) <= next_day {
+            let old_end = base + (next_day - reference) * rate;
+            let new_start = next_base + (next_day - next_reference) * next_rate;
+            let deleted_ms = ((old_end - new_start) * 1000.0).round();
+            let remaining_ms = 86_400_000.0 - at.unix_ms_f64().rem_euclid(86_400_000.0);
+            if deleted_ms > 0.0 && remaining_ms <= deleted_ms {
+                return Err(TimeError::DeletedUtcLabel);
+            }
+        }
+    }
     Ok(base + (mjd - reference) * rate)
 }
 
@@ -222,14 +237,20 @@ fn utc_offset(at: UtcInstant, scenario: Option<Offset<'_>>) -> Result<Offset<'_>
     Ok(Offset {
         value: exact(seconds)?,
         evidence: Evidence::Conventional,
-        source: "USNO tai-utc.dat; IERS C72",
+        source: if at.unix_ms() < -283_996_800_000 {
+            "IAU SOFA DAT; Explanatory Supplement (1992), section 2.58.1"
+        } else if at.unix_ms() < UTC_1972 {
+            "USNO tai-utc.dat; IERS historical TAI-UTC table"
+        } else {
+            "USNO tai-utc.dat; IERS C72"
+        },
     })
 }
 
 /// Ordinary UTC label; pre-1960 refused, post-confirmation scenario required.
 /// Rotation evidence is independent of the future leap-second scenario.
 /// # Errors
-/// Unsupported date, invalid offset or missing/unexpected scenario.
+/// Unsupported date, deleted historical UTC label, invalid offset or missing/unexpected scenario.
 pub fn from_utc<'a>(
     at: UtcInstant,
     scenario: Option<Offset<'a>>,
@@ -386,4 +407,25 @@ mod tests {
         check!(early.tai_minus_utc.is_some());
         Ok(())
     }
+
+    #[test]
+    fn rejects_deleted_historical_utc_labels() -> Result<(), String> {
+        for (midnight, deleted_ms) in [(-265_680_000_000_i64, 50_i64), (-60_480_000_000, 100)] {
+            let first_deleted = midnight.checked_sub(deleted_ms).ok_or("boundary")?;
+            let last_valid = first_deleted.checked_sub(1).ok_or("boundary")?;
+            let before = from_utc(at(last_valid)?, None, Rotation::Unavailable)
+                .map_err(|e| format!("{e:?}"))?;
+            let after = from_utc(at(midnight)?, None, Rotation::Unavailable)
+                .map_err(|e| format!("{e:?}"))?;
+            check!((after.tt.seconds() - before.tt.seconds() - 0.001).abs() < 0.000_002);
+            for ms in first_deleted..midnight {
+                check_eq!(
+                    from_utc(at(ms)?, None, Rotation::Unavailable),
+                    Err(TimeError::DeletedUtcLabel)
+                );
+            }
+        }
+        Ok(())
+    }
+
 }

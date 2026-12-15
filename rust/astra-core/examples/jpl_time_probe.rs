@@ -1,7 +1,7 @@
 //! Independent-oracle CSV emitter, no production ABI.
 use astra_core::contract::UtcInstant;
 use astra_core::jpl_time::{
-    from_tdb, from_tt, from_ut1, from_utc, Estimate, Evidence, Offset, Rotation,
+    from_tdb, from_tt, from_ut1, from_utc, Estimate, Evidence, Offset, Rotation, TimeError,
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -14,6 +14,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             return Err("invalid time fixture row".into());
         };
         let value = epoch.parse::<f64>()?;
+        if *scale == "UTC_DELETED" {
+            let at = UtcInstant::from_unix_ms_f64(value)?;
+            if !matches!(
+                from_utc(at, None, Rotation::Unavailable),
+                Err(TimeError::DeletedUtcLabel)
+            ) {
+                return Err(format!("{id}: expected deleted UTC label").into());
+            }
+            println!("{id},DELETED");
+            continue;
+        }
         let uncertainty = if error.is_empty() {
             None
         } else {
