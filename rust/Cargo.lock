@@ -5,3 +5,12 @@ version = 4
 [[package]]
 name = "astra-core"
 version = "0.1.0"
+dependencies = [
+ "sofars",
+]
+
+[[package]]
+name = "sofars"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5dd1c9b1b5d34e1e949deb0dac9ad612e20746c59eaa737e52fd29703c19ec5c"

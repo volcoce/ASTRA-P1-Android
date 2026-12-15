@@ -16,6 +16,8 @@ jobs:
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: '24'
+      - name: Install locked JavaScript reference engine
+        run: bash scripts/validate.sh dependencies
       - name: Install pinned Rust toolchain
         run: bash scripts/validate.sh rust-toolchain
       - name: Rust format
@@ -28,3 +30,6 @@ jobs:
         run: bash scripts/validate.sh rust-wasm
       - name: Compare WASM and existing JavaScript
         run: bash scripts/validate.sh rust-parity
+      - name: Research only — verify JPL kernels and compare states
+        if: github.event_name == 'pull_request' && github.head_ref == 'research/r3-ephemeris'
+        run: bash scripts/probe-jpl-kernels.sh

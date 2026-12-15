@@ -61,6 +61,7 @@ The app uses JavaScript. The [experimental Rust core](rust-core-contract.md) run
 With rustup installed, run the following stages to install Rust 1.85.1, rustfmt, Clippy and the `wasm32-unknown-unknown` target, then compare the compiled module with JavaScript.
 
 ```bash
+npm ci
 bash scripts/validate.sh rust-toolchain
 cd rust
 cargo fmt --all -- --check
@@ -68,8 +69,10 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 cargo build --workspace --locked --release --target wasm32-unknown-unknown
 cd ..
-node --test tests/rust-parity.mjs
+bash scripts/validate.sh rust-parity
 ```
+
+The shared Rust parity stage also compares 1,025 native solar/lunar/phase samples with the locked JavaScript engine. Its release-mode timing probe reports scalar and grouped calculation times; timing is diagnostic, not an acceptance threshold or an Android benchmark.
 
 ## Android preview
 
