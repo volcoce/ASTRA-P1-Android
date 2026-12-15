@@ -131,7 +131,10 @@ mod tests {
     use super::*;
 
     #[test]
-    #[expect(clippy::float_cmp, reason = "This test requires exact numerical equality")]
+    #[expect(
+        clippy::float_cmp,
+        reason = "This test requires exact numerical equality"
+    )]
     fn angle_boundaries() {
         assert_eq!(normalize_angle(-1.0), 359.0);
         assert_eq!(normalize_angle(360.0), 0.0);
@@ -143,7 +146,10 @@ mod tests {
     }
 
     #[test]
-    #[expect(clippy::float_cmp, reason = "This test requires exact numerical equality")]
+    #[expect(
+        clippy::float_cmp,
+        reason = "This test requires exact numerical equality"
+    )]
     fn legacy_j2000_ayanamsa() {
         assert!((lahiri_approx(J2000_UNIX_MS) - 23.857_092_353_708_822).abs() < 1e-12);
         assert_eq!(

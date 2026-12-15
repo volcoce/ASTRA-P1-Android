@@ -98,9 +98,7 @@ impl UtcInstant {
     /// # Errors
     /// Returns `DateOutOfRange` for fractional, nonfinite or out-of-range values.
     pub fn from_unix_ms_f64(value: f64) -> Result<Self, CoreError> {
-        if !(-2_208_988_800_000.0..=4_133_980_799_999.0).contains(&value)
-            || value.fract() != 0.0
-        {
+        if !(-2_208_988_800_000.0..=4_133_980_799_999.0).contains(&value) || value.fract() != 0.0 {
             return Err(CoreError::DateOutOfRange);
         }
         #[expect(
@@ -255,7 +253,10 @@ mod tests {
     use super::*;
 
     #[test]
-    #[expect(clippy::float_cmp, reason = "This test requires exact numerical equality")]
+    #[expect(
+        clippy::float_cmp,
+        reason = "This test requires exact numerical equality"
+    )]
     fn rejects_invalid_angles() -> Result<(), CoreError> {
         assert_eq!(Longitude::new(f64::NAN), Err(CoreError::NonFiniteAngle));
         assert_eq!(
@@ -325,7 +326,10 @@ mod tests {
     }
 
     #[test]
-    #[expect(clippy::float_cmp, reason = "This test requires exact numerical equality")]
+    #[expect(
+        clippy::float_cmp,
+        reason = "This test requires exact numerical equality"
+    )]
     fn typed_zodiac_conversion_matches_r0() -> Result<(), CoreError> {
         let at = UtcInstant::new(946_728_000_000)?;
         let angle = Longitude::new(12.0)?;

@@ -22,7 +22,10 @@ fn grouped(at: UtcInstant) -> Result<(), CoreError> {
     Ok(())
 }
 
-fn elapsed(instants: &[UtcInstant], calculate: fn(UtcInstant) -> Result<(), CoreError>) -> Result<f64, CoreError> {
+fn elapsed(
+    instants: &[UtcInstant],
+    calculate: fn(UtcInstant) -> Result<(), CoreError>,
+) -> Result<f64, CoreError> {
     let start = Instant::now();
     for _ in 0..REPEATS {
         for &at in instants {
@@ -33,11 +36,18 @@ fn elapsed(instants: &[UtcInstant], calculate: fn(UtcInstant) -> Result<(), Core
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let span = UtcInstant::MAX_MS.checked_sub(UtcInstant::MIN_MS).ok_or("sample span")?;
+    let span = UtcInstant::MAX_MS
+        .checked_sub(UtcInstant::MIN_MS)
+        .ok_or("sample span")?;
     let mut instants = Vec::new();
     for index in 0..=INTERVALS {
-        let offset = span.checked_mul(index).and_then(|n| n.checked_div(INTERVALS)).ok_or("sample offset")?;
-        let ms = UtcInstant::MIN_MS.checked_add(offset).ok_or("sample timestamp")?;
+        let offset = span
+            .checked_mul(index)
+            .and_then(|n| n.checked_div(INTERVALS))
+            .ok_or("sample offset")?;
+        let ms = UtcInstant::MIN_MS
+            .checked_add(offset)
+            .ok_or("sample timestamp")?;
         instants.push(UtcInstant::new(ms)?);
     }
     for &at in &instants {
@@ -57,7 +67,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     elapsed(&instants, grouped)?;
     let mut scalar_times = [0.0; 5];
     let mut grouped_times = [0.0; 5];
-    for (run, (scalar_time, grouped_time)) in scalar_times.iter_mut().zip(grouped_times.iter_mut()).enumerate() {
+    for (run, (scalar_time, grouped_time)) in scalar_times
+        .iter_mut()
+        .zip(grouped_times.iter_mut())
+        .enumerate()
+    {
         if run % 2 == 0 {
             *scalar_time = elapsed(&instants, scalar)?;
             *grouped_time = elapsed(&instants, grouped)?;

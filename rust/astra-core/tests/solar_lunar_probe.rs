@@ -67,7 +67,11 @@ fn legacy_longitude_and_phase_parity() -> Result<(), Box<dyn Error>> {
     for line in csv.lines().skip(1) {
         let [date, millis, solar, lunar, phase] = row(line)?;
         let at = UtcInstant::new(millis.parse()?)?;
-        let calculated = [sun_longitude(at)?, moon_longitude(at)?, lunar_phase_angle(at)?];
+        let calculated = [
+            sun_longitude(at)?,
+            moon_longitude(at)?,
+            lunar_phase_angle(at)?,
+        ];
         for (angle, expected) in calculated.into_iter().zip([solar, lunar, phase]) {
             assert!((0.0..360.0).contains(&angle.degrees()));
             let error = angular_distance(angle.degrees(), expected.parse()?);
@@ -81,10 +85,17 @@ fn legacy_longitude_and_phase_parity() -> Result<(), Box<dyn Error>> {
 
 #[test]
 fn grouped_results_match_scalar_paths() -> Result<(), Box<dyn Error>> {
-    let span = UtcInstant::MAX_MS.checked_sub(UtcInstant::MIN_MS).ok_or("fixture span")?;
+    let span = UtcInstant::MAX_MS
+        .checked_sub(UtcInstant::MIN_MS)
+        .ok_or("fixture span")?;
     for index in 0..=1024_i64 {
-        let offset = span.checked_mul(index).and_then(|n| n.checked_div(1024)).ok_or("fixture offset")?;
-        let ms = UtcInstant::MIN_MS.checked_add(offset).ok_or("fixture timestamp")?;
+        let offset = span
+            .checked_mul(index)
+            .and_then(|n| n.checked_div(1024))
+            .ok_or("fixture offset")?;
+        let ms = UtcInstant::MIN_MS
+            .checked_add(offset)
+            .ok_or("fixture timestamp")?;
         let at = UtcInstant::new(ms)?;
         let grouped = solar_lunar_position(at)?;
         assert_eq!(grouped.sun, sun_longitude(at)?);

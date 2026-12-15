@@ -224,7 +224,8 @@ mod tests {
         ];
         let limit = OrbLimit::new(5.0).map_err(|error| format!("{error:?}"))?;
         let instant = UtcInstant::new(0).map_err(|error| format!("{error:?}"))?;
-        let known = natal_aspects(&positions, BirthTime::Known(instant), limit).map_err(|error| format!("{error:?}"))?;
+        let known = natal_aspects(&positions, BirthTime::Known(instant), limit)
+            .map_err(|error| format!("{error:?}"))?;
         let pairs: Vec<_> = known.iter().map(|a| (a.first, a.second)).collect();
         assert_eq!(
             pairs,
@@ -237,8 +238,8 @@ mod tests {
                 (Body::Mars, Body::Venus),
             ]
         );
-        let unknown =
-            natal_aspects(&positions, BirthTime::EstimatedLocalNoon(instant), limit).map_err(|error| format!("{error:?}"))?;
+        let unknown = natal_aspects(&positions, BirthTime::EstimatedLocalNoon(instant), limit)
+            .map_err(|error| format!("{error:?}"))?;
         assert_eq!(unknown.len(), 3);
         assert!(unknown
             .iter()

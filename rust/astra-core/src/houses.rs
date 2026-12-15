@@ -142,8 +142,14 @@ mod tests {
     }
 
     #[test]
-    #[expect(clippy::suboptimal_flops, reason = "Match the reference non-fused cusp formula")]
-    #[expect(clippy::float_cmp, reason = "This test requires exact numerical equality")]
+    #[expect(
+        clippy::suboptimal_flops,
+        reason = "Match the reference non-fused cusp formula"
+    )]
+    #[expect(
+        clippy::float_cmp,
+        reason = "This test requires exact numerical equality"
+    )]
     fn equal_and_whole_preserve_angles() -> Result<(), String> {
         let birth = BirthTime::Known(UtcInstant::new(0).map_err(|error| format!("{error:?}"))?);
         for system in [HouseSystem::Equal, HouseSystem::Whole] {

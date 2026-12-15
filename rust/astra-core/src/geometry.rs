@@ -224,7 +224,9 @@ mod tests {
             "2000" => 959_817_600_000,
             _ => return Err(format!("unknown test fixture: {utc}")),
         };
-        Ok(BirthTime::Known(UtcInstant::new(unix_ms).map_err(|error| format!("{error:?}"))?))
+        Ok(BirthTime::Known(
+            UtcInstant::new(unix_ms).map_err(|error| format!("{error:?}"))?,
+        ))
     }
 
     fn angular_error(a: f64, b: f64) -> f64 {
@@ -277,9 +279,13 @@ mod tests {
             ),
         ];
         for (date, lat, lon, gast, expected) in fixtures {
-            let houses = tropical_houses(known(date)?, GeoPosition::new(lat, lon).map_err(|error| format!("{error:?}"))?, gast)
-                .map_err(|error| format!("{error:?}"))?
-                .ok_or("expected house geometry")?;
+            let houses = tropical_houses(
+                known(date)?,
+                GeoPosition::new(lat, lon).map_err(|error| format!("{error:?}"))?,
+                gast,
+            )
+            .map_err(|error| format!("{error:?}"))?
+            .ok_or("expected house geometry")?;
             assert_eq!(houses.system, HouseSystem::Placidus, "{date}");
             assert!(!houses.polar_fallback, "{date}");
             assert!(
@@ -301,7 +307,10 @@ mod tests {
     }
 
     #[test]
-    #[expect(clippy::suboptimal_flops, reason = "Match the reference non-fused cusp formula")]
+    #[expect(
+        clippy::suboptimal_flops,
+        reason = "Match the reference non-fused cusp formula"
+    )]
     fn polar_boundaries_and_opposite_cusps() -> Result<(), String> {
         let date = known("2026")?;
         for latitude in [-90.0, -89.9999, -78.0, -66.56, 66.56, 78.0, 89.9999, 90.0] {
@@ -314,7 +323,9 @@ mod tests {
                 assert_eq!(result, Err(GeometryError::GeographicPole));
                 continue;
             }
-            let houses = result.map_err(|error| format!("{error:?}"))?.ok_or("expected polar geometry")?;
+            let houses = result
+                .map_err(|error| format!("{error:?}"))?
+                .ok_or("expected polar geometry")?;
             assert_eq!(houses.system, HouseSystem::Equal);
             assert!(houses.polar_fallback);
             assert!(angular_error(houses.cusps[0], houses.ascendant) < 1e-10);
@@ -341,7 +352,10 @@ mod tests {
     }
 
     #[test]
-    #[expect(clippy::float_cmp, reason = "This test requires exact numerical equality")]
+    #[expect(
+        clippy::float_cmp,
+        reason = "This test requires exact numerical equality"
+    )]
     fn scalar_abi_rejects_bad_inputs_and_reports_known_geometry() {
         let millis = 1_767_268_800_000.0;
         assert!(astra_tropical_house_value(f64::NAN, 0.0, 0.0, 12.0, 0).is_nan());
