@@ -38,6 +38,14 @@ if [[ -n "${ASTRA_JPL_EVIDENCE_DIR:-}" ]]; then
 fi
 "$work/venv/bin/python" scripts/check-jpl-events.py "$work/de442s.bsp" "$work/events.csv"
 
+# Independent transit-window search using generated synthetic natal longitudes.
+"$work/venv/bin/python" scripts/check-jpl-transits.py generate "$work/de442s.bsp" "$work/transit-cases.csv"
+(cd rust && cargo run --quiet --locked --release --example jpl_transit_probe --features jpl-apparent-probe -- "$work/de442s.bsp" "$work/transit-cases.csv") > "$work/transit-results.csv"
+if [[ -n "${ASTRA_JPL_EVIDENCE_DIR:-}" ]]; then
+  cp "$work/transit-"*.csv "$ASTRA_JPL_EVIDENCE_DIR/"
+fi
+"$work/venv/bin/python" scripts/check-jpl-transits.py validate "$work/de442s.bsp" "$work/transit-cases.csv" "$work/transit-results.csv"
+
 # Research-only host resource measurements; no APK or device claim.
 if [[ -n "${ASTRA_JPL_EVIDENCE_DIR:-}" ]]; then
   wc -c "$work/"*.bsp rust/target/wasm32-unknown-unknown/release/astra_core.wasm | tee "$ASTRA_JPL_EVIDENCE_DIR/sizes.txt"
