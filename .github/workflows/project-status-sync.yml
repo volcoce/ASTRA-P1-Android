@@ -1,0 +1,40 @@
+name: Project Status Sync
+on:
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: ASTRA issue number
+        required: true
+        type: string
+      status:
+        description: Explicit maintainer status
+        required: true
+        type: choice
+        options: [backlog, ready, in-progress, in-review, blocked, done]
+permissions:
+  contents: read
+jobs:
+  project-status:
+    if: github.actor == 'volcoce' && ((github.event_name == 'issue_comment' && !github.event.issue.pull_request && github.event.comment.user.login == 'volcoce' && startsWith(github.event.comment.body, '/board ')) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '24'
+      - name: Validate explicit board command
+        run: node --test tests/project-status-sync.test.mjs
+      - name: Apply and verify project status
+        env:
+          GH_TOKEN: ${{ secrets.ASTRA_PROJECT_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "Configure ASTRA_PROJECT_TOKEN before enabling status writes." >&2
+            exit 1
+          fi
+          node scripts/update-project-status.mjs --event --apply
