@@ -36,48 +36,68 @@ test('Done requires completed closure; active states require open issue', () => 
   assert.throws(() => validateIssue({ ...open, pull_request: {} }, 'Ready', '52'));
 });
 
-function mock({ initial = 'Ready', missing = false, incomplete = false, verify = true } = {}) {
+
+function mock({ initial = 'Ready', missing = false, archived = false, incomplete = false,
+  verify = true, viewer = 'volcoce', error = false } = {}) {
   const calls = [];
   let status = initial;
   const command = args => {
     calls.push(args);
-    switch (args[0] + ' ' + args[1]) {
-      case 'api repos/volcoce/Astra/issues/52': return open;
-      case 'project view': return { id: 'P', title: 'ASTRA', number: 2 };
-      case 'project field-list': return { fields: [{ id: 'F', name: 'Status', options: [{ id: 'O', name: 'In Progress' }] }] };
-      case 'project item-list': return {
-        totalCount: incomplete ? 2 : missing ? 0 : 1,
-        items: missing ? [] : [{ id: 'I', content: { url }, status }],
-      };
-      case 'project item-edit':
-        if (verify) status = 'In Progress';
-        return {};
-      default: throw Error('Unexpected command');
+    if (args[1] === 'repos/volcoce/Astra/issues/52') return open;
+    assert.equal(args[1], 'graphql');
+    const query = args.find(a => a.startsWith('query='));
+    if (query.startsWith('query=mutation')) {
+      if (verify) status = 'In Progress';
+      return { data: { updateProjectV2ItemFieldValue: { projectV2Item: { id: 'I' } } } };
     }
+    assert.ok(query.includes('user(login: $owner)'));
+    assert.ok(args.includes('owner=volcoce'));
+    assert.ok(args.includes('number=2'));
+    if (error) return { errors: [{ message: 'Forbidden' }] };
+    return { data: {
+      viewer: { login: viewer },
+      user: { login: 'volcoce', projectV2: {
+        id: 'P', title: 'ASTRA', number: 2,
+        fields: {
+          pageInfo: { hasNextPage: false },
+          nodes: [{ id: 'F', name: 'Status', options: [{ id: 'O', name: 'In Progress' }] }],
+        },
+        items: {
+          pageInfo: { hasNextPage: incomplete },
+          totalCount: missing ? 0 : 1,
+          nodes: missing ? [] : [{
+            id: 'I', isArchived: archived, content: { url },
+            fieldValueByName: { name: status, optionId: status === 'In Progress' ? 'O' : 'R' },
+          }],
+        },
+      } },
+    } };
   };
   return { command, calls };
 }
+
+const writes = calls => calls.filter(a => a.some(v => v.startsWith('query=mutation')));
 
 test('dry-run, exact mutation, idempotency, and verification', () => {
   const change = request(52, 'in-progress');
   const { command, calls } = mock();
   assert.equal(sync(change, false, command).result, 'dry-run');
-  assert.ok(!calls.some(a => a[1] === 'item-edit'));
+  assert.equal(writes(calls).length, 0);
   assert.equal(sync(change, true, command).result, 'verified');
-  assert.deepEqual(calls.find(a => a[1] === 'item-edit'), [
-    'project', 'item-edit', '--id', 'I', '--project-id', 'P', '--field-id', 'F',
-    '--single-select-option-id', 'O', '--format', 'json',
+  assert.deepEqual(writes(calls)[0].slice(4), [
+    '-f', 'project=P', '-f', 'item=I', '-f', 'field=F', '-f', 'option=O',
   ]);
   assert.equal(sync(change, true, command).result, 'unchanged');
-  assert.equal(calls.filter(a => a[1] === 'item-edit').length, 1);
+  assert.equal(writes(calls).length, 1);
 });
 
-test('refuses missing card, incomplete listing and unverifiable change', () => {
+test('refuses missing, archived, incomplete, forbidden or wrong-owner project and unverifiable change', () => {
   const change = request(52, 'in-progress');
-  for (const settings of [{ missing: true }, { incomplete: true }]) {
+  for (const settings of [{ missing: true }, { archived: true }, { incomplete: true },
+    { viewer: 'other' }, { error: true }]) {
     const { command, calls } = mock(settings);
     assert.throws(() => sync(change, true, command));
-    assert.ok(!calls.some(a => a[1] === 'item-edit'));
+    assert.equal(writes(calls).length, 0);
   }
   assert.throws(() => sync(change, true, mock({ verify: false }).command));
 });
