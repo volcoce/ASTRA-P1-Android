@@ -1,4 +1,5 @@
 //! Experimental time conversion; no inferred historical or future UTC.
+//!
 //! Uniform epochs are seconds from the respective J2000 noon.
 //! Ordinary UTC labels are POSIX milliseconds, not a continuous SI-second count.
 use crate::contract::UtcInstant;
@@ -16,20 +17,20 @@ const TT_TAI: f64 = 32.184;
 // USNO tai-utc.dat / IAU SOFA dat historical UTC realization.
 #[rustfmt::skip]
 const DRIFT: &[(i32, f64, f64, f64)] = &[
-    (36934, 1.417818, 37_300.0, 0.001296),
-    (37300, 1.422818, 37_300.0, 0.001296),
-    (37512, 1.372818, 37_300.0, 0.001296),
-    (37665, 1.845858, 37_665.0, 0.0011232),
-    (38334, 1.945858, 37_665.0, 0.0011232),
-    (38395, 3.24013, 38_761.0, 0.001296),
-    (38486, 3.34013, 38_761.0, 0.001296),
-    (38639, 3.44013, 38_761.0, 0.001296),
-    (38761, 3.54013, 38_761.0, 0.001296),
-    (38820, 3.64013, 38_761.0, 0.001296),
-    (38942, 3.74013, 38_761.0, 0.001296),
-    (39004, 3.84013, 38_761.0, 0.001296),
-    (39126, 4.31317, 39_126.0, 0.002592),
-    (39887, 4.21317, 39_126.0, 0.002592),
+    (36_934, 1.417_818, 37_300.0, 0.001_296),
+    (37_300, 1.422_818, 37_300.0, 0.001_296),
+    (37_512, 1.372_818, 37_300.0, 0.001_296),
+    (37_665, 1.845_858, 37_665.0, 0.001_123_2),
+    (38_334, 1.945_858, 37_665.0, 0.001_123_2),
+    (38_395, 3.24013, 38_761.0, 0.001_296),
+    (38_486, 3.34013, 38_761.0, 0.001_296),
+    (38_639, 3.44013, 38_761.0, 0.001_296),
+    (38_761, 3.54013, 38_761.0, 0.001_296),
+    (38_820, 3.64013, 38_761.0, 0.001_296),
+    (38_942, 3.74013, 38_761.0, 0.001_296),
+    (39_004, 3.84013, 38_761.0, 0.001_296),
+    (39_126, 4.31317, 39_126.0, 0.002_592),
+    (39_887, 4.21317, 39_126.0, 0.002_592),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,7 +61,10 @@ impl Estimate {
         {
             return Err(TimeError::InvalidValue);
         }
-        Ok(Self { seconds, uncertainty })
+        Ok(Self {
+            seconds,
+            uncertainty,
+        })
     }
 
     #[must_use]
@@ -75,7 +79,7 @@ impl Estimate {
 
     fn shift(self, offset: Self, sign: f64) -> Result<Self, TimeError> {
         Self::new(
-            self.seconds + sign * offset.seconds,
+            sign.mul_add(offset.seconds, self.seconds),
             self.uncertainty.zip(offset.uncertainty).map(|(a, b)| a + b),
         )
     }
@@ -182,7 +186,10 @@ pub fn from_tdb(tdb: Estimate, delta: Option<Offset<'_>>) -> Result<Epoch<'_>, T
     Err(TimeError::NoConvergence)
 }
 
-#[expect(clippy::suboptimal_flops, reason = "Declared historical UTC drift formula")]
+#[expect(
+    clippy::suboptimal_flops,
+    reason = "Declared historical UTC drift formula"
+)]
 fn historical_offset(at: UtcInstant) -> Result<f64, TimeError> {
     let mjd = at.unix_ms_f64() / 1000.0 / 86_400.0 + 40_587.0;
     let count = DRIFT.partition_point(|&(effective, _, _, _)| f64::from(effective) <= mjd);
@@ -262,7 +269,7 @@ pub fn known_utc_from_tt(tt: f64) -> Result<UtcInstant, TimeError> {
     exact(tt)?;
     for tai in 10..=37 {
         let offset = TT_TAI + f64::from(tai);
-        let millis = ((tt - offset) * 1000.0 + J2000_UNIX_MS).round();
+        let millis = (tt - offset).mul_add(1000.0, J2000_UNIX_MS).round();
         let Ok(at) = UtcInstant::from_unix_ms_f64(millis) else {
             continue;
         };
@@ -295,15 +302,29 @@ mod tests {
 
     #[test]
     fn refuses_implicit_future_and_pre_utc() -> Result<(), String> {
-        check_eq!(from_utc(at(-315_619_200_001)?, None, Rotation::Unavailable), Err(TimeError::UnsupportedUtc));
-        check_eq!(from_utc(at(UTC_END)?, None, Rotation::Unavailable), Err(TimeError::ScenarioRequired));
-        let current = from_utc(at(946_728_000_000)?, None, Rotation::Unavailable).map_err(|e| format!("{e:?}"))?;
+        check_eq!(
+            from_utc(at(-315_619_200_001)?, None, Rotation::Unavailable),
+            Err(TimeError::UnsupportedUtc)
+        );
+        check_eq!(
+            from_utc(at(UTC_END)?, None, Rotation::Unavailable),
+            Err(TimeError::ScenarioRequired)
+        );
+        let current = from_utc(at(946_728_000_000)?, None, Rotation::Unavailable)
+            .map_err(|e| format!("{e:?}"))?;
         check_eq!(current.tt.seconds(), 64.184);
         check_eq!(current.ut1, None);
-        check_eq!(known_utc_from_tt(current.tt.seconds()), Ok(at(946_728_000_000)?));
+        check_eq!(
+            known_utc_from_tt(current.tt.seconds()),
+            Ok(at(946_728_000_000)?)
+        );
         let s = offset(37.0, None, Evidence::Scenario)?;
-        check_eq!(from_utc(at(946_728_000_000)?, Some(s), Rotation::Unavailable), Err(TimeError::UnexpectedScenario));
-        let future = from_utc(at(UTC_END)?, Some(s), Rotation::Unavailable).map_err(|e| format!("{e:?}"))?;
+        check_eq!(
+            from_utc(at(946_728_000_000)?, Some(s), Rotation::Unavailable),
+            Err(TimeError::UnexpectedScenario)
+        );
+        let future =
+            from_utc(at(UTC_END)?, Some(s), Rotation::Unavailable).map_err(|e| format!("{e:?}"))?;
         check_eq!(future.tt.uncertainty(), None);
         check_eq!(future.tdb.uncertainty(), None);
         check!(known_utc_from_tt(future.tt.seconds()).is_err());
@@ -323,11 +344,17 @@ mod tests {
         check!((back.tt.seconds() - historical.tt.seconds()).abs() <= 0.000_004);
         let prediction = offset(69.97, Some(0.768), Evidence::Prediction)?;
         let s = offset(38.0, Some(2.0), Evidence::Scenario)?;
-        let future = from_utc(at(1_893_456_000_000)?, Some(s), Rotation::DeltaT(prediction)).map_err(|e| format!("{e:?}"))?;
+        let future = from_utc(
+            at(1_893_456_000_000)?,
+            Some(s),
+            Rotation::DeltaT(prediction),
+        )
+        .map_err(|e| format!("{e:?}"))?;
         check_eq!(future.tt.uncertainty(), Some(2.0));
         check_eq!(future.ut1.ok_or("UT1")?.uncertainty(), Some(2.768));
         let dut1 = offset(0.2, Some(0.1), Evidence::Prediction)?;
-        let direct = from_utc(at(1_893_456_000_000)?, Some(s), Rotation::Dut1(dut1)).map_err(|e| format!("{e:?}"))?;
+        let direct = from_utc(at(1_893_456_000_000)?, Some(s), Rotation::Dut1(dut1))
+            .map_err(|e| format!("{e:?}"))?;
         check_eq!(direct.ut1.ok_or("UT1")?.uncertainty(), Some(0.1));
         check_eq!(direct.delta_t.ok_or("Delta T")?.uncertainty(), Some(2.1));
         check!(Estimate::new(f64::NAN, None).is_err());
@@ -337,13 +364,25 @@ mod tests {
 
     #[test]
     fn leap_gap_and_drift() -> Result<(), String> {
-        let before = from_utc(at(1_483_228_799_999)?, None, Rotation::Unavailable).map_err(|e| format!("{e:?}"))?;
-        let after = from_utc(at(1_483_228_800_000)?, None, Rotation::Unavailable).map_err(|e| format!("{e:?}"))?;
+        let before = from_utc(at(1_483_228_799_999)?, None, Rotation::Unavailable)
+            .map_err(|e| format!("{e:?}"))?;
+        let after = from_utc(at(1_483_228_800_000)?, None, Rotation::Unavailable)
+            .map_err(|e| format!("{e:?}"))?;
         check!((after.tt.seconds() - before.tt.seconds() - 1.001).abs() < 0.000_001);
-        check_eq!(known_utc_from_tt(before.tt.seconds()), Ok(at(1_483_228_799_999)?));
-        check_eq!(known_utc_from_tt(after.tt.seconds()), Ok(at(1_483_228_800_000)?));
-        check_eq!(known_utc_from_tt(after.tt.seconds() - 0.5), Err(TimeError::NotOrdinaryUtcMillisecond));
-        let early = from_utc(at(UTC_START)?, None, Rotation::Unavailable).map_err(|e| format!("{e:?}"))?;
+        check_eq!(
+            known_utc_from_tt(before.tt.seconds()),
+            Ok(at(1_483_228_799_999)?)
+        );
+        check_eq!(
+            known_utc_from_tt(after.tt.seconds()),
+            Ok(at(1_483_228_800_000)?)
+        );
+        check_eq!(
+            known_utc_from_tt(after.tt.seconds() - 0.5),
+            Err(TimeError::NotOrdinaryUtcMillisecond)
+        );
+        let early =
+            from_utc(at(UTC_START)?, None, Rotation::Unavailable).map_err(|e| format!("{e:?}"))?;
         check!(early.tai_minus_utc.is_some());
         Ok(())
     }
