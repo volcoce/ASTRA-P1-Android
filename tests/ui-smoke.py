@@ -549,6 +549,10 @@ if __name__ == '__main__':
                 planet=position.locator('.position-planet > span:last-child').inner_text()
                 sign=position.locator('.position-value > span:last-child').inner_text()
                 expected=planet+' en '+sign+(', rétrograde' if position.locator('.position-retrograde').inner_text()=='R' else '')
+                house=position.locator('.position-house')
+                if house.count() and house.inner_text()!='—':
+                    number=['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII'].index(house.inner_text())+1
+                    expected+=f', maison {number}'
                 expect(position).to_have_accessible_name(expected)
             assert page.locator('.natal-explore .position-retrograde').count()==10
             assert page.locator('.natal-explore [data-natal-body="Mercury"].natal-position .position-retrograde').inner_text()=='R'
