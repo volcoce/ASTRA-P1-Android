@@ -1,6 +1,7 @@
 """Same-convention cross-check against CSPICE and ERFA, not physical truth."""
 import csv
 import math
+from pathlib import Path
 import sys
 import erfa
 import numpy as np
@@ -60,5 +61,5 @@ with open(sys.argv[2], newline='', encoding='utf-8') as file:
         maxima = [max(a, b) for a, b in zip(maxima, errors, strict=True)]
         count += 1
 assert count == 3220
-print(f'DE442 apparent {count} states: max TDB(s), lon(arcsec), lat(arcsec), delay(s) {maxima}')
+print(f'{Path(sys.argv[1]).stem} apparent {count} states: max TDB(s), lon(arcsec), lat(arcsec), delay(s) {maxima}')
 spice.kclear()

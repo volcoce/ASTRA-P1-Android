@@ -1,0 +1,38 @@
+name: JPL Research Validation
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'rust/**'
+      - 'scripts/*jpl*'
+      - 'scripts/*spk*'
+      - 'tests/fixtures/jpl-*'
+      - '.github/workflows/jpl-research.yml'
+      - 'docs/jpl-ephemeris.md'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  jpl-research:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '24'
+      - name: Install locked JavaScript reference
+        run: bash scripts/validate.sh dependencies
+      - name: Install pinned Rust toolchain
+        run: bash scripts/validate.sh rust-toolchain
+      - name: Run JPL research validation
+        env:
+          ASTRA_JPL_EVIDENCE_DIR: ${{ runner.temp }}/jpl-evidence
+        run: bash scripts/probe-jpl-kernels.sh
+      - name: Preserve research evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ASTRA-JPL-research-evidence
+          path: ${{ runner.temp }}/jpl-evidence
+          if-no-files-found: warn

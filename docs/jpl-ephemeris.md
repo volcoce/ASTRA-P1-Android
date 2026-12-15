@@ -135,3 +135,99 @@ An opt-in research feature `jpl-apparent-probe` evaluates [sofars 0.6.1](https:/
 The research path evaluates DE442 target and geocenter barycentric positions at emission/reception, converges Newtonian light time, applies finite-distance solar deflection (SOFA ld, no solar self-deflection, documented limiter), annual aberration using kernel Earth velocity (SOFA ab), IAU 2006/2000A bias-precession-nutation and true obliquity to true ecliptic/equinox of date. Solar deflection uses Sun at reception and target emission as an explicit approximation; no planetary deflection, Shapiro delay, observer topocentric/refraction, occultation handling or additional physical planet centers yet. Targets 4–9 are system barycenters. This is a geocentric research convention, not a claim of exact Horizons equivalence.
 
 The research CI compares 257 explicit TT instants and 65 confirmed UTC instants × ten targets (3,220 positions) with CSPICE converged Newtonian light time and Python ERFA's separately implemented SOFA routines. The 0.0001 arcsec longitude/latitude and 2 microsecond dynamical/light-time tolerances are implementation-comparison targets, not observational error. Both implementations share DE442, IAU models and declared correction choices. Independent Horizons apparent reference, historical/future UT1, sidereal time, full uncertainty and event roots remain open. No result claimed before CI. Do not select or distribute the dependency/kernel until reviewed.
+
+## Validation continuation — 2026-12-15
+
+DE442s remains the preferred **research** candidate. PR #87 revalidated 5,140
+geometric states and 3,220 apparent positions at identical reported residual
+maxima to #82. No production selection or activation follows from this.
+Both kernel byte identities are now pinned by SHA-256 as well as publisher MD5.
+
+The branch-specific research step is superseded by JPL Research Validation
+(path-triggered PR workflow and explicit dispatch); the required offline Rust
+gate remains unchanged. This workflow is additional research evidence, not a
+new branch protection rule. Raw Horizons responses and request metadata are
+retained as CI artifacts, not included in the application.
+
+Horizons quantity 31 uses IAU 1976/1980 according to the official manual; it
+cannot directly certify the IAU 2006/2000A output. Quantity 45 supplies apparent
+inertial ICRF RA/Dec, independently rotated with ERFA to the research frame.
+Nine explicit TT samples for each of the ten **same target IDs** (including
+outer-planet barycenters) are requested serially. Report both raw 31 and
+matched 45 errors; predeclared matched-frame screening target 0.1 arcsec,
+not a physical error guarantee. Inspect kernel/model and correction differences
+if the screen fails. No network fallback or fabricated fixtures.
+
+The experimental event API refines one explicitly isolated sign-changing TT
+bracket, with <= 1 ms bracket width and <= 1e-6 degree residual (degree/day
+for stations). The station convention is a centered 120 s finite difference.
+Eight synthetic brackets cover four lunar phases (existing published DE405
+minute-rounded references, retained as historical diagnostics), an ingress, two oriented
+orb boundaries, and a Mercury station. Independent CSPICE/ERFA bisection
+uses 0.01 s comparison tolerance (0.1 s for station); sampling the bracket
+does not prove uniqueness. This is not exhaustive discovery of contacts,
+grazing roots, stations or transit windows, and TT is not civil UTC.
+Host resource evidence is diagnostic only: kernel and WASM sizes, native
+elapsed time and peak RSS for the 3,220-position probe. Galaxy A15 benchmarks
+remain #54; APK distribution and SOFA license review remain open.
+
+### Current independent lunar-phase reference
+
+The initial 90 s historical phase screen failed on the last quarter on
+2026-01-10. This was not a same-kernel root solver failure. The current
+[USNO 2026 phase table](https://aa.usno.navy.mil/calculated/moon/phases?year=2026)
+(retrieved 2026-12-15) gives Jan 3 10:03, Jan 10 15:48, Mar 19 01:23,
+Jun 21 21:55 UTC, differing by one or two minutes from the older fixture.
+Preserve the older fixture unchanged and report both residuals. The separate
+USNO fixture uses the same predeclared 90 s threshold for the current
+minute-rounded source, with no change to the original analytical regression
+tests or the same-kernel millisecond tolerances. The old screen failure
+remains recorded; no claim that the old reference agrees within 90 s.
+
+The WASM file size describes the existing exported ABI build, which may
+eliminate unexported JPL functions; it is not the final provider WASM size.
+NAIF permits redistribution of its unmodified kernels
+([rules](https://naif.jpl.nasa.gov/naif/rules.html)). SOFA-derived software
+requires acknowledgment and preservation of applicable terms
+([IAU terms](https://www.iausofa.org/terms-and-conditions)); verify the exact
+sofars 0.6.1 source/license before redistribution.
+
+### Independent Horizons acquisition and model attribution
+
+Run [49605827453](https://github.com/volcoce/Astra/actions/runs/49605827453)
+retrieved all 90 positions. The archived response headers identify DE441
+for every target and the Earth center. Raw matched-frame DE442 versus DE441
+**failed** the 0.1 arcsec screen: maxima 0.318442 arcsec longitude for Uranus
+barycenter and 0.101962 arcsec for Neptune barycenter. This result is retained,
+not silently rounded or marked pass. Raw 31 also differs by frame convention.
+JPL's [DE440/DE441 paper](https://ssd.jpl.nasa.gov/doc/de440_de441.html)
+describes the common fit and different lunar core damping, while
+[DE442 technical comments](https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de442_tech-comments.txt)
+identify the Uranus barycenter update and additional ranging observations.
+
+Freeze the actual quantity 31/45 rows and request metadata in
+`tests/fixtures/jpl-horizons-de441.csv` and its provenance JSON (raw
+responses in the original Actions artifact). The reproducible offline
+comparison retains the original 0.1 arcsec gate on the DE440/DE441
+model-family control, reports the unadjusted DE442/DE441 failure and the
+DE442–DE440 model shift separately, and reruns the same-kernel numerical
+oracle for both kernels. This is a new control to distinguish model
+differences from implementation error, **not** a new, looser DE442
+absolute-accuracy tolerance. A DE442-specific independent external
+reference or quantified model uncertainty remains a separate acceptance item.
+The live acquisition command is opt-in via ASTRA_JPL_REFRESH_HORIZONS=1
+with an evidence directory; it retains the original cross-model screen.
+
+All eight bracketed roots passed CSPICE/ERFA on the first successful
+event run (max 0.000392318 s); current USNO phase residuals were −5.479,
++23.562, +28.727, +24.516 s. Historical residuals remain reported,
+including −96.438 and −91.273 s. Native host probe 3,220 positions:
+0.17 s elapsed, 34,680 KiB peak RSS, single measurement; DE442s
+32,701,440 bytes. Exported baseline ABI WASM size 24,506 bytes is
+not the size of a reachable JPL provider. No physical device claim.
+
+Exact [sofars 0.6.1 LICENSE](https://docs.rs/crate/sofars/0.6.1/source/LICENSE)
+reviewed: MIT (Astro XAO 2025) plus IAU SOFA terms (2023), not MIT alone.
+Any distribution incorporating it must preserve the applicable license
+and notices, acknowledge the derived routines and avoid implying SOFA
+endorsement. No new license or kernel distributed in this PR.
