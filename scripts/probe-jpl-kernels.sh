@@ -42,6 +42,15 @@ cmp tests/fixtures/jpl-eop-selected.provenance.json "$work/eop-selected.provenan
 (cd rust && cargo run --quiet --locked --release --example jpl_eop_probe --features jpl-apparent-probe -- ../tests/fixtures/jpl-eop-selected.csv) > "$work/eop-results.csv"
 "$work/venv/bin/python" scripts/check-jpl-eop.py "$work/eop-selected.csv" "$work/eop-results.csv"
 
+# Full weekly source acquisition and exhaustive daily/noon sampling.
+bash scripts/acquire-jpl-eop-full.sh "$work/full-eop"
+(cd rust && cargo run --quiet --locked --release --example jpl_eop_probe --features jpl-apparent-probe -- "$work/full-eop/eop-full.csv" --full) > "$work/full-eop/results.csv"
+if [[ -n "${ASTRA_JPL_EVIDENCE_DIR:-}" ]]; then
+  mkdir -p "$ASTRA_JPL_EVIDENCE_DIR/full-eop"
+  cp "$work/full-eop/"* "$ASTRA_JPL_EVIDENCE_DIR/full-eop/"
+fi
+"$work/venv/bin/python" scripts/check-jpl-eop-full.py "$work/full-eop/finals2000A.all" "$work/full-eop/eop-full.csv" "$work/full-eop/results.csv"
+
 # Earth orientation and geometric horizon; independent ERFA matrix and vector oracle.
 (cd rust && cargo run --quiet --locked --release --example jpl_geometry_probe --features jpl-apparent-probe -- ../tests/fixtures/jpl-eop-selected.csv) > "$work/geometry-results.csv"
 if [[ -n "${ASTRA_JPL_EVIDENCE_DIR:-}" ]]; then

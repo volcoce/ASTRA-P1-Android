@@ -543,3 +543,33 @@ remain open. Same-model numerical agreement is not absolute accuracy.
 Research only: no new dependency, no production ABI or JS change,
 no activation. #52 and #23 remain open; the existing main protection
 and physical release checks remain in force.
+
+## Full weekly IERS/USNO snapshot research — #52
+
+Post-merge main 2872f64 passed all nine applicable checks. This increment
+adds explicit network-enabled acquisition of the full weekly
+[finals2000A.all](https://maia.usno.navy.mil/ser7/finals2000A.all) snapshot.
+[IERS metadata](https://datacenter.iers.org/versionMetadata.php?filename=latestVersionMeta/9_FINALS.ALL_IAU2000_V2013_019.txt)
+reports publication 2026-12-10, 20,123 daily date records starting
+1973-01-02; trailing date-only records are not populated measurements.
+Pin the [USNO SHA-512](https://maia.usno.navy.mil/ser7/checksums.sha512)
+for that edition in the acquisition script. A later weekly revision is
+not silently accepted. To reproduce with archived raw bytes, set
+ASTRA_EOP_ARCHIVE to that file; the identical SHA-512 remains mandatory.
+No network access or generated data is required for application runtime.
+
+Preserve the complete raw file (including Bulletin B columns) in CI evidence;
+normalize all populated Bulletin A rows with the existing offline provider,
+keeping quality flags, optional values and source errors. Bulletin B is not
+silently substituted for Bulletin A. Independently compare every normalized
+row against the documented raw columns, verify date coverage and exact
+record cardinality, import twice byte-identically, then exercise Rust
+sampling at midnight and noon of every populated date, comparing values,
+endpoint error magnitudes, quality and UT1 against independent ERFA.
+Unconfirmed future UTC offsets, gaps and out-of-coverage intervals must
+remain explicit refusals; forecasts do not authorize a future leap policy.
+The existing fixture/geometry gates are unchanged. Artifacts retain raw,
+normalized, provenance and sample CSVs; no generated datasets are committed.
+The direct download in the review environment failed, so acquisition,
+actual populated-row count, full comparison and exact-head CI remain pending.
+No production activation or new dependency. #52 stays open.
