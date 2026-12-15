@@ -566,3 +566,32 @@ absolute difference in spread). The 18 interpolated cases must report
 unknown; Rust tests additionally cover exactly zero versus missing
 source error. Existing angle, matrix, semi-arc and other scientific
 gates are unchanged. Results pending exact-head CI.
+
+### Birth time and geographic input sensitivity
+
+Head dc7dd98 passed JPL: 48 all-feature tests, 18 daily cases x 32 EOP
+corners and 18 unknown interpolation cases; maximum spread discrepancy
+1.37496206423e-9 degree. Rust Core Parity failed only rustfmt; this
+increment applies the exact formatting diff.
+
+The experimental birth_input_spread API requires a known BirthTime and
+explicit optional symmetric half-widths for UTC Unix milliseconds and
+geodetic latitude/longitude degrees. Missing widths or estimated local
+noon return None; explicit zero is distinct. Research limits are one
+hour and five degrees per coordinate; no clipping or extrapolation.
+Evaluate the 27 center/end-point combinations, resampling the same EOP
+provider and prediction policy at each epoch, recomputing TT/UT1 and
+corrected Placidus, and taking maximum circular displacement for all
+12 cusps and ASC/MC. Longitude wraps at the antimeridian; invalid polar,
+circumpolar, unsupported or gap samples are errors. Time intervals are
+ordinary Unix UTC milliseconds, not SI-second intervals across a leap
+second. The API does not assert a continuous interval bound or probability.
+This is sensitivity conditional on nominal EOP, separate from the published
+EOP error-corner calculation; no combined physical uncertainty is claimed.
+
+The ERFA/NumPy oracle compares all 14 output shifts in 36 scenarios x 27
+sampled grid points, including day-boundary crossing and the 2016 leap
+transition, with predeclared spread tolerance 2e-8 degree. Boundary tests
+cover unknown birth time, missing and zero widths, invalid widths,
+antimeridian wrapping and missing coverage. Existing gates unchanged;
+exact-head CI pending. No new dependency or production activation.

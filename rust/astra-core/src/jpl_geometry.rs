@@ -1,8 +1,8 @@
 //! Experimental IAU Earth rotation and local geometric directions.
 //!
 //! The nominal model is preserved; explicit dX/dY correction is available. No refraction, parallax, diurnal aberration or production ABI.
-use crate::contract::GeoPosition;
-use crate::jpl_eop::{EopError, Sample};
+use crate::contract::{BirthTime, GeoPosition, UtcInstant};
+use crate::jpl_eop::{EopError, Policy, Provider, Sample};
 use sofars::erst::{era00, gmst06, gst06a};
 use sofars::pnp::{c2ixys, c2t06a, c2tcio, nut06a, obl06, pnm06a, pom00, sp00, xys06a};
 
@@ -19,6 +19,7 @@ pub enum GeometryError {
     UndefinedAngles,
     CircumpolarPlacidus,
     NoPlacidusRoot,
+    InvalidBirthUncertainty,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -74,6 +75,102 @@ pub struct EopCornerSpread {
     pub ascendant_deg: f64,
     pub midheaven_deg: f64,
     pub cusps_deg: [f64; 12],
+}
+
+/// Explicit symmetric input half-widths; missing evidence is not zero.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BirthUncertainty {
+    pub time_ms: Option<u32>,
+    pub latitude_deg: Option<f64>,
+    pub longitude_deg: Option<f64>,
+}
+
+/// Maximum sampled circular displacements, in degrees, not a bound.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BirthInputSpread {
+    pub ascendant_deg: f64,
+    pub midheaven_deg: f64,
+    pub cusps_deg: [f64; 12],
+}
+
+/// Evaluate the 27 center/end-point combinations of birth input errors.
+///
+/// Resample the same EOP provider and policy at every trial epoch.
+/// No estimate of unknown birth time, no geographic clipping, no
+/// probabilistic or continuous-box bound. Time widths use ordinary
+/// Unix UTC milliseconds, not a count of leap seconds. The source EOP
+/// error sensitivity is separate; this is conditional on nominal EOP.
+/// Returns None if birth time or any input half-width is unknown.
+/// Research scope: time <= one hour, coordinate widths <= five degrees.
+///
+/// # Errors
+/// Invalid input width, unsupported epoch or geometry, unavailable EOP.
+pub fn birth_input_spread(
+    provider: &Provider<'_>,
+    policy: Policy,
+    birth: BirthTime,
+    site: GeoPosition,
+    uncertainty: BirthUncertainty,
+) -> Result<Option<BirthInputSpread>, GeometryError> {
+    if !birth.allows_angles_and_houses() {
+        return Ok(None);
+    }
+    let BirthUncertainty {
+        time_ms,
+        latitude_deg,
+        longitude_deg,
+    } = uncertainty;
+    let (Some(time), Some(lat), Some(lon)) = (time_ms, latitude_deg, longitude_deg) else {
+        return Ok(None);
+    };
+    if time > 3_600_000
+        || !(0.0..=5.0).contains(&lat)
+        || !(0.0..=5.0).contains(&lon)
+        || site.latitude().abs() + lat >= 90.0
+    {
+        return Err(GeometryError::InvalidBirthUncertainty);
+    }
+    let at = birth.instant();
+    let rotation_at = |instant| {
+        provider
+            .sample(instant, policy)
+            .map_err(GeometryError::Eop)
+            .and_then(Orientation::from_sample)
+            .and_then(Orientation::with_celestial_pole_offsets)
+    };
+    let nominal = rotation_at(at)?.corrected_placidus(site)?;
+    let mut maxima = [0.0_f64; 12];
+    let time = i64::from(time);
+    for dt in [-time, 0, time] {
+        let shifted = at
+            .unix_ms()
+            .checked_add(dt)
+            .ok_or(GeometryError::InvalidBirthUncertainty)?;
+        let instant = UtcInstant::new(shifted)
+            .map_err(|_| GeometryError::InvalidBirthUncertainty)?;
+        let rotation = rotation_at(instant)?;
+        for dlat in [-lat, 0.0, lat] {
+            for dlon in [-lon, 0.0, lon] {
+                let longitude = (site.longitude() + dlon + 180.0).rem_euclid(360.0) - 180.0;
+                let location = GeoPosition::new(site.latitude() + dlat, longitude)
+                    .map_err(|_| GeometryError::InvalidBirthUncertainty)?;
+                let houses = rotation.corrected_placidus(location)?;
+                for ((maximum, base), trial) in maxima
+                    .iter_mut()
+                    .zip(nominal.cusps_deg)
+                    .zip(houses.cusps_deg)
+                {
+                    *maximum = maximum.max(crate::angular_distance(base, trial));
+                }
+            }
+        }
+    }
+    let [ascendant_deg, _, _, _, _, _, _, _, _, midheaven_deg, _, _] = maxima;
+    Ok(Some(BirthInputSpread {
+        ascendant_deg,
+        midheaven_deg,
+        cusps_deg: maxima,
+    }))
 }
 
 struct LocalFrame {
@@ -428,8 +525,13 @@ impl<'a> Orientation<'a> {
         };
         let mut maxima = [0.0_f64; 12];
         for mask in 0_u8..32 {
-            let shifts = [(1_u8, dut1), (2, xp), (4, yp), (8, dx), (16, dy)]
-                .map(|(bit, error)| if mask & bit == 0 { -error } else { error });
+            let shifts = [(1_u8, dut1), (2, xp), (4, yp), (8, dx), (16, dy)].map(|(bit, error)| {
+                if mask & bit == 0 {
+                    -error
+                } else {
+                    error
+                }
+            });
             let mut trial = *self;
             trial.apply_pole_offsets(shifts)?;
             let houses = trial.corrected_placidus(location)?;
@@ -531,8 +633,6 @@ impl<'a> Orientation<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::contract::UtcInstant;
-    use crate::jpl_eop::{Policy, Provider};
 
     const DATA: &str = include_str!("../../../tests/fixtures/jpl-eop-selected.csv");
 
@@ -599,6 +699,40 @@ mod tests {
             nominal.with_celestial_pole_offsets(),
             Err(GeometryError::MissingCelestialPoleOffsets)
         );
+        Ok(())
+    }
+
+    #[test]
+    fn birth_spread_preserves_unknown_and_coverage() -> Result<(), String> {
+        let p = Provider::parse(DATA).map_err(|e| format!("{e:?}"))?;
+        let at = UtcInstant::new(1_483_228_800_000).map_err(|e| format!("{e:?}"))?;
+        let site = GeoPosition::new(48.0, 179.99).map_err(|e| format!("{e:?}"))?;
+        let mut widths = BirthUncertainty {
+            time_ms: Some(0),
+            latitude_deg: Some(0.0),
+            longitude_deg: Some(0.0),
+        };
+        let calculate = |birth, uncertainty| {
+            birth_input_spread(&p, Policy::ObservedOnly, birth, site, uncertainty)
+        };
+        let known = BirthTime::Known(at);
+        let zero = calculate(known, widths).map_err(|e| format!("{e:?}"))?;
+        check!(zero.is_some_and(|s| s.cusps_deg.into_iter().all(|v| v < 1e-12)));
+        check_eq!(calculate(BirthTime::EstimatedLocalNoon(at), widths), Ok(None));
+        widths.time_ms = None;
+        check_eq!(calculate(known, widths), Ok(None));
+        widths.time_ms = Some(60_000);
+        widths.latitude_deg = Some(0.01);
+        widths.longitude_deg = Some(0.02);
+        let spread = calculate(known, widths).map_err(|e| format!("{e:?}"))?;
+        check!(spread.is_some_and(|s| s.ascendant_deg > 0.0 && s.midheaven_deg > 0.0));
+        let first = UtcInstant::new(1_483_056_000_000).map_err(|e| format!("{e:?}"))?;
+        check_eq!(
+            calculate(BirthTime::Known(first), widths),
+            Err(GeometryError::Eop(EopError::Coverage))
+        );
+        widths.latitude_deg = Some(f64::NAN);
+        check_eq!(calculate(known, widths), Err(GeometryError::InvalidBirthUncertainty));
         Ok(())
     }
 

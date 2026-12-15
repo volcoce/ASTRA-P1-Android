@@ -1,7 +1,7 @@
 //! Emit current Earth-rotation and geometry cases for the ERFA oracle.
-use astra_core::contract::{GeoPosition, UtcInstant};
+use astra_core::contract::{BirthTime, GeoPosition, UtcInstant};
 use astra_core::jpl_eop::{Policy, Provider};
-use astra_core::jpl_geometry::Orientation;
+use astra_core::jpl_geometry::{birth_input_spread, BirthUncertainty, Orientation};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let path = std::env::args().nth(1).ok_or("EOP snapshot required")?;
@@ -61,6 +61,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         format!("{:.12},{:.12},{cusps}", v.ascendant_deg, v.midheaven_deg)
                     },
                 );
+                let time_ms = if ms == 0 && matches!(day, 57_752 | 61_388) {
+                    0
+                } else {
+                    60_000
+                };
+                let birth_spread = birth_input_spread(
+                    &provider,
+                    Policy::AllowPrediction,
+                    BirthTime::Known(at),
+                    location,
+                    BirthUncertainty {
+                        time_ms: Some(time_ms),
+                        latitude_deg: Some(0.01),
+                        longitude_deg: Some(0.02),
+                    },
+                )
+                .map_err(|e| format!("{e:?}"))?
+                .ok_or("missing birth input spread")?;
+                let birth_cusps = birth_spread.cusps_deg.map(|v| format!("{v:.12}")).join(",");
+                let birth_spread = format!(
+                    "{:.12},{:.12},{birth_cusps}",
+                    birth_spread.ascendant_deg, birth_spread.midheaven_deg
+                );
                 let angles = orientation
                     .nominal_angles(location)
                     .map_err(|e| format!("{e:?}"))?;
@@ -77,7 +100,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let azimuth = horizontal.azimuth_deg.ok_or("undefined azimuth")?;
                 let cusps = angles.equal_cusps_deg.map(|v| format!("{v:.12}")).join(",");
                 println!(
-                    "{day},{ms},{lat},{lon},{:.12},{:.12},{:.12},{:.12},{uncertainty},{matrix},{azimuth:.12},{:.12},{:.12},{:.12},{:.12},{cusps},{corrected_matrix},{corrected_azimuth:.12},{:.12},{:.12},{:.12},{nx:.15},{ny:.15},{nz:.15},{placidus_cusps},{spread}",
+                    "{day},{ms},{lat},{lon},{:.12},{:.12},{:.12},{:.12},{uncertainty},{matrix},{azimuth:.12},{:.12},{:.12},{:.12},{:.12},{cusps},{corrected_matrix},{corrected_azimuth:.12},{:.12},{:.12},{:.12},{nx:.15},{ny:.15},{nz:.15},{placidus_cusps},{spread},{birth_spread}",
                     orientation.era_deg,
                     orientation.gmst_deg,
                     orientation.gast_deg,

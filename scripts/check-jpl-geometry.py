@@ -42,10 +42,10 @@ seen = set()
 max_angle = max_matrix = max_corrected_angle = max_corrected_matrix = 0.
 max_meridian_angle = max_meridian_normal = 0.
 max_placidus_angle = max_placidus_residual = 0.
-max_spread_delta = 0.
+max_spread_delta = max_birth_delta = 0.
 known_spreads = unknown_spreads = 0
 for row in results:
-    assert len(row) == 77, row
+    assert len(row) == 91, row
     day, ms = map(int, row[:2])
     lat, lon = map(float, row[2:4])
     key = day, ms, lat, lon
@@ -216,31 +216,48 @@ for row in results:
     # For exact daily samples, independently reconstruct the entire corrected
     # frame at every published-error corner, then recompute all Placidus roots.
     # No interpolation uncertainty or probability is fabricated.
-    if ms:
-        assert row[63:77] == ["-"]*14, key
-        unknown_spreads += 1
-        continue
-
-    def scenario_cusps(shifts):
+    def scenario_cusps(shifts, time_shift=0, lat_shift=0., lon_shift=0.):
         dd, sx, sy, sdx, sdy = shifts
-        ut_trial = erfa.utcut1(*utc, dut+dd)
-        ci = erfa.c2ixys(cx+math.radians((dx+sdx)/3600000),
-                         cy+math.radians((dy+sdy)/3600000), cio)
-        pm = erfa.pom00(math.radians((xp+sx)/3600),
-                        math.radians((yp+sy)/3600), erfa.sp00(*tt))
+        trial_civil = civil + dt.timedelta(milliseconds=time_shift)
+        trial_day = (trial_civil.date()-dt.date(1858, 11, 17)).days
+        trial_seconds = (trial_civil.hour*3600+trial_civil.minute*60+
+                         trial_civil.second+trial_civil.microsecond/1e6)
+        start = rows[trial_day]
+        finish = rows[trial_day+1] if trial_seconds else start
+        leap_trial = tai(trial_day+1)-tai(trial_day) if trial_seconds else 0
+        frac = trial_seconds/(86400+leap_trial)
+        px, py, dut_trial, ox, oy = [
+            float(start[i])+frac*(float(finish[i])-float(start[i])-
+                                  (leap_trial if i == 8 else 0))
+            for i in (4, 6, 8, 10, 12)]
+        utc_trial = erfa.dtf2d("UTC", trial_civil.year, trial_civil.month,
+                              trial_civil.day, trial_civil.hour, trial_civil.minute,
+                              trial_civil.second+trial_civil.microsecond/1e6)
+        tt_trial = erfa.taitt(*erfa.utctai(*utc_trial))
+        ut_trial = erfa.utcut1(*utc_trial, dut_trial+dd)
+        xx, yy, ss = erfa.xys06a(*tt_trial)
+        ci = erfa.c2ixys(xx+math.radians((ox+sdx)/3600000),
+                         yy+math.radians((oy+sdy)/3600000), ss)
+        pm = erfa.pom00(math.radians((px+sx)/3600),
+                        math.radians((py+sy)/3600), erfa.sp00(*tt_trial))
         c2t = erfa.c2tcio(ci, erfa.era00(*ut_trial), pm)
         pole_trial = pm[:, 2]
-        east_trial = np.cross(pole_trial, up)
+        pp, ll = map(math.radians, (lat+lat_shift, lon+lon_shift))
+        up_trial = np.array([math.cos(pp)*math.cos(ll), math.cos(pp)*math.sin(ll), math.sin(pp)])
+        east_trial = np.cross(pole_trial, up_trial)
         east_trial /= np.linalg.norm(east_trial)
         upper_trial = np.cross(east_trial, pole_trial)
-        axes = c2t @ erfa.pnm06a(*tt).T @ rot.T
+        ee = erfa.obl06(*tt_trial)+erfa.nut06a(*tt_trial)[1]
+        rotation = np.array([[1, 0, 0], [0, math.cos(ee), math.sin(ee)],
+                             [0, -math.sin(ee), math.cos(ee)]])
+        axes = c2t @ erfa.pnm06a(*tt_trial).T @ rotation.T
         def intersect(normal, branch):
             v = np.cross([0., 0., 1.], axes.T @ normal)
             return direction_angle(v if v @ (axes.T @ branch) > 0 else -v)
-        a0 = intersect(up, east_trial)
+        a0 = intersect(up_trial, east_trial)
         m0 = intersect(east_trial, upper_trial)
         a1 = m0 + (a0-m0) % 360
-        lat_trial = math.asin(float(np.clip(up @ pole_trial, -1, 1)))
+        lat_trial = math.asin(float(np.clip(up_trial @ pole_trial, -1, 1)))
         # Project ecliptic vectors into the corrected equatorial basis.
         coeff = np.stack((east_trial, upper_trial, pole_trial)) @ axes[:, :2]
 
@@ -272,8 +289,23 @@ for row in results:
         return np.array([a0, h2, h3, m0+180, h11+180, h12+180,
                          a0+180, h2+180, h3+180, m0, h11, h12]) % 360
 
-    errors = np.array([float(left[i]) for i in (9, 5, 7, 11, 13)])
     central = scenario_cusps(np.zeros(5))
+    time_width = 0 if ms == 0 and day in (57752, 61388) else 60000
+    birth_max = np.zeros(12)
+    for delta_time, delta_lat, delta_lon in product(
+            (-time_width, 0, time_width), (-.01, 0, .01), (-.02, 0, .02)):
+        trial = scenario_cusps(np.zeros(5), delta_time, delta_lat, delta_lon)
+        birth_max = np.maximum(birth_max, np.abs((trial-central+180) % 360-180))
+    birth_measured = np.array(row[77:91], dtype=float)
+    assert np.all(np.isfinite(birth_measured)) and np.all(birth_measured >= 0), key
+    error = float(np.max(np.abs(birth_measured-np.r_[birth_max[0], birth_max[9], birth_max])))
+    assert error <= 2e-8, (key, error)
+    max_birth_delta = max(max_birth_delta, error)
+    if ms:
+        assert row[63:77] == ["-"]*14, key
+        unknown_spreads += 1
+        continue
+    errors = np.array([float(left[i]) for i in (9, 5, 7, 11, 13)])
     spread = np.zeros(12)
     for signs in product((-1, 1), repeat=5):
         trial = scenario_cusps(errors*np.array(signs))
@@ -306,3 +338,6 @@ print(f"JPL corrected Placidus: {len(seen)}/{len(expected_cases)} cases PASS; "
 print(f"JPL EOP angle/cusp spread: {known_spreads} daily cases x 32 corners PASS; "
       f"{unknown_spreads} unknown interpolation cases PASS; "
       f"max spread delta {max_spread_delta:.12g} deg")
+
+print(f"JPL birth input spread: {len(seen)} cases x 27 grid scenarios PASS; "
+      f"max spread delta {max_birth_delta:.12g} deg")
