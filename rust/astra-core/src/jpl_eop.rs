@@ -226,7 +226,7 @@ impl<'a> Sample<'a> {
     }
 
     #[must_use]
-    pub fn is_interpolated(self) -> bool {
+    pub const fn is_interpolated(self) -> bool {
         self.left_mjd != self.right_mjd
     }
 
@@ -358,8 +358,7 @@ fn interpolate(left: Row, right: Row, at: UtcInstant) -> Result<Values, EopError
     let tai_right = tai(right.at)?;
     let current = tai(at)?;
     let elapsed = (at.unix_ms_f64() - left.at.unix_ms_f64()) / 1000.0 + current - tai_left;
-    let span =
-        (right.at.unix_ms_f64() - left.at.unix_ms_f64()) / 1000.0 + tai_right - tai_left;
+    let span = (right.at.unix_ms_f64() - left.at.unix_ms_f64()) / 1000.0 + tai_right - tai_left;
     let f = elapsed / span;
     if !(0.0..=1.0).contains(&f) || span <= 0.0 {
         return Err(EopError::Time);
