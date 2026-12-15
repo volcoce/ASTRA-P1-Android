@@ -15,6 +15,8 @@ pub mod houses;
 #[cfg(feature = "jpl-apparent-probe")]
 pub mod jpl_apparent_probe;
 #[cfg(feature = "jpl-apparent-probe")]
+pub mod jpl_eop;
+#[cfg(feature = "jpl-apparent-probe")]
 pub mod jpl_events;
 #[cfg(feature = "jpl-apparent-probe")]
 pub mod jpl_time;
