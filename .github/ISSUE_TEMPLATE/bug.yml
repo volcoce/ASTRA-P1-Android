@@ -1,0 +1,35 @@
+name: Bug report
+description: Report a reproducible defect or regression
+labels: [bug]
+body:
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: Describe the defect and impact.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction steps and environment
+      description: Include version or commit, platform and relevant logs. Use synthetic data.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence and related issues
+      description: Do not include private data or secrets.

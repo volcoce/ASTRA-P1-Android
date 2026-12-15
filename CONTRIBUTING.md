@@ -18,6 +18,10 @@ Read [README.md](README.md) to install and run the project and [ARCHITECTURE.md]
 
 Do not create a new abstraction, dependency, configuration source or framework without a documented need. Prefer extending a well-owned module to creating a second competing implementation.
 
+## Project management
+
+Follow the [project management policy](docs/project-management.md) for issue scope, ownership, priority, native Projects, milestones and delivery traceability. Use the repository issue forms and PR template; preserve the distinction between an implementation PR and completion of an umbrella issue.
+
 ## Branches, commits and review
 
 - Develop from the current `main` on a short-lived, narrowly scoped branch (trunk-based development). Do not commit directly to `main`.

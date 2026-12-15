@@ -14,6 +14,7 @@ const requiredDocuments = [
 const additionalContractDocuments = [
   'docs/rust-core-contract.md',
   'docs/maintenance-inventory.md',
+  'docs/project-management.md',
 ];
 const errors = [];
 const requiredCommands = ['dev', 'bundle', 'lint:css', 'test', 'test:ui'];
@@ -110,6 +111,22 @@ if (!standardsWorkflow.includes('run: bash scripts/validate.sh standards') ||
     !validation.includes('node scripts/check-repository-standards.mjs') ||
     !standardsWorkflow.includes('PR_TITLE:')) {
   errors.push('Repository-standards CI must run this gate with the PR title');
+}
+
+// Guard the presence of the native GitHub workflow entry points without a new dependency.
+for (const filename of [
+  '.github/ISSUE_TEMPLATE/bug.yml',
+  '.github/ISSUE_TEMPLATE/feature.yml',
+  '.github/ISSUE_TEMPLATE/maintenance.yml',
+  '.github/ISSUE_TEMPLATE/config.yml',
+  '.github/pull_request_template.md',
+]) {
+  if (!existsSync(filename) || !readFileSync(filename, 'utf8').trim()) {
+    errors.push('Missing project management template: ' + filename);
+  }
+}
+if (!readFileSync('CONTRIBUTING.md', 'utf8').includes('docs/project-management.md')) {
+  errors.push('CONTRIBUTING.md must link the project management policy');
 }
 
 const title = process.env.PR_TITLE ?? '';
