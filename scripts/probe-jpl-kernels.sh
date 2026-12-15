@@ -24,8 +24,11 @@ python -m venv "$work/venv"
 (cd rust && cargo test --locked -p astra-core --features jpl-apparent-probe)
 (cd rust && cargo build --locked -p astra-core --release --target wasm32-unknown-unknown --features jpl-apparent-probe)
 (cd rust && cargo run --quiet --locked --release --example jpl_apparent_probe --features jpl-apparent-probe -- "$work/de442s.bsp") > "$work/apparent.csv"
+(cd rust && cargo run --quiet --locked --release --example jpl_apparent_probe --features jpl-apparent-probe -- "$work/de440s.bsp") > "$work/apparent-de440.csv"
 "$work/venv/bin/python" -m pip install --disable-pip-version-check pyerfa==2.0.1.5
 "$work/venv/bin/python" scripts/check-jpl-apparent.py "$work/de442s.bsp" "$work/apparent.csv"
+"$work/venv/bin/python" scripts/check-jpl-apparent.py "$work/de440s.bsp" "$work/apparent-de440.csv"
+"$work/venv/bin/python" scripts/check-jpl-horizons-fixture.py "$work/apparent-de440.csv" "$work/apparent.csv" "$work/horizons-control.csv"
 
 # Explicitly bracketed research events, not a calendar discovery API.
 (cd rust && cargo run --quiet --locked --release --example jpl_event_probe --features jpl-apparent-probe -- "$work/de442s.bsp") > "$work/events.csv"
@@ -40,5 +43,7 @@ if [[ -n "${ASTRA_JPL_EVIDENCE_DIR:-}" ]]; then
   wc -c "$work/"*.bsp rust/target/wasm32-unknown-unknown/release/astra_core.wasm | tee "$ASTRA_JPL_EVIDENCE_DIR/sizes.txt"
   /usr/bin/time -v rust/target/release/examples/jpl_apparent_probe "$work/de442s.bsp" > /dev/null 2> "$ASTRA_JPL_EVIDENCE_DIR/native-resources.txt"
   cat "$ASTRA_JPL_EVIDENCE_DIR/native-resources.txt"
-  "$work/venv/bin/python" scripts/check-jpl-horizons.py "$work/apparent.csv" "$ASTRA_JPL_EVIDENCE_DIR/horizons"
+  if [[ "${ASTRA_JPL_REFRESH_HORIZONS:-0}" == 1 ]]; then
+    "$work/venv/bin/python" scripts/check-jpl-horizons.py "$work/apparent.csv" "$ASTRA_JPL_EVIDENCE_DIR/horizons"
+  fi
 fi

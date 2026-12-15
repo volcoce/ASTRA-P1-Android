@@ -191,3 +191,43 @@ NAIF permits redistribution of its unmodified kernels
 requires acknowledgment and preservation of applicable terms
 ([IAU terms](https://www.iausofa.org/terms-and-conditions)); verify the exact
 sofars 0.6.1 source/license before redistribution.
+
+### Independent Horizons acquisition and model attribution
+
+Run [49605827453](https://github.com/volcoce/Astra/actions/runs/49605827453)
+retrieved all 90 positions. The archived response headers identify DE441
+for every target and the Earth center. Raw matched-frame DE442 versus DE441
+**failed** the 0.1 arcsec screen: maxima 0.318442 arcsec longitude for Uranus
+barycenter and 0.101962 arcsec for Neptune barycenter. This result is retained,
+not silently rounded or marked pass. Raw 31 also differs by frame convention.
+JPL's [DE440/DE441 paper](https://ssd.jpl.nasa.gov/doc/de440_de441.html)
+describes the common fit and different lunar core damping, while
+[DE442 technical comments](https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de442_tech-comments.txt)
+identify the Uranus barycenter update and additional ranging observations.
+
+Freeze the actual quantity 31/45 rows and request metadata in
+`tests/fixtures/jpl-horizons-de441.csv` and its provenance JSON (raw
+responses in the original Actions artifact). The reproducible offline
+comparison retains the original 0.1 arcsec gate on the DE440/DE441
+model-family control, reports the unadjusted DE442/DE441 failure and the
+DE442–DE440 model shift separately, and reruns the same-kernel numerical
+oracle for both kernels. This is a new control to distinguish model
+differences from implementation error, **not** a new, looser DE442
+absolute-accuracy tolerance. A DE442-specific independent external
+reference or quantified model uncertainty remains a separate acceptance item.
+The live acquisition command is opt-in via ASTRA_JPL_REFRESH_HORIZONS=1
+with an evidence directory; it retains the original cross-model screen.
+
+All eight bracketed roots passed CSPICE/ERFA on the first successful
+event run (max 0.000392318 s); current USNO phase residuals were −5.479,
++23.562, +28.727, +24.516 s. Historical residuals remain reported,
+including −96.438 and −91.273 s. Native host probe 3,220 positions:
+0.17 s elapsed, 34,680 KiB peak RSS, single measurement; DE442s
+32,701,440 bytes. Exported baseline ABI WASM size 24,506 bytes is
+not the size of a reachable JPL provider. No physical device claim.
+
+Exact [sofars 0.6.1 LICENSE](https://docs.rs/crate/sofars/0.6.1/source/LICENSE)
+reviewed: MIT (Astro XAO 2025) plus IAU SOFA terms (2023), not MIT alone.
+Any distribution incorporating it must preserve the applicable license
+and notices, acknowledge the derived routines and avoid implying SOFA
+endorsement. No new license or kernel distributed in this PR.
