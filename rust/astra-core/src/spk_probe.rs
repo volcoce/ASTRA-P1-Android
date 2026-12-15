@@ -179,15 +179,10 @@ impl<'a> Kernel<'a> {
         if self.int(add_index(p, 24)?)? != 1 || self.int(add_index(p, 28)?)? != 2 {
             return Err(SpkError::Unsupported);
         }
-        let first = usize::try_from(self.int(add_index(p, 32)?)?)
-            .map_err(|_| SpkError::Format)?;
-        let final_word = usize::try_from(self.int(add_index(p, 36)?)?)
-            .map_err(|_| SpkError::Format)?;
-        if start > end
-            || first == 0
-            || final_word >= free
-            || final_word < add_index(first, 6)?
-        {
+        let first = usize::try_from(self.int(add_index(p, 32)?)?).map_err(|_| SpkError::Format)?;
+        let final_word =
+            usize::try_from(self.int(add_index(p, 36)?)?).map_err(|_| SpkError::Format)?;
+        if start > end || first == 0 || final_word >= free || final_word < add_index(first, 6)? {
             return Err(SpkError::Format);
         }
         let initial = self.word(sub_index(final_word, 3)?)?;
@@ -200,8 +195,7 @@ impl<'a> Kernel<'a> {
             || record_size < 5
             || sub_index(record_size, 2)? % 3 != 0
             || count == 0
-            || record_size.checked_mul(count)
-                != Some(sub_index(sub_index(final_word, first)?, 3)?)
+            || record_size.checked_mul(count) != Some(sub_index(sub_index(final_word, first)?, 3)?)
             || !directory_end.is_finite()
             || start < initial
             || end > directory_end
@@ -523,7 +517,8 @@ mod tests {
     }
 
     #[test]
-    fn rejects_nonfinite_directory_and_state_arithmetic() -> Result<(), Box<dyn std::error::Error>> {
+    fn rejects_nonfinite_directory_and_state_arithmetic() -> Result<(), Box<dyn std::error::Error>>
+    {
         let mut b = fixture()?;
         for offset in [1048, 1056, 3160, 3168] {
             overwrite(&mut b, offset, 1e308_f64.to_le_bytes())?;
@@ -554,7 +549,8 @@ mod tests {
     }
 
     #[test]
-    fn deterministic_single_bit_corruption_and_truncation() -> Result<(), Box<dyn std::error::Error>> {
+    fn deterministic_single_bit_corruption_and_truncation() -> Result<(), Box<dyn std::error::Error>>
+    {
         let original = fixture()?;
         let mut mutated = original.clone();
         let mut attempts = 0_u32;
@@ -583,5 +579,4 @@ mod tests {
         }
         Ok(())
     }
-
 }
