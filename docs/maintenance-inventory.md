@@ -52,3 +52,27 @@ The remaining branch, `diagnostic/b6-chromium141-compositor`, had five commits o
 ## Planet label consolidation follow-up
 
 The UI now consumes the existing browser engine `BODY_FR` dictionary. The synthetic browser fixture supplies the same contract; a runtime test pins the ten labels and their order. CI and strict B6 evidence are pending review.
+
+## Current disposition — 2026-12-15
+
+Rechecked against main [9b47f06](https://github.com/volcoce/Astra/commit/9b47f06e37e9ab470cd6fb4e2b55dd3e8f922f9c). The original snapshot above is historical, not a pending task list. No application behavior, CSS baseline, or dependency version is changed by this reconciliation.
+
+| Finding | Disposition and evidence |
+| --- | --- |
+| Unused bindings and discarded rendering | Addressed in [#25](https://github.com/volcoce/Astra/pull/25); retain the original audit as evidence. |
+| Body order and aspect definitions; planet labels | Consolidated in [#27](https://github.com/volcoce/Astra/pull/27) and [#29](https://github.com/volcoce/Astra/pull/29); engine catalog tests and browser checks remain in CI. |
+| Unlocked npm installation | Addressed in [#26](https://github.com/volcoce/Astra/pull/26); the shared validation script now owns current-version validation. |
+| Direct dependencies | The five direct npm dependencies listed above remain in package.json at exact versions. Android retains AndroidX WebKit and now includes JUnit 4.13.2 for the actual native JVM test introduced by [#32](https://github.com/volcoce/Astra/pull/32). Rust has no external crate dependency. No unsupported dependency removal proposed. |
+| Engine exports | Retain contract exports pending explicit API migration; no consumer in the original snapshot is not proof of dead public API. |
+| Tracked files | Recursive Git tree contains 154 tracked blobs with 154 distinct blob IDs; this checks exact byte duplicates, not semantic redundancy. Retain the web manifest (served MIME type supported by the dev server; external consumers not established) and historical CSS tooling. |
+| CSS residuals and B2 delta | Disposition recorded in [the historical validation report](css-b6-validation.md#historical-evidence-disposition-2026-12-15-issue-36); 172 residuals retained, including 20 uncertain. No deletion based solely on coverage. |
+| Documentation and boundaries | [#30](https://github.com/volcoce/Astra/pull/30) and [#31](https://github.com/volcoce/Astra/pull/31) added documentation checks and engine dependency/cycle tests. See [ARCHITECTURE.md](../ARCHITECTURE.md) for limits. |
+| Historical branch references | Current Rust workflow triggers only on main and manual dispatch, not the former foundation branch. |
+
+### Branch inventory
+
+Before this documentation change, 18 non-default branches existed. Sixteen current tips exactly matched merged PR heads (#6–#21); they are archive/delete candidates after owner review, not evidence that every commit is ancestral to main after squash merging. Retain diagnostic/b6-chromium141-compositor (no matching merged PR head; separate diagnostic history) and validation/independent-reproduction (no matching merged PR head; reproducibility helper). No branches deleted. Do not remove independent evidence or a branch still in use.
+
+The ruleset [Protect main](https://github.com/volcoce/Astra/rules/29527320) was checked active: default branch, no bypass actors, squash PRs, resolved review threads, linear history, deletion and force-push protection, strict required checks debug, rust-core and repository-standards. The three post-merge workflows at the reviewed revision passed. Required approving review count is zero; human review is a documented policy, not an enforced second-person approval. No settings changed.
+
+This is a bounded inventory and disposition review, not a proof of complete dead-code absence. The original ESLint scan was not rerun here. Future removals require fresh consumer and behavior evidence. Physical-device validation and UI accessibility remediation are tracked separately in #37 and #42.
