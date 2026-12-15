@@ -21,6 +21,12 @@ def residual(kind, first, second, degrees, tt):
 spice.furnsh(sys.argv[1])
 count = 0
 maximum = 0.0
+phase_reference = {}
+with open('tests/fixtures/jpl-usno-phases-2026.csv', newline='', encoding='utf-8') as file:
+    for row in csv.DictReader(file):
+        # 2026 confirmed TT-UTC = 69.184 s. This does not extrapolate future UTC.
+        phase_reference[row['name']] = (int(row['unix_ms'])-946728000000)/1000+69.184
+phase_failures = []
 with open(sys.argv[2], newline='', encoding='utf-8') as file:
     for name, kind, a, b, d, center, start, end, root, lo, hi, value in csv.reader(file):
         a, b, d = int(a), int(b), float(d)
@@ -54,8 +60,11 @@ with open(sys.argv[2], newline='', encoding='utf-8') as file:
         limit = 0.1 if kind == 'station' else 0.01
         if error > limit or abs(f(root)) > 1e-6:
             raise ValueError(f'{name}: root error {error:.9f} s, residual {f(root):.12g}')
-        if name in ('full-moon','last-quarter','new-moon','first-quarter') and abs(root-center)>90:
-            raise ValueError(f'{name}: exceeds 90 s published DE405 phase screening tolerance')
+        if name in phase_reference:
+            current_delta = root-phase_reference[name]
+            print(f'{name}: historical phase fixture delta {root-center:.3f} s; current USNO delta {current_delta:.3f} s')
+            if abs(current_delta)>90:
+                phase_failures.append((name,current_delta))
         maximum = max(maximum,error)
         count += 1
         print(f'{name}: reference delta {error:.9f} s; center delta {root-center:.3f} s; bracket {hi-lo:.9f} s')
@@ -63,3 +72,5 @@ if count != 8:
     raise ValueError(f'expected eight roots, got {count}')
 print(f'JPL event roots: {count}; maximum same-convention difference {maximum:.9f} s')
 spice.kclear()
+if phase_failures:
+    raise ValueError(f'current USNO phase screening failures (>90 s): {phase_failures}')

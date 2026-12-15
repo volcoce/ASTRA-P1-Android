@@ -29,12 +29,14 @@ python -m venv "$work/venv"
 
 # Explicitly bracketed research events, not a calendar discovery API.
 (cd rust && cargo run --quiet --locked --release --example jpl_event_probe --features jpl-apparent-probe -- "$work/de442s.bsp") > "$work/events.csv"
+if [[ -n "${ASTRA_JPL_EVIDENCE_DIR:-}" ]]; then
+  mkdir -p "$ASTRA_JPL_EVIDENCE_DIR"
+  cp "$work/"*.csv "$ASTRA_JPL_EVIDENCE_DIR/"
+fi
 "$work/venv/bin/python" scripts/check-jpl-events.py "$work/de442s.bsp" "$work/events.csv"
 
 # Research-only host resource measurements; no APK or device claim.
 if [[ -n "${ASTRA_JPL_EVIDENCE_DIR:-}" ]]; then
-  mkdir -p "$ASTRA_JPL_EVIDENCE_DIR"
-  cp "$work/"*.csv "$ASTRA_JPL_EVIDENCE_DIR/"
   wc -c "$work/"*.bsp rust/target/wasm32-unknown-unknown/release/astra_core.wasm | tee "$ASTRA_JPL_EVIDENCE_DIR/sizes.txt"
   /usr/bin/time -v rust/target/release/examples/jpl_apparent_probe "$work/de442s.bsp" > /dev/null 2> "$ASTRA_JPL_EVIDENCE_DIR/native-resources.txt"
   cat "$ASTRA_JPL_EVIDENCE_DIR/native-resources.txt"

@@ -162,7 +162,7 @@ The experimental event API refines one explicitly isolated sign-changing TT
 bracket, with <= 1 ms bracket width and <= 1e-6 degree residual (degree/day
 for stations). The station convention is a centered 120 s finite difference.
 Eight synthetic brackets cover four lunar phases (existing published DE405
-minute-rounded references, 90 s screening limit), an ingress, two oriented
+minute-rounded references, retained as historical diagnostics), an ingress, two oriented
 orb boundaries, and a Mercury station. Independent CSPICE/ERFA bisection
 uses 0.01 s comparison tolerance (0.1 s for station); sampling the bracket
 does not prove uniqueness. This is not exhaustive discovery of contacts,
@@ -170,3 +170,24 @@ grazing roots, stations or transit windows, and TT is not civil UTC.
 Host resource evidence is diagnostic only: kernel and WASM sizes, native
 elapsed time and peak RSS for the 3,220-position probe. Galaxy A15 benchmarks
 remain #54; APK distribution and SOFA license review remain open.
+
+### Current independent lunar-phase reference
+
+The initial 90 s historical phase screen failed on the last quarter on
+2026-01-10. This was not a same-kernel root solver failure. The current
+[USNO 2026 phase table](https://aa.usno.navy.mil/calculated/moon/phases?year=2026)
+(retrieved 2026-12-15) gives Jan 3 10:03, Jan 10 15:48, Mar 19 01:23,
+Jun 21 21:55 UTC, differing by one or two minutes from the older fixture.
+Preserve the older fixture unchanged and report both residuals. The separate
+USNO fixture uses the same predeclared 90 s threshold for the current
+minute-rounded source, with no change to the original analytical regression
+tests or the same-kernel millisecond tolerances. The old screen failure
+remains recorded; no claim that the old reference agrees within 90 s.
+
+The WASM file size describes the existing exported ABI build, which may
+eliminate unexported JPL functions; it is not the final provider WASM size.
+NAIF permits redistribution of its unmodified kernels
+([rules](https://naif.jpl.nasa.gov/naif/rules.html)). SOFA-derived software
+requires acknowledgment and preservation of applicable terms
+([IAU terms](https://www.iausofa.org/terms-and-conditions)); verify the exact
+sofars 0.6.1 source/license before redistribution.
