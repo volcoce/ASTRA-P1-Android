@@ -19,11 +19,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .sample(at, Policy::AllowPrediction)
                 .map_err(|e| format!("{e:?}"))?;
             let orientation = Orientation::from_sample(sample).map_err(|e| format!("{e:?}"))?;
+            let corrected = orientation
+                .with_celestial_pole_offsets()
+                .map_err(|e| format!("{e:?}"))?;
+            if !corrected.celestial_pole_offsets_applied() {
+                return Err("pole offsets not applied".into());
+            }
             for (lat, lon) in [(0.0, 0.0), (48.0, 2.0), (-33.0, 151.0)] {
                 let location = GeoPosition::new(lat, lon)?;
                 let horizontal = orientation
                     .horizontal([0.3, -0.5, 0.8], location)
                     .map_err(|e| format!("{e:?}"))?;
+                let corrected_horizontal = corrected
+                    .horizontal([0.3, -0.5, 0.8], location)
+                    .map_err(|e| format!("{e:?}"))?;
+                let corrected_azimuth = corrected_horizontal
+                    .azimuth_deg
+                    .ok_or("undefined corrected azimuth")?;
+                let corrected_matrix = corrected
+                    .celestial_to_terrestrial()
+                    .into_iter()
+                    .flatten()
+                    .map(|v| format!("{v:.15}"))
+                    .collect::<Vec<_>>()
+                    .join(",");
                 let angles = orientation
                     .nominal_angles(location)
                     .map_err(|e| format!("{e:?}"))?;
@@ -40,7 +59,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let azimuth = horizontal.azimuth_deg.ok_or("undefined azimuth")?;
                 let cusps = angles.equal_cusps_deg.map(|v| format!("{v:.12}")).join(",");
                 println!(
-                    "{day},{ms},{lat},{lon},{:.12},{:.12},{:.12},{:.12},{uncertainty},{matrix},{azimuth:.12},{:.12},{:.12},{:.12},{:.12},{cusps}",
+                    "{day},{ms},{lat},{lon},{:.12},{:.12},{:.12},{:.12},{uncertainty},{matrix},{azimuth:.12},{:.12},{:.12},{:.12},{:.12},{cusps},{corrected_matrix},{corrected_azimuth:.12},{:.12}",
                     orientation.era_deg,
                     orientation.gmst_deg,
                     orientation.gast_deg,
@@ -48,7 +67,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     horizontal.altitude_deg,
                     angles.local_sidereal_deg,
                     angles.ascendant_deg,
-                    angles.midheaven_deg
+                    angles.midheaven_deg,
+                    corrected_horizontal.altitude_deg
                 );
             }
         }

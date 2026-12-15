@@ -458,3 +458,22 @@ vectors and intersects planes. Predeclared numerical gates: 1e-7 degree
 for angles and 2e-10 for matrix entries, with exact case cardinality and
 uncertainty checks. These are implementation agreement thresholds, not
 physical accuracy or certification. Results pending CI.
+
+### Explicit celestial pole offsets
+
+On research head 73b65d2 the nominal geometry oracle passed 36/36 cases
+(maximum angular difference 1.05205799628e-9 degree; matrix entry difference
+8.74664229933e-12). Both Rust and JPL gates passed. The new explicit
+`with_celestial_pole_offsets` operation retains the nominal model separately,
+requires both dX and dY, adds the Bulletin A milliarcsecond corrections to
+model CIP X/Y in radians, and retains model CIO locator s, following the CIO
+method in IERS Conventions (2010), section 5.10
+(https://iers-conventions.obspm.fr/content/tn36.pdf). The corrected rotation
+is assembled using c2ixys, era00, sp00, pom00 and c2tcio. Missing offsets are
+not zero-filled. Corrected horizontal directions are geometric only; nominal
+GAST, true obliquity, ASC/MC and equal cusps are deliberately unchanged.
+The original sample preserves prediction flags and source errors; no total
+physical uncertainty bound is asserted. The oracle checks all 36 corrected
+matrices and horizontal directions separately, including nonzero correction,
+with the unchanged numerical thresholds. Results pending CI. A fully
+corrected local meridian/ecliptic intersection and Placidus remain open.

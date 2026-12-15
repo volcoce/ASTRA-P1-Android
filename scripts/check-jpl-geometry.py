@@ -38,9 +38,9 @@ with open(sys.argv[2]) as f:
 expected_cases = {(d, t, lat, lon) for d in DAYS for t in TIMES for lat, lon in SITES}
 assert len(results) == len(expected_cases)
 seen = set()
-max_angle = max_matrix = 0.
+max_angle = max_matrix = max_corrected_angle = max_corrected_matrix = 0.
 for row in results:
-    assert len(row) == 35, row
+    assert len(row) == 46, row
     day, ms = map(int, row[:2])
     lat, lon = map(float, row[2:4])
     key = day, ms, lat, lon
@@ -100,6 +100,28 @@ for row in results:
         max_angle = max(max_angle, angle(actual, ref))
     for k, actual in enumerate(map(float, row[23:35])):
         max_angle = max(max_angle, angle(actual, direction_angle(asc)+30*k))
+    # CIO method: use model s, add measured/predicted dX,dY in radians.
+    dx, dy = [float(left[i])+f*(float(right[i])-float(left[i])) for i in (10, 12)]
+    cx, cy, cio = erfa.xys06a(*tt)
+    rc2i = erfa.c2ixys(cx+math.radians(dx/3600000), cy+math.radians(dy/3600000), cio)
+    rpom = erfa.pom00(math.radians(xp/3600), math.radians(yp/3600), erfa.sp00(*tt))
+    expected_corrected = erfa.c2tcio(rc2i, erfa.era00(*ut), rpom)
+    actual_corrected = np.array(row[35:44], dtype=float).reshape(3, 3)
+    error = float(np.max(np.abs(actual_corrected-expected_corrected)))
+    assert math.isfinite(error) and error <= MATRIX_TOL, (key, error)
+    assert np.max(np.abs(actual_corrected @ actual_corrected.T-np.eye(3))) < 1e-12
+    assert np.max(np.abs(actual_corrected-actual_matrix)) > 1e-10, key
+    max_corrected_matrix = max(max_corrected_matrix, error)
+    v = expected_corrected @ np.array([.3, -.5, .8])
+    e, n, u = (v @ axis for axis in (east, north, up))
+    for actual, ref in zip(map(float, row[44:46]),
+                           (math.degrees(math.atan2(e, n)),
+                            math.degrees(math.atan2(u, math.hypot(e, n))))):
+        max_corrected_angle = max(max_corrected_angle, angle(actual, ref))
 assert seen == expected_cases
 print(f"JPL Earth geometry: {len(seen)}/{len(expected_cases)} cases PASS; "
       f"max angular delta {max_angle:.12g} deg; matrix delta {max_matrix:.12g}")
+
+print(f"JPL celestial pole offsets: {len(seen)}/{len(expected_cases)} cases PASS; "
+      f"max angular delta {max_corrected_angle:.12g} deg; "
+      f"matrix delta {max_corrected_matrix:.12g}")
