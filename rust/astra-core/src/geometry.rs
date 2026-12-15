@@ -51,6 +51,9 @@ fn bisect(fn_value: impl Fn(f64) -> f64, first: f64, last: f64) -> Option<f64> {
 }
 
 /// GAST is supplied by the existing ephemeris provider, in hours.
+///
+/// # Errors
+/// Returns an error for invalid sidereal time or a location at a geographic pole.
 pub fn tropical_houses(
     birth: BirthTime,
     location: GeoPosition,
@@ -85,7 +88,8 @@ pub fn tropical_houses(
     let fallback = || TropicalHouses {
         ascendant: asc,
         midheaven: mc,
-        cusps: std::array::from_fn(|i| norm(asc + 30.0 * i as f64)),
+        cusps: [0_u8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+            .map(|i| norm(asc + 30.0 * f64::from(i))),
         system: HouseSystem::Equal,
         polar_fallback: true,
     };
@@ -96,13 +100,9 @@ pub fn tropical_houses(
         return Ok(Some(fallback()));
     }
     let ra0 = equatorial(mc, eps).0;
-    let mut cusps = [0.0; 12];
-    cusps[0] = asc;
-    cusps[3] = norm(ic);
-    cusps[6] = norm(desc);
-    cusps[9] = mc;
+    let mut cusps = [asc, 0.0, 0.0, norm(ic), 0.0, 0.0, norm(desc), 0.0, 0.0, mc, 0.0, 0.0];
     for (house, start, finish) in [
-        (11, mc, first),
+        (11_usize, mc, first),
         (12, mc, first),
         (2, first, ic),
         (3, first, ic),
@@ -124,14 +124,17 @@ pub fn tropical_houses(
                 6 => -180.0 - 2.0 * (180.0 - semi) / 3.0,
                 8 => -360.0 + 2.0 * semi / 3.0,
                 9 => -360.0 + semi / 3.0,
-                _ => unreachable!(),
+                _ => return f64::NAN,
             };
             -norm(ra - ra0) - target
         };
         let Some(cusp) = bisect(equation, start, finish) else {
             return Ok(Some(fallback()));
         };
-        cusps[house - 1] = cusp;
+        let Some(slot) = house.checked_sub(1).and_then(|index| cusps.get_mut(index)) else {
+            return Ok(Some(fallback()));
+        };
+        *slot = cusp;
     }
     Ok(Some(TropicalHouses {
         ascendant: asc,
@@ -180,7 +183,11 @@ pub extern "C" fn astra_tropical_house_value(
     match field {
         0 => houses.ascendant,
         1 => houses.midheaven,
-        2..=13 => houses.cusps[(field - 2) as usize],
+        2..=13 => field
+            .checked_sub(2)
+            .and_then(|index| usize::try_from(index).ok())
+            .and_then(|index| houses.cusps.get(index).copied())
+            .unwrap_or(f64::NAN),
         14 => {
             if houses.polar_fallback {
                 1.0

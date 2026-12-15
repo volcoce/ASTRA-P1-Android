@@ -37,27 +37,34 @@ fn divide(ascendant: f64, system: HouseSystem) -> Result<[f64; 12], HouseError> 
         HouseSystem::Whole => (normalize_angle(ascendant) / 30.0).floor() * 30.0,
         HouseSystem::Placidus => return Err(HouseError::UnsupportedSystem),
     };
-    Ok(std::array::from_fn(|i| {
-        normalize_angle(start + 30.0 * i as f64)
-    }))
+    Ok([0_u8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+        .map(|i| normalize_angle(start + 30.0 * f64::from(i))))
 }
 
 fn locate_house(longitude: f64, cusps: &[f64; 12]) -> Option<u8> {
-    for (i, cusp) in cusps.iter().enumerate() {
+    for ((cusp, next), house) in cusps
+        .iter()
+        .zip(cusps.iter().cycle().skip(1))
+        .zip(1_u8..=12)
+    {
         let start = normalize_angle(*cusp);
-        let end = normalize_angle(cusps[(i + 1) % 12]);
+        let end = normalize_angle(*next);
         let distance = normalize_angle(longitude - start);
         let width = normalize_angle(end - start);
         // Keep the legacy first-match rule, including coincident cusps.
         if distance < width || (width == 0.0 && distance == 0.0) {
-            return Some(i as u8 + 1);
+            return Some(house);
         }
     }
     None
 }
 
 /// The angles must refer to the same zodiac as the positions to be assigned.
+///
 /// Unknown birth time never enables houses. Placidus is a separate R2.3 lot.
+///
+/// # Errors
+/// Returns `UnsupportedSystem` if Placidus is requested for a known birth time.
 pub fn select_house_division(
     birth: BirthTime,
     ascendant: Longitude,
@@ -100,10 +107,11 @@ pub extern "C" fn astra_house_cusp(ascendant: f64, system: u32, house: u32) -> f
     let Some(cusps) = test_division(ascendant, system) else {
         return f64::NAN;
     };
-    if !(1..=12).contains(&house) {
-        return f64::NAN;
-    }
-    cusps[(house - 1) as usize]
+    house
+        .checked_sub(1)
+        .and_then(|index| usize::try_from(index).ok())
+        .and_then(|index| cusps.get(index).copied())
+        .unwrap_or(f64::NAN)
 }
 
 #[expect(

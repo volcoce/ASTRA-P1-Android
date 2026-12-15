@@ -54,6 +54,10 @@ pub enum AspectError {
 pub struct OrbLimit(f64);
 
 impl OrbLimit {
+    /// Constructs a maximum orb.
+    ///
+    /// # Errors
+    /// Returns `InvalidOrb` for negative or nonfinite values.
     pub fn new(degrees: f64) -> Result<Self, AspectError> {
         if !degrees.is_finite() || degrees < 0.0 {
             return Err(AspectError::InvalidOrb);
@@ -91,15 +95,12 @@ fn match_raw(first: f64, second: f64, limit: OrbLimit) -> Result<Option<AspectMa
     }))
 }
 
-#[expect(
-    clippy::expect_used,
-    reason = "Validated Longitude inputs guarantee a finite separation"
-)]
 #[must_use]
 pub fn match_aspect(first: Longitude, second: Longitude, limit: OrbLimit) -> Option<AspectMatch> {
     // Validated longitudes are finite and bounded.
     match_raw(first.degrees(), second.degrees(), limit)
-        .expect("validated longitudes have finite separation")
+        .ok()
+        .flatten()
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -110,14 +111,18 @@ pub struct NatalAspect {
 }
 
 /// Input order defines pair order, as in the legacy object iteration.
+///
 /// Missing bodies are omitted by the caller. Unknown birth time excludes Moon.
+///
+/// # Errors
+/// Returns `DuplicateBody` if a body appears more than once.
 pub fn natal_aspects(
     positions: &[(Body, Longitude)],
     birth: BirthTime,
     limit: OrbLimit,
 ) -> Result<Vec<NatalAspect>, AspectError> {
     for (i, (body, _)) in positions.iter().enumerate() {
-        if positions[..i].iter().any(|(other, _)| other == body) {
+        if positions.iter().take(i).any(|(other, _)| other == body) {
             return Err(AspectError::DuplicateBody);
         }
     }
@@ -126,7 +131,7 @@ pub fn natal_aspects(
         if !birth.allows_natal_contact(first) {
             continue;
         }
-        for &(second, y) in &positions[i + 1..] {
+        for &(second, y) in positions.iter().skip(i).skip(1) {
             if !birth.allows_natal_contact(second) {
                 continue;
             }
