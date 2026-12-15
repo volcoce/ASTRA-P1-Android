@@ -215,7 +215,7 @@ mod tests {
     }
 
     #[test]
-    fn stable_pair_order_and_unknown_birth_time() -> Result<(), String> {
+    fn stable_pair_order_and_unknown_birth_time() -> Result<(), Box<dyn std::error::Error>> {
         let positions = [
             (Body::Sun, lon(0.0)?),
             (Body::Moon, lon(60.0)?),
@@ -224,9 +224,10 @@ mod tests {
         ];
         let limit = OrbLimit::new(5.0).map_err(|error| format!("{error:?}"))?;
         let instant = UtcInstant::new(0).map_err(|error| format!("{error:?}"))?;
-        let known = natal_aspects(&positions, BirthTime::Known(instant), limit).map_err(|error| format!("{error:?}"))?;
+        let known = natal_aspects(&positions, BirthTime::Known(instant), limit)
+            .map_err(|error| format!("{error:?}"))?;
         let pairs: Vec<_> = known.iter().map(|a| (a.first, a.second)).collect();
-        assert_eq!(
+        check_eq!(
             pairs,
             vec![
                 (Body::Sun, Body::Moon),
@@ -237,13 +238,13 @@ mod tests {
                 (Body::Mars, Body::Venus),
             ]
         );
-        let unknown =
-            natal_aspects(&positions, BirthTime::EstimatedLocalNoon(instant), limit).map_err(|error| format!("{error:?}"))?;
-        assert_eq!(unknown.len(), 3);
-        assert!(unknown
+        let unknown = natal_aspects(&positions, BirthTime::EstimatedLocalNoon(instant), limit)
+            .map_err(|error| format!("{error:?}"))?;
+        check_eq!(unknown.len(), 3);
+        check!(unknown
             .iter()
             .all(|a| a.first != Body::Moon && a.second != Body::Moon));
-        assert_eq!(
+        check_eq!(
             natal_aspects(
                 &[(Body::Sun, lon(0.0)?), (Body::Sun, lon(0.0)?)],
                 BirthTime::Known(instant),

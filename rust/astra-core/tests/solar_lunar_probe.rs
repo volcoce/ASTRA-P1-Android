@@ -1,3 +1,6 @@
+#[macro_use]
+mod support;
+
 use astra_core::angular_distance;
 use astra_core::contract::UtcInstant;
 use astra_core::ephemeris_probe::{
@@ -32,11 +35,11 @@ fn independent_de405_longitude_sample() -> Result<(), Box<dyn Error>> {
         let lunar_error = angular_distance(moon, lunar.parse()?) * 3600.0;
         max_solar = max_solar.max(solar_error);
         max_lunar = max_lunar.max(lunar_error);
-        assert!(solar_error <= POSITION_ARCSEC, "{date} solar error");
-        assert!(lunar_error <= POSITION_ARCSEC, "{date} lunar error");
+        check!(solar_error <= POSITION_ARCSEC, "{date} solar error");
+        check!(lunar_error <= POSITION_ARCSEC, "{date} lunar error");
         count = count.checked_add(1).ok_or("fixture count overflow")?;
     }
-    assert_eq!(count, 8);
+    check_eq!(count, 8);
     println!("DE405 maxima: Sun {max_solar:.6} arcsec, Moon {max_lunar:.6} arcsec");
     Ok(())
 }
@@ -52,10 +55,10 @@ fn independent_phase_angle_sample() -> Result<(), Box<dyn Error>> {
         let phase = lunar_phase_angle(at)?.degrees();
         let error = angular_distance(phase, expected.parse()?) * 3600.0;
         max_phase = max_phase.max(error);
-        assert!(error <= PHASE_ARCSEC, "{date} phase error");
+        check!(error <= PHASE_ARCSEC, "{date} phase error");
         count = count.checked_add(1).ok_or("fixture count overflow")?;
     }
-    assert_eq!(count, 4);
+    check_eq!(count, 4);
     println!("DE405 maximum phase residual: {max_phase:.6} arcsec");
     Ok(())
 }
@@ -67,29 +70,40 @@ fn legacy_longitude_and_phase_parity() -> Result<(), Box<dyn Error>> {
     for line in csv.lines().skip(1) {
         let [date, millis, solar, lunar, phase] = row(line)?;
         let at = UtcInstant::new(millis.parse()?)?;
-        let calculated = [sun_longitude(at)?, moon_longitude(at)?, lunar_phase_angle(at)?];
+        let calculated = [
+            sun_longitude(at)?,
+            moon_longitude(at)?,
+            lunar_phase_angle(at)?,
+        ];
         for (angle, expected) in calculated.into_iter().zip([solar, lunar, phase]) {
-            assert!((0.0..360.0).contains(&angle.degrees()));
+            check!((0.0..360.0).contains(&angle.degrees()));
             let error = angular_distance(angle.degrees(), expected.parse()?);
-            assert!(error <= PARITY_DEG, "{date}: error {error} degrees");
+            check!(error <= PARITY_DEG, "{date}: error {error} degrees");
         }
         count = count.checked_add(1).ok_or("fixture count overflow")?;
     }
-    assert_eq!(count, 12);
+    check_eq!(count, 12);
     Ok(())
 }
 
 #[test]
 fn grouped_results_match_scalar_paths() -> Result<(), Box<dyn Error>> {
-    let span = UtcInstant::MAX_MS.checked_sub(UtcInstant::MIN_MS).ok_or("fixture span")?;
+    let span = UtcInstant::MAX_MS
+        .checked_sub(UtcInstant::MIN_MS)
+        .ok_or("fixture span")?;
     for index in 0..=1024_i64 {
-        let offset = span.checked_mul(index).and_then(|n| n.checked_div(1024)).ok_or("fixture offset")?;
-        let ms = UtcInstant::MIN_MS.checked_add(offset).ok_or("fixture timestamp")?;
+        let offset = span
+            .checked_mul(index)
+            .and_then(|n| n.checked_div(1024))
+            .ok_or("fixture offset")?;
+        let ms = UtcInstant::MIN_MS
+            .checked_add(offset)
+            .ok_or("fixture timestamp")?;
         let at = UtcInstant::new(ms)?;
         let grouped = solar_lunar_position(at)?;
-        assert_eq!(grouped.sun, sun_longitude(at)?);
-        assert_eq!(grouped.moon, moon_longitude(at)?);
-        assert_eq!(grouped.phase, lunar_phase_angle(at)?);
+        check_eq!(grouped.sun, sun_longitude(at)?);
+        check_eq!(grouped.moon, moon_longitude(at)?);
+        check_eq!(grouped.phase, lunar_phase_angle(at)?);
     }
     Ok(())
 }
@@ -119,11 +133,11 @@ fn known_utc_independent_sample() -> Result<(), Box<dyn Error>> {
             let new_error = angular_distance(new.degrees(), reference) * 3600.0;
             *legacy_max = legacy_max.max(old_error);
             *known_max = known_max.max(new_error);
-            assert!(new_error <= POSITION_ARCSEC, "{date} body {index}");
+            check!(new_error <= POSITION_ARCSEC, "{date} body {index}");
         }
         count = count.checked_add(1).ok_or("fixture count overflow")?;
     }
-    assert_eq!(count, 8);
+    check_eq!(count, 8);
     println!("UTC/TT sample maxima arcsec: legacy {max_legacy:?}, known UTC {max_known:?}");
     Ok(())
 }
@@ -131,7 +145,7 @@ fn known_utc_independent_sample() -> Result<(), Box<dyn Error>> {
 #[test]
 fn known_utc_refuses_unknown_time_conversion() -> Result<(), Box<dyn Error>> {
     for ms in [UtcInstant::MIN_MS, UtcInstant::MAX_MS] {
-        assert_eq!(solar_lunar_position_known_utc(UtcInstant::new(ms)?)?, None);
+        check_eq!(solar_lunar_position_known_utc(UtcInstant::new(ms)?)?, None);
     }
     Ok(())
 }

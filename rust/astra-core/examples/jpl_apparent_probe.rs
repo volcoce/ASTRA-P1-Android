@@ -22,9 +22,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         )?;
     }
     let start = 63_072_000_000_i64;
-    let span = 1_798_761_599_999_i64.checked_sub(start).ok_or("sample span")?;
+    let span = 1_798_761_599_999_i64
+        .checked_sub(start)
+        .ok_or("sample span")?;
     for i in 0..=64_i64 {
-        let offset = span.checked_mul(i).and_then(|n| n.checked_div(64)).ok_or("sample offset")?;
+        let offset = span
+            .checked_mul(i)
+            .and_then(|n| n.checked_div(64))
+            .ok_or("sample offset")?;
         let ms = start.checked_add(offset).ok_or("sample timestamp")?;
         let at = UtcInstant::new(ms)?;
         emit(
@@ -37,7 +42,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-fn emit(kernel: &Kernel<'_>, scale: &str, sample: i64, epoch: DynamicalEpoch) -> Result<(), Box<dyn std::error::Error>> {
+fn emit(
+    kernel: &Kernel<'_>,
+    scale: &str,
+    sample: i64,
+    epoch: DynamicalEpoch,
+) -> Result<(), Box<dyn std::error::Error>> {
     for id in [10, 301, 199, 299, 4, 5, 6, 7, 8, 9] {
         let result = apparent_position(kernel, id, epoch).map_err(|error| format!("{error:?}"))?;
         println!(

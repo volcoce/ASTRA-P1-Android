@@ -120,7 +120,7 @@ pub fn apparent_position(
     let sun = kernel.state(10, 0, et)?.position_km;
     let earth_from_sun = sub(observer.position_km, sun);
     let distance_au = norm(earth_from_sun) / AU_KM;
-    let e = unit(earth_from_sun)?;
+    let sun_direction = unit(earth_from_sun)?;
     let mut delay = 0.0;
     let mut solution = None;
     for _ in 0..12 {
@@ -138,17 +138,17 @@ pub fn apparent_position(
         delay = next;
     }
     let (body, vector, emission, delay) = solution.ok_or(ApparentError::NoConvergence)?;
-    let p = unit(vector)?;
+    let body_direction = unit(vector)?;
     let natural = if target == 10 {
-        p
+        body_direction
     } else {
-        let q = unit(sub(body, kernel.state(10, 0, emission)?.position_km))?;
+        let sun_to_body = unit(sub(body, kernel.state(10, 0, emission)?.position_km))?;
         // SOFA solar limiter, preventing singular deflection near occultation.
         ld(
             1.0,
-            p,
-            q,
-            e,
+            body_direction,
+            sun_to_body,
+            sun_direction,
             distance_au,
             1e-6 / distance_au.max(1.0).powi(2),
         )
@@ -160,10 +160,10 @@ pub fn apparent_position(
     let equator = rotate(pnm06a(JD_J2000, days), proper);
     let (_, deps) = nut06a(JD_J2000, days);
     let eps = obl06(JD_J2000, days) + deps;
-    let (s, c) = eps.sin_cos();
+    let (sin_eps, cos_eps) = eps.sin_cos();
     let [x, y, z] = equator;
-    let ecliptic_y = c * y + s * z;
-    let ecliptic_z = -s * y + c * z;
+    let ecliptic_y = cos_eps * y + sin_eps * z;
+    let ecliptic_z = -sin_eps * y + cos_eps * z;
     let longitude_deg = ecliptic_y.atan2(x).to_degrees().rem_euclid(360.0);
     let latitude_deg = ecliptic_z.atan2(x.hypot(ecliptic_y)).to_degrees();
     if !longitude_deg.is_finite() || !latitude_deg.is_finite() {
@@ -181,18 +181,17 @@ mod tests {
     use super::*;
 
     #[test]
-    #[expect(clippy::float_cmp, reason = "This test requires exact numerical equality")]
-    fn known_utc_and_explicit_tt_are_distinct_from_unknown_civil_dates() -> Result<(), String> {
+    fn known_utc_and_explicit_tt_are_distinct_from_unknown_civil_dates() -> Result<(), Box<dyn std::error::Error>> {
         let at = UtcInstant::new(946_728_000_000).map_err(|error| format!("{error:?}"))?;
         let epoch = DynamicalEpoch::from_known_utc(at).map_err(|error| format!("{error:?}"))?;
-        assert_eq!(epoch.tt_seconds, 64.184);
-        assert!((epoch.tdb_seconds - epoch.tt_seconds).abs() < 0.002);
+        check_eq!(epoch.tt_seconds, 64.184);
+        check!((epoch.tdb_seconds - epoch.tt_seconds).abs() < 0.002);
         let early = UtcInstant::new(UtcInstant::MIN_MS).map_err(|error| format!("{error:?}"))?;
-        assert!(matches!(
+        check!(matches!(
             DynamicalEpoch::from_known_utc(early),
             Err(ApparentError::UnsupportedUtc)
         ));
-        assert!(DynamicalEpoch::from_tt_seconds(f64::NAN).is_err());
+        check!(DynamicalEpoch::from_tt_seconds(f64::NAN).is_err());
         Ok(())
     }
 }
