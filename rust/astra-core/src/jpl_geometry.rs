@@ -112,6 +112,89 @@ pub fn birth_input_spread(
     site: GeoPosition,
     uncertainty: BirthUncertainty,
 ) -> Result<Option<BirthInputSpread>, GeometryError> {
+    Ok(birth_grid_spread(provider, policy, birth, site, uncertainty, false)?.map(|v| v.spread))
+}
+
+/// Combined sampled sensitivity, not a total physical uncertainty bound.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CombinedInputSpread {
+    pub spread: BirthInputSpread,
+    /// At least one trial uses endpoint error envelopes; the physical
+    /// interpolation error is unknown and excluded from this spread.
+    pub interpolated_eop: bool,
+}
+
+/// Evaluate 27 birth-input grid points times 32 published EOP error corners.
+///
+/// The EOP source magnitudes are recomputed at each trial instant.
+/// For interpolated samples use the existing maximum published endpoint
+/// error envelope as a sensitivity input only, not as interpolation error.
+/// Returns None for unknown birth inputs or any missing source magnitude.
+/// Not a confidence interval, statistical combination or continuous bound.
+///
+/// # Errors
+/// Invalid input width, unavailable EOP or invalid nominal/trial geometry.
+pub fn combined_input_spread(
+    provider: &Provider<'_>,
+    policy: Policy,
+    birth: BirthTime,
+    site: GeoPosition,
+    uncertainty: BirthUncertainty,
+) -> Result<Option<CombinedInputSpread>, GeometryError> {
+    birth_grid_spread(provider, policy, birth, site, uncertainty, true)
+}
+
+fn published_eop_errors(sample: Sample<'_>) -> Option<[f64; 5]> {
+    let v = sample.values();
+    Some([
+        v.dut1.source_error?,
+        v.x.source_error?,
+        v.y.source_error?,
+        v.dx?.source_error?,
+        v.dy?.source_error?,
+    ])
+}
+
+fn corner_shifts(errors: [f64; 5], mask: u8) -> [f64; 5] {
+    let [dut1, xp, yp, dx, dy] = errors;
+    [(1_u8, dut1), (2, xp), (4, yp), (8, dx), (16, dy)].map(|(bit, error)| {
+        if mask & bit == 0 {
+            -error
+        } else {
+            error
+        }
+    })
+}
+
+fn update_site_spread(
+    rotation: &Orientation<'_>,
+    site: GeoPosition,
+    (lat, lon): (f64, f64),
+    nominal: [f64; 12],
+    maxima: &mut [f64; 12],
+) -> Result<(), GeometryError> {
+    for dlat in [-lat, 0.0, lat] {
+        for dlon in [-lon, 0.0, lon] {
+            let longitude = (site.longitude() + dlon + 180.0).rem_euclid(360.0) - 180.0;
+            let location = GeoPosition::new(site.latitude() + dlat, longitude)
+                .map_err(|_| GeometryError::InvalidBirthUncertainty)?;
+            let houses = rotation.corrected_placidus(location)?;
+            for ((maximum, base), trial) in maxima.iter_mut().zip(nominal).zip(houses.cusps_deg) {
+                *maximum = maximum.max(crate::angular_distance(base, trial));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn birth_grid_spread(
+    provider: &Provider<'_>,
+    policy: Policy,
+    birth: BirthTime,
+    site: GeoPosition,
+    uncertainty: BirthUncertainty,
+    combined: bool,
+) -> Result<Option<CombinedInputSpread>, GeometryError> {
     if !birth.allows_angles_and_houses() {
         return Ok(None);
     }
@@ -140,6 +223,7 @@ pub fn birth_input_spread(
     };
     let nominal = rotation_at(at)?.corrected_placidus(site)?;
     let mut maxima = [0.0_f64; 12];
+    let mut interpolated_eop = false;
     let time = i64::from(time);
     let earlier = time
         .checked_neg()
@@ -152,27 +236,32 @@ pub fn birth_input_spread(
         let instant =
             UtcInstant::new(shifted).map_err(|_| GeometryError::InvalidBirthUncertainty)?;
         let rotation = rotation_at(instant)?;
-        for dlat in [-lat, 0.0, lat] {
-            for dlon in [-lon, 0.0, lon] {
-                let longitude = (site.longitude() + dlon + 180.0).rem_euclid(360.0) - 180.0;
-                let location = GeoPosition::new(site.latitude() + dlat, longitude)
-                    .map_err(|_| GeometryError::InvalidBirthUncertainty)?;
-                let houses = rotation.corrected_placidus(location)?;
-                for ((maximum, base), trial) in maxima
-                    .iter_mut()
-                    .zip(nominal.cusps_deg)
-                    .zip(houses.cusps_deg)
-                {
-                    *maximum = maximum.max(crate::angular_distance(base, trial));
-                }
+        interpolated_eop |= rotation.sample().is_interpolated();
+        let errors = if combined {
+            let Some(errors) = published_eop_errors(rotation.sample()) else {
+                return Ok(None);
+            };
+            errors
+        } else {
+            [0.0; 5]
+        };
+        let corners = if combined { 32 } else { 1 };
+        for mask in 0_u8..corners {
+            let mut trial = rotation;
+            if combined {
+                trial.apply_pole_offsets(corner_shifts(errors, mask))?;
             }
+            update_site_spread(&trial, site, (lat, lon), nominal.cusps_deg, &mut maxima)?;
         }
     }
     let [ascendant_deg, _, _, _, _, _, _, _, _, midheaven_deg, _, _] = maxima;
-    Ok(Some(BirthInputSpread {
-        ascendant_deg,
-        midheaven_deg,
-        cusps_deg: maxima,
+    Ok(Some(CombinedInputSpread {
+        spread: BirthInputSpread {
+            ascendant_deg,
+            midheaven_deg,
+            cusps_deg: maxima,
+        },
+        interpolated_eop,
     }))
 }
 
@@ -516,25 +605,12 @@ impl<'a> Orientation<'a> {
         if self.sample.is_interpolated() {
             return Ok(None);
         }
-        let values = self.sample.values();
-        let [Some(dut1), Some(xp), Some(yp), Some(dx), Some(dy)] = [
-            values.dut1.source_error,
-            values.x.source_error,
-            values.y.source_error,
-            values.dx.and_then(|v| v.source_error),
-            values.dy.and_then(|v| v.source_error),
-        ] else {
+        let Some(errors) = published_eop_errors(self.sample) else {
             return Ok(None);
         };
         let mut maxima = [0.0_f64; 12];
         for mask in 0_u8..32 {
-            let shifts = [(1_u8, dut1), (2, xp), (4, yp), (8, dx), (16, dy)].map(|(bit, error)| {
-                if mask & bit == 0 {
-                    -error
-                } else {
-                    error
-                }
-            });
+            let shifts = corner_shifts(errors, mask);
             let mut trial = *self;
             trial.apply_pole_offsets(shifts)?;
             let houses = trial.corrected_placidus(location)?;
@@ -742,6 +818,26 @@ mod tests {
             calculate(known, widths),
             Err(GeometryError::InvalidBirthUncertainty)
         );
+        Ok(())
+    }
+
+    #[test]
+    fn combined_missing_source_error() -> Result<(), String> {
+        let data = "astra-eop-v1,synthetic\n57754,I,I,I,0.08,,0.26,0,0.59,0,0.012,0,-0.168,0,,\n";
+        let provider = Provider::parse(data).map_err(|e| format!("{e:?}"))?;
+        let at = UtcInstant::new(1_483_228_800_000).map_err(|e| format!("{e:?}"))?;
+        let site = GeoPosition::new(48.0, 2.0).map_err(|e| format!("{e:?}"))?;
+        let widths = BirthUncertainty {
+            time_ms: Some(0),
+            latitude_deg: Some(0.0),
+            longitude_deg: Some(0.0),
+        };
+        for birth in [BirthTime::Known(at), BirthTime::EstimatedLocalNoon(at)] {
+            check_eq!(
+                combined_input_spread(&provider, Policy::ObservedOnly, birth, site, widths),
+                Ok(None)
+            );
+        }
         Ok(())
     }
 

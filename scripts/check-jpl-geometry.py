@@ -42,10 +42,11 @@ seen = set()
 max_angle = max_matrix = max_corrected_angle = max_corrected_matrix = 0.
 max_meridian_angle = max_meridian_normal = 0.
 max_placidus_angle = max_placidus_residual = 0.
-max_spread_delta = max_birth_delta = 0.
+max_spread_delta = max_birth_delta = max_combined_delta = 0.
+combined_cases = 0
 known_spreads = unknown_spreads = 0
 for row in results:
-    assert len(row) == 91, row
+    assert len(row) == 106, row
     day, ms = map(int, row[:2])
     lat, lon = map(float, row[2:4])
     key = day, ms, lat, lon
@@ -301,6 +302,33 @@ for row in results:
     error = float(np.max(np.abs(birth_measured-np.r_[birth_max[0], birth_max[9], birth_max])))
     assert error <= 2e-8, (key, error)
     max_birth_delta = max(max_birth_delta, error)
+    if (day, ms) in ((57752, 0), (57754, 0), (61390, 43200000)):
+        combined_max = np.zeros(12)
+        interpolated = False
+        for delta_time, delta_lat, delta_lon in product(
+                (-time_width, 0, time_width), (-.01, 0, .01), (-.02, 0, .02)):
+            trial_civil = civil + dt.timedelta(milliseconds=delta_time)
+            trial_day = (trial_civil.date()-dt.date(1858, 11, 17)).days
+            subdaily = trial_civil.time() != dt.time(0)
+            interpolated |= subdaily
+            error_rows = [rows[trial_day], rows[trial_day+1]] if subdaily else [rows[trial_day]]
+            magnitudes = np.array([max(float(r[i]) for r in error_rows)
+                                   for i in (9, 5, 7, 11, 13)])
+            for signs in product((-1, 1), repeat=5):
+                trial = scenario_cusps(magnitudes*np.array(signs),
+                                       delta_time, delta_lat, delta_lon)
+                combined_max = np.maximum(combined_max,
+                                          np.abs((trial-central+180) % 360-180))
+        assert row[91] == str(int(interpolated)), key
+        actual = np.array(row[92:106], dtype=float)
+        expected = np.r_[combined_max[0], combined_max[9], combined_max]
+        error = float(np.max(np.abs(actual-expected)))
+        assert np.all(np.isfinite(actual)) and np.all(actual >= 0), key
+        assert error <= 2e-8, (key, error)
+        max_combined_delta = max(max_combined_delta, error)
+        combined_cases += 1
+    else:
+        assert row[91:106] == ["-"]*15, key
     if ms:
         assert row[63:77] == ["-"]*14, key
         unknown_spreads += 1
@@ -320,6 +348,7 @@ for row in results:
     known_spreads += 1
 assert seen == expected_cases
 assert known_spreads == unknown_spreads == 18
+assert combined_cases == 9
 print(f"JPL Earth geometry: {len(seen)}/{len(expected_cases)} cases PASS; "
       f"max angular delta {max_angle:.12g} deg; matrix delta {max_matrix:.12g}")
 
@@ -341,3 +370,6 @@ print(f"JPL EOP angle/cusp spread: {known_spreads} daily cases x 32 corners PASS
 
 print(f"JPL birth input spread: {len(seen)} cases x 27 grid scenarios PASS; "
       f"max spread delta {max_birth_delta:.12g} deg")
+
+print(f"JPL combined input spread: {combined_cases} cases x 864 scenarios PASS; "
+      f"max spread delta {max_combined_delta:.12g} deg")

@@ -1,32 +1,57 @@
 //! Emit current Earth-rotation and geometry cases for the ERFA oracle.
 use astra_core::contract::{BirthTime, GeoPosition, UtcInstant};
 use astra_core::jpl_eop::{Policy, Provider};
-use astra_core::jpl_geometry::{birth_input_spread, BirthUncertainty, Orientation};
+use astra_core::jpl_geometry::{
+    birth_input_spread, combined_input_spread, BirthUncertainty, Orientation,
+};
 
 fn birth_spread_csv(
     provider: &Provider<'_>,
     at: UtcInstant,
     location: GeoPosition,
     time_ms: u32,
+    combined: bool,
 ) -> Result<String, Box<dyn std::error::Error>> {
+    let widths = BirthUncertainty {
+        time_ms: Some(time_ms),
+        latitude_deg: Some(0.01),
+        longitude_deg: Some(0.02),
+    };
     let spread = birth_input_spread(
         provider,
         Policy::AllowPrediction,
         BirthTime::Known(at),
         location,
-        BirthUncertainty {
-            time_ms: Some(time_ms),
-            latitude_deg: Some(0.01),
-            longitude_deg: Some(0.02),
-        },
+        widths,
     )
     .map_err(|e| format!("{e:?}"))?
     .ok_or("missing birth input spread")?;
     let cusps = spread.cusps_deg.map(|v| format!("{v:.12}")).join(",");
-    Ok(format!(
+    let birth_csv = format!(
         "{:.12},{:.12},{cusps}",
         spread.ascendant_deg, spread.midheaven_deg
-    ))
+    );
+    let combined_csv = if combined {
+        let result = combined_input_spread(
+            provider,
+            Policy::AllowPrediction,
+            BirthTime::Known(at),
+            location,
+            widths,
+        )
+        .map_err(|e| format!("{e:?}"))?
+        .ok_or("missing combined input spread")?;
+        let spread = result.spread;
+        let flag = u8::from(result.interpolated_eop);
+        let cusps = spread.cusps_deg.map(|v| format!("{v:.12}")).join(",");
+        format!(
+            "{flag},{:.12},{:.12},{cusps}",
+            spread.ascendant_deg, spread.midheaven_deg
+        )
+    } else {
+        ["-"; 15].join(",")
+    };
+    Ok(format!("{birth_csv},{combined_csv}"))
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -92,7 +117,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 } else {
                     60_000
                 };
-                let birth_spread = birth_spread_csv(&provider, at, location, time_ms)?;
+                let combined = matches!((day, ms), (57_752 | 57_754, 0) | (61_390, 43_200_000));
+                let birth_spread = birth_spread_csv(&provider, at, location, time_ms, combined)?;
                 let angles = orientation
                     .nominal_angles(location)
                     .map_err(|e| format!("{e:?}"))?;

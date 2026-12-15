@@ -595,3 +595,34 @@ transition, with predeclared spread tolerance 2e-8 degree. Boundary tests
 cover unknown birth time, missing and zero widths, invalid widths,
 antimeridian wrapping and missing coverage. Existing gates unchanged;
 exact-head CI pending. No new dependency or production activation.
+
+### Combined EOP and birth-input sensitivity
+
+Head 08a21b5 passed Rust Core Parity and JPL Research Validation:
+49 all-feature tests, 36 x 27 birth-input grid scenarios, maximum
+birth spread difference 1.32316579915e-9 degree; previous gates pass.
+
+The combined_input_spread API reuses the birth grid and EOP corner
+construction: 27 center/end-point combinations of time and coordinates
+by 32 corners of the five published EOP error magnitudes (864 sampled
+configurations, plus central reference). Each instant resamples EOP
+under the original prediction policy. At interpolated epochs the
+provider's maximum endpoint published-error magnitudes are used solely
+as sensitivity inputs; the returned interpolated_eop flag identifies
+this case. The physical interpolation error remains unknown; this does
+not change placidus_eop_spread's refusal to report uncertainty at
+interpolated epochs. Missing source magnitudes or unknown birth inputs
+return None, not zero. Invalid geometry or coverage remains an error
+when encountered; no probability, covariance or independence assumption,
+continuous-box bound, or total physical accuracy claim. The combined
+result measures maximum circular displacement of ASC/MC and all cusps
+from the central nominal solution. Duplicate grid points for zero widths
+are counted as evaluations, not distinct physical states.
+
+Independent ERFA/NumPy oracle compares all 14 returned angular shifts in
+9 cases x 864 evaluations (7,776 sampled combinations), covering both
+hemispheres, the equator, exact daily data, leap transition and predicted
+interpolated data; flags checked and existing 2e-8 degree spread gate
+retained. The remaining 27 cases explicitly omit this extra comparison.
+Tests cover unknown source magnitudes and estimated birth time. No new
+dependency or production activation; exact-head CI pending.
