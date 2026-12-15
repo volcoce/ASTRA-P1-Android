@@ -337,7 +337,8 @@ mod tests {
     }
 
     #[test]
-    fn missing_birth_hour_does_not_create_angles_or_houses() -> Result<(), Box<dyn std::error::Error>> {
+    fn missing_birth_hour_does_not_create_angles_or_houses(
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let at = UtcInstant::new(1_767_268_800_000).map_err(|error| format!("{error:?}"))?;
         let location = GeoPosition::new(48.85, 2.35).map_err(|error| format!("{error:?}"))?;
         check_eq!(

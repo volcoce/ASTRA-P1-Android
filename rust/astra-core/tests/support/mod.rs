@@ -2,12 +2,14 @@
 // context without panicking in functions returning Result.
 macro_rules! check {
     ($condition:expr $(,)?) => {
-        if !$condition {
+        let passed = $condition;
+        if !passed {
             return Err(format!("assertion failed: {}", stringify!($condition)).into());
         }
     };
     ($condition:expr, $($message:tt)+) => {
-        if !$condition {
+        let passed = $condition;
+        if !passed {
             return Err(format!(
                 "assertion failed: {}: {}",
                 stringify!($condition),

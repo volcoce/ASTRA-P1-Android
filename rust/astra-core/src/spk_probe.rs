@@ -375,7 +375,8 @@ mod tests {
     }
 
     #[test]
-    fn polynomial_and_derivative_at_midpoint_and_endpoint() -> Result<(), Box<dyn std::error::Error>> {
+    fn polynomial_and_derivative_at_midpoint_and_endpoint() -> Result<(), Box<dyn std::error::Error>>
+    {
         let b = fixture()?;
         let k = Kernel::parse(&b).map_err(|error| format!("{error:?}"))?;
         check_eq!(k.segment_count(), 1);

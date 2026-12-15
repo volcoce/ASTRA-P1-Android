@@ -3,10 +3,6 @@ use astra_core::contract::UtcInstant;
 use astra_core::jpl_apparent_probe::{apparent_position, DynamicalEpoch};
 use astra_core::spk_probe::Kernel;
 
-#[expect(
-    clippy::suboptimal_flops,
-    reason = "Keep the established non-fused TT sample grid"
-)]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let file = std::env::args().nth(1).ok_or("DE442s path required")?;
     let bytes = std::fs::read(file)?;

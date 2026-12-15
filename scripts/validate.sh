@@ -119,6 +119,7 @@ case "$stage" in
   rust-tests)
     cd rust
     cargo test --workspace --locked -- --show-output
+    cargo test --workspace --all-features --locked -- --show-output
     ;;
   rust-wasm)
     cd rust
