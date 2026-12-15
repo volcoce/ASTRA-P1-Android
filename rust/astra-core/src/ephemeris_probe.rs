@@ -377,7 +377,11 @@ fn vsop(series: &[&[[f64; 3]]], t: f64) -> f64 {
 }
 
 fn earth_j2000(ut: f64) -> [f64; 3] {
-    let t = terrestrial_days(ut) / 365250.0;
+    earth_j2000_tt(terrestrial_days(ut))
+}
+
+fn earth_j2000_tt(tt: f64) -> [f64; 3] {
+    let t = tt / 365250.0;
     let l = vsop(EARTH_L, t);
     let b = vsop(EARTH_B, t);
     let radius = vsop(EARTH_R, t);
@@ -420,16 +424,24 @@ fn ecliptic_of_date([x, y, z]: [f64; 3], t: f64, nutation: f64) -> f64 {
 }
 
 // Reuse the initial geometric Earth vector in the light-time iteration.
-fn apparent_earth(ut: f64, mut earth: [f64; 3]) -> [f64; 3] {
-    let mut sample = ut;
+fn apparent_earth(ut: f64, earth: [f64; 3]) -> [f64; 3] {
+    apparent_earth_with_time(ut, earth, terrestrial_days)
+}
+
+fn apparent_earth_with_time(
+    epoch: f64,
+    mut earth: [f64; 3],
+    to_tt: impl Fn(f64) -> f64,
+) -> [f64; 3] {
+    let mut sample = epoch;
     for iteration in 0..10 {
         let distance = earth.iter().map(|v| v * v).sum::<f64>().sqrt();
-        let next = ut - distance / LIGHT_AU_PER_DAY;
-        if iteration == 9 || (terrestrial_days(next) - terrestrial_days(sample)).abs() < 1e-9 {
+        let next = epoch - distance / LIGHT_AU_PER_DAY;
+        if iteration == 9 || (to_tt(next) - to_tt(sample)).abs() < 1e-9 {
             break;
         }
         sample = next;
-        earth = earth_j2000(sample);
+        earth = earth_j2000_tt(to_tt(sample));
     }
     earth
 }
@@ -473,13 +485,35 @@ pub struct SolarLunarPosition {
 /// Compute the three daily-sky outputs together, sharing the lunar series,
 /// geometric Earth vector, time conversion and nutation.
 pub fn solar_lunar_position(at: UtcInstant) -> Result<SolarLunarPosition, CoreError> {
-    let ut = utc_days(at);
-    let t = terrestrial_days(ut) / 36525.0;
+    solar_lunar_position_with_time(utc_days(at), terrestrial_days)
+}
+
+/// Experimental alternative for confirmed ordinary UTC instants only.
+/// The calculation uses TT directly, including the continuous light-time
+/// iteration; it does not treat the emission epoch as a civil UTC label.
+/// No fallback to a polynomial is implicit.
+pub fn solar_lunar_position_known_utc(
+    at: UtcInstant,
+) -> Result<Option<SolarLunarPosition>, CoreError> {
+    let Some(offset) = crate::time_scales::known_tt_minus_utc_seconds(at) else {
+        return Ok(None);
+    };
+    let tt = utc_days(at) + offset / 86400.0;
+    solar_lunar_position_with_time(tt, |days| days).map(Some)
+}
+
+fn solar_lunar_position_with_time(
+    epoch: f64,
+    to_tt: impl Fn(f64) -> f64,
+) -> Result<SolarLunarPosition, CoreError> {
+    let tt = to_tt(epoch);
+    let t = tt / 36525.0;
     let nutation = nutation_longitude(t);
     let moon = lunar_longitude(t, nutation);
-    let earth = earth_j2000(ut);
+    let earth = earth_j2000_tt(tt);
     let geometric_sun = solar_from_earth(earth, t, nutation);
-    let apparent_sun = solar_from_earth(apparent_earth(ut, earth), t, nutation);
+    let apparent_earth = apparent_earth_with_time(epoch, earth, to_tt);
+    let apparent_sun = solar_from_earth(apparent_earth, t, nutation);
     Ok(SolarLunarPosition {
         sun: Longitude::new(apparent_sun)?,
         moon: Longitude::new(moon)?,

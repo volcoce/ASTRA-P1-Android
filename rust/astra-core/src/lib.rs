@@ -7,6 +7,7 @@ pub mod contract;
 pub mod ephemeris_probe;
 pub mod geometry;
 pub mod houses;
+pub mod time_scales;
 
 const J2000_UNIX_MS: f64 = 946_728_000_000.0;
 const MS_PER_DAY: f64 = 86_400_000.0;

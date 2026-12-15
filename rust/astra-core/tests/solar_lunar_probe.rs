@@ -1,7 +1,8 @@
 use astra_core::angular_distance;
 use astra_core::contract::UtcInstant;
 use astra_core::ephemeris_probe::{
-    lunar_phase_angle, moon_longitude, solar_lunar_position, sun_longitude,
+    lunar_phase_angle, moon_longitude, solar_lunar_position, solar_lunar_position_known_utc,
+    sun_longitude,
 };
 
 const PARITY_DEG: f64 = 1e-7;
@@ -83,5 +84,45 @@ fn grouped_results_match_scalar_paths() {
         assert_eq!(grouped.sun, sun_longitude(at).unwrap());
         assert_eq!(grouped.moon, moon_longitude(at).unwrap());
         assert_eq!(grouped.phase, lunar_phase_angle(at).unwrap());
+    }
+}
+
+#[test]
+fn known_utc_independent_sample() {
+    // Diagnostic comparison only: the published coordinates use an
+    // approximate obliquity conversion and cannot certify absolute accuracy.
+    let csv = include_str!("../../../tests/fixtures/r3-de405-2026-positions.csv");
+    let mut max_legacy = [0.0_f64; 2];
+    let mut max_known = [0.0_f64; 2];
+    let mut count = 0;
+    for line in csv.lines().skip(1) {
+        let row: Vec<&str> = line.split(',').collect();
+        let at = UtcInstant::new(row[1].parse().unwrap()).unwrap();
+        let legacy = solar_lunar_position(at).unwrap();
+        let known = solar_lunar_position_known_utc(at).unwrap().unwrap();
+        let expected = [row[6].parse().unwrap(), row[7].parse().unwrap()];
+        for (index, (old, new)) in [(legacy.sun, known.sun), (legacy.moon, known.moon)]
+            .into_iter()
+            .enumerate()
+        {
+            let old_error = angular_distance(old.degrees(), expected[index]) * 3600.0;
+            let new_error = angular_distance(new.degrees(), expected[index]) * 3600.0;
+            max_legacy[index] = max_legacy[index].max(old_error);
+            max_known[index] = max_known[index].max(new_error);
+            assert!(new_error <= POSITION_ARCSEC, "{} body {index}", row[0]);
+        }
+        count += 1;
+    }
+    assert_eq!(count, 8);
+    println!("UTC/TT sample maxima arcsec: legacy {max_legacy:?}, known UTC {max_known:?}");
+}
+
+#[test]
+fn known_utc_refuses_unknown_time_conversion() {
+    for ms in [UtcInstant::MIN_MS, UtcInstant::MAX_MS] {
+        assert_eq!(
+            solar_lunar_position_known_utc(UtcInstant::new(ms).unwrap()).unwrap(),
+            None
+        );
     }
 }
