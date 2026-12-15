@@ -56,7 +56,9 @@ Run checks appropriate to the edited area, and use CI as the canonical complete 
 | WASM parity | Build WASM, then `node --test tests/rust-parity.mjs` |
 | Android and browser | [Android CI](https://github.com/volcoce/Astra/actions/workflows/android.yml) |
 
-The visual regression baseline is strict: **do not introduce pixel tolerances, masks or silent fixture rewrites**. Preserve accessibility, keyboard use, responsive layouts (including 320 px), reduced motion and current mobile UX.
+Preserve accessibility, keyboard use, responsive layouts (including 320 px), reduced motion and current mobile UX. For strict visual comparisons that are in scope, **do not introduce pixel tolerances, masks or silent fixture rewrites**.
+
+During the planned UI redesign, new current-version pixel-perfect before/after comparison requirements are temporarily suspended by the owner (2026-12-15, [#23](https://github.com/volcoce/Astra/issues/23)). This is an explicit scope decision, not a passing comparison or a tolerance change. Preserve historical B6 evidence and its exact protocol; keep existing functional, accessibility, responsive, visual-invariant, numerical, security, build and release checks. Reintroduce strict current-version pixel parity after the redesigned UI and its reference captures are approved. Do not mask failures in remaining gates.
 
 Preserve the `astra-public-v1` data format, offline behavior, birth-time uncertainty, IANA timezone handling, deterministic astronomy outputs and validated house systems. Never test using real user profiles.
 
