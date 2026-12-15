@@ -4,7 +4,7 @@ Date : 2026-12-13. Statut : proposition documentée pour revue. Objectif long te
 ## Invariants et jalon de référence
 - R0 et R1 intégrés ; le moteur JavaScript reste le moteur actif. Aucune activation Rust ni modification fonctionnelle dans cette PR.
 - Clore Q0 : CI Android/Rust intégrées, audit historique B6 sans modification de seuils, recette physique Galaxy A15, APK de référence avec SHA, version, signature et rapport. Une build Preview n'est pas une release publique.
-- Préserver les parcours, données astra-public-v1, exports, précision, heure inconnue, fuseaux IANA/DST, accessibilité et politique réseau. Aucune nouvelle fonction avant fermeture du socle. Q2–Q8 restent applicables en parallèle selon leurs dépendances.
+- Préserver les parcours, données astra-public-v1, exports, précision, heure inconnue, fuseaux IANA/DST, accessibilité et politique réseau. Aucune activation du nouveau moteur avant validation du socle ; les travaux de recherche et de développement Rust peuvent avancer avant la recette physique finale. Q2–Q8 restent applicables en parallèle selon leurs dépendances.
 - Ne pas engager de migration générale TypeScript/Kotlin uniquement pour les supprimer ensuite ; corriger le code existant si nécessaire. Conserver les adaptateurs de plateforme requis, même s'ils ne sont pas Rust.
 
 ## Lots successifs
@@ -39,4 +39,4 @@ Slint est un candidat, pas une dépendance approuvée. Vérifier au moment du pr
 Chaque lot fait l'objet de petites PR réversibles, avec cargo fmt/clippy/tests --locked, parité numérique, CI Android et validations applicables. B6 historique conserve ses références et zéro pixel de différence ; une nouvelle interface exige son propre protocole de régression et de parité UX, sans faire passer artificiellement B6. Les audits Q4/Q5 et les tests physiques restent obligatoires pour la publication. Aucune fusion avec CI requise non validée ; aucune activation automatique du nouveau moteur. Voir quality-baseline.md.
 
 ## Action suivante
-Valider main après R1, clore la référence P0/Q0 (B6, recette, APK), puis ouvrir R2 sur une branche dédiée. Les étapes R8–R13 ne commencent pas tant que les contrats et la stabilité des lots précédents ne sont pas démontrés.
+R0–R2.3 sont intégrés. Owner sequencing decision (2026-12-15): after #81 integration, prioritize R3 ([#52](https://github.com/volcoce/Astra/issues/52)); see [the ephemeris evaluation](rust-r3-ephemeris.md). Physical acceptance is deferred to final QA, and remains mandatory before stable release and controlled activation. Les étapes R8–R13 ne commencent pas tant que les contrats et la stabilité des lots précédents ne sont pas démontrés.
