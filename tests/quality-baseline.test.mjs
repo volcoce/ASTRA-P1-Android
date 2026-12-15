@@ -26,7 +26,13 @@ test('quality baseline: CI installs npm dependencies from the lockfile only', ()
     const source = read('.github/workflows/' + workflow);
     if (workflow === 'android.yml') {
       const validation = read('scripts/validate.sh');
-      assert.equal(source.match(/bash scripts\/validate\.sh dependencies\b/g)?.length, 2);
+      const consumers = ['assets', 'web-functional', 'web-responsive', 'web-matrix'];
+      assert.equal(source.match(/bash scripts\/validate\.sh dependencies\b/g)?.length, consumers.length);
+      for (const id of consumers) {
+        const job = source.split('\n  ' + id + ':\n')[1]?.split(/\n  [\w-]+:\n/)[0];
+        assert.ok(job, 'Missing dependency consumer ' + id);
+        assert.equal(job.match(/bash scripts\/validate\.sh dependencies\b/g)?.length, 1, id);
+      }
       assert.match(validation, /dependencies\)\s+npm ci\b/);
       assert.doesNotMatch(validation, /\bnpm\s+(?:install|i|update)\b/);
     } else {
