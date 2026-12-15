@@ -131,9 +131,6 @@
 }
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{scroll-behavior:auto!important}
-  .astra-event-detail{animation:none!important}
-  .astra-journal-editor .mood,
-  .astra-event-feed .event-button{transition:none!important}
 }
 @media(max-width:400px){
   .astra-journal-editor .mood-row{gap:3px}

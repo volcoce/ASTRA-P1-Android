@@ -60,10 +60,6 @@
   fill:var(--color-cornflower);stroke:#365F79
 }
 .natal-wheel.wheel-modern .natal-planet-hit.is-moon .natal-planet{fill:var(--color-deep-ocean)}
-.natal-wheel.wheel-modern .natal-planet-hit.is-active .wheel-planet-disc{
-  fill:var(--color-deep-ocean);stroke:var(--color-retro-red);stroke-width:2.4
-}
-.natal-wheel.wheel-modern .natal-planet-hit.is-active .natal-planet{fill:var(--astra-plate-cream)}
 .natal-wheel.wheel-modern :is(.natal-planet-hit,.natal-transit-hit):focus-visible .wheel-planet-disc{
   fill:var(--color-dandelion);stroke:var(--color-retro-red);stroke-width:3.5
 }
