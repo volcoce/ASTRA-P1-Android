@@ -274,3 +274,24 @@ with a 10-degree orb, requiring one continuous window containing all three
 exact contacts in direct/retrograde/direct order. A separate analytical cubic
 unit fixture verifies that splitting the search at extrema does not split a
 continuous in-orb interval. The 1-degree three-window fixture is unchanged.
+
+## Malformed-kernel robustness
+
+The restricted DAF/SPK reader checks finite directory coverage and rejects
+overlap among the file/comment area, summary/name record pairs and segment
+word ranges. Summary-record and center-chain cycle detection uses ordered
+sets rather than repeated linear membership scans. State combination and
+final target-minus-observer subtraction reject overflow to nonfinite
+positions or velocities. The validated non-fused arithmetic order is
+unchanged for valid finite states.
+
+Deterministic tests cover corrupt headers, directory values, overlapping
+arrays, linked-summary loops, unsupported types, center cycles, nonfinite
+coefficients and arithmetic overflow. The 4,096-byte synthetic kernel is
+tested with every one-bit mutation (32,768 cases) and every strict prefix
+(4,096 truncations). Successful evaluations must remain finite; mutations of
+unused padding or finite coefficients need not be rejected. This is bounded
+regression coverage, not exhaustive fuzzing, authentication, or a proof of
+arbitrary-input safety. Production use still requires pinned kernel identity,
+resource limits and a reachable provider validation. Existing DE440s/DE442s
+geometric, apparent, event and transit reference gates remain unchanged.
