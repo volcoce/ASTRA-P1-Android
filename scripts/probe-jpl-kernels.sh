@@ -30,6 +30,10 @@ python -m venv "$work/venv"
 "$work/venv/bin/python" scripts/check-jpl-apparent.py "$work/de440s.bsp" "$work/apparent-de440.csv"
 "$work/venv/bin/python" scripts/check-jpl-horizons-fixture.py "$work/apparent-de440.csv" "$work/apparent.csv" "$work/horizons-control.csv"
 
+# Time scale validation uses ERFA and frozen historical/predicted source rows.
+(cd rust && cargo run --quiet --locked --release --example jpl_time_probe --features jpl-apparent-probe -- ../tests/fixtures/jpl-time-cases.csv) > "$work/time-results.csv"
+"$work/venv/bin/python" scripts/check-jpl-time.py tests/fixtures/jpl-time-cases.csv "$work/time-results.csv"
+
 # Explicitly bracketed research events, not a calendar discovery API.
 (cd rust && cargo run --quiet --locked --release --example jpl_event_probe --features jpl-apparent-probe -- "$work/de442s.bsp") > "$work/events.csv"
 if [[ -n "${ASTRA_JPL_EVIDENCE_DIR:-}" ]]; then

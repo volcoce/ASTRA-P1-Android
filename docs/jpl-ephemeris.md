@@ -295,3 +295,48 @@ regression coverage, not exhaustive fuzzing, authentication, or a proof of
 arbitrary-input safety. Production use still requires pinned kernel identity,
 resource limits and a reachable provider validation. Existing DE440s/DE442s
 geometric, apparent, event and transit reference gates remain unchanged.
+
+## Explicit civil and dynamical time evidence
+
+The optional research API jpl_time distinguishes uniform TT/TDB/UT1 epochs
+from ordinary UTC millisecond labels. Before 1960 it refuses UTC rather
+than inventing historical civil time. From 1960 to 1971 it applies the
+historical UTC(TAI) drift segments from the USNO table / SOFA DAT. Confirmed
+post-1972 offsets reuse the existing table through 2026-12-31 (IERS C72).
+Starting 2027-01-01, UTC requires a caller-supplied integer TAI-UTC scenario
+with provenance and uncertainty; no automatic continuation of 37 seconds.
+The ordinary UTC inverse is deliberately restricted to confirmed post-1972
+millisecond labels; leap-second instants, pre-1972 inverse ambiguity, future
+inverse and submillisecond instants are not supported. The 2 microsecond
+matching tolerance reflects f64 rounding, not physical accuracy.
+
+UT1 uses caller-supplied epoch-specific Delta T or DUT1 evidence. No implicit
+historical interpolation or future polynomial. TT = TAI + 32.184 s;
+Delta T = TT - UT1; DUT1 = UT1 - UTC. Preserve the original evidence kind
+and source. Uncertainty magnitudes are added without assuming independence;
+unknown uncertainty propagates as unknown. These magnitudes are not guaranteed
+confidence intervals. Original UT1 and DUT1 inputs are not counted twice.
+Source selection, epoch matching and calendar/timezone interpretation remain
+caller responsibilities. Clock accuracy and birth-time uncertainty are not
+included in exact ordinary UTC label conversion.
+
+Geocentric TT/TDB conversion reuses the existing SOFA-derived model; inverse
+iteration stops at 4 microseconds. The 1950–2050 DE405 comparison interval is
+flagged separately from input uncertainty. Model accuracy outside that interval
+is unquantified; f64 epoch rounding and physical model error are separate.
+No claim of nanosecond epoch accuracy or kernel coverage from conversion alone.
+
+Frozen oracle cases include USNO historical Delta T 1900.0 = -2.70 s
+(error 0.07 s), monthly 2000-01-01 = 63.8285 s (error not supplied), and
+published forecast 2030.0 = 69.97 s (error 0.768 s), retrieved 2026-12-15.
+Future UTC offsets are synthetic scenarios, not forecasts of leap seconds.
+Sources: https://maia.usno.navy.mil/ser7/historic_deltat.data,
+https://maia.usno.navy.mil/ser7/deltat.data,
+https://maia.usno.navy.mil/ser7/deltat.preds,
+https://maia.usno.navy.mil/ser7/tai-utc.dat and
+https://maia.usno.navy.mil/products/leap-second.
+The independent ERFA oracle compares historical drift transitions, confirmed
+UTC labels, explicit uniform scales and scenario uncertainty with an 8 us
+numerical tolerance. No automatic EOP dataset ingestion, production activation,
+new dependency or ABI export. Real-time geocentric positions can use confirmed
+UTC without UT1; Earth rotation/house calculations require separate UT1 evidence.

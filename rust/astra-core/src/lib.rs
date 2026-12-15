@@ -18,6 +18,8 @@ pub mod jpl_apparent_probe;
 pub mod jpl_events;
 #[cfg(feature = "jpl-apparent-probe")]
 pub mod jpl_transits;
+#[cfg(feature = "jpl-apparent-probe")]
+pub mod jpl_time;
 pub mod spk_probe;
 pub mod time_scales;
 
