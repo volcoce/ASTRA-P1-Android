@@ -25,7 +25,7 @@ const sample={
       .map(([body,lng])=>[body,{labelLongitude:lng}])),
     filterNatalAspects:items=>items,
     houseOf:lng=>Math.floor(lng/30)+1,
-    formatSign:lng=>String(lng)
+    formatSign:lng=>`${(lng%30).toFixed(1)}° ${sample.zodiacNames[Math.floor(lng/30)]}`
   },
   state:{natalView:'essential',natalZodiac:'tropical',natalAspectFilter:'all'},
   natalSelection:null,
@@ -81,6 +81,8 @@ test('Chart UI: selected planet highlights only its glyph, not the zodiac band',
 test('Chart UI: unknown birth time has no fictional houses or ascendant',()=>{
   const svg=renderers().wheelSvgDateOnly({...chart,houses:null},true);
   assert.match(svg,/wheel-modern wheel-date-only/);
+  assert.match(svg,/aria-label="Voir Lune en Bélier, 23\.0°, position indicative"/);
+  assert.doesNotMatch(svg,/aria-label="[^\"]*undefined/);
   assert.equal(count(svg,/class="wheel-house-sector /g),0);
   assert.equal(count(svg,/class="wheel-degree-tick /g),0);
   assert.equal(count(svg,/class="wheel-planet-disc"/g),10);
@@ -97,6 +99,7 @@ test('Chart UI: double wheel preserves distinct natal and transit interactions',
   assert.equal(count(svg,/class="wheel-planet-disc"/g),20);
   assert.equal(count(svg,/data-natal-body="/g),10);
   assert.equal(count(svg,/data-transit-body="/g),10);
+  assert.match(svg,/aria-label="Voir Lune en Bélier, 23\.0°, en transit"/);
 });
 
 test('Chart UI: all wheel labels retain true longitude and safe geometry',()=>{
