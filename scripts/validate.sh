@@ -116,14 +116,14 @@ case "$stage" in
     ;;
   rust-tests)
     cd rust
-    cargo test --workspace --locked
+    cargo test --workspace --locked -- --show-output
     ;;
   rust-wasm)
     cd rust
     cargo build --workspace --locked --release --target wasm32-unknown-unknown
     ;;
   rust-parity)
-    node --test tests/rust-parity.mjs
+    node --test tests/rust-parity.mjs tests/r3-native-parity.mjs
     ;;
   android-sdk)
     : "${ANDROID_HOME:?Set ANDROID_HOME to the Android SDK directory}"

@@ -294,8 +294,7 @@ fn nutation_longitude(t: f64) -> f64 {
     (-0.000135 + sum * 1e-7) * ARCSEC
 }
 
-fn lunar_longitude(ut: f64) -> f64 {
-    let t = terrestrial_days(ut) / 36525.0;
+fn lunar_longitude(t: f64, nutation: f64) -> f64 {
     let t2 = t * t;
     let sin_turn = |x: f64| (TAU * x).sin();
     let r0 = sin_turn(0.19833 + 0.05611 * t);
@@ -326,13 +325,22 @@ fn lunar_longitude(ut: f64) -> f64 {
         1.000002708 + 139.978 * m,
         1.0,
     ];
+    // Every harmonic order is in -6..=6. Reuse powers of the four
+    // amplitude factors instead of exponentiating for each periodic term.
+    let powers = scales.map(|factor| {
+        let mut values = [1.0; 7];
+        for n in 1..values.len() {
+            values[n] = values[n - 1] * factor;
+        }
+        values
+    });
     let mut correction = 0.0;
     for &(amplitude, orders) in LUNAR_TERMS {
         let mut angle = 0.0;
         let mut scale = 1.0;
-        for ((arg, factor), order) in args.into_iter().zip(scales).zip(orders) {
+        for ((arg, values), order) in args.iter().zip(powers.iter()).zip(orders) {
             angle += arg * f64::from(order);
-            scale *= factor.powi(order.abs());
+            scale *= values[order.unsigned_abs() as usize];
         }
         correction += amplitude * scale * angle.sin();
     }
@@ -354,7 +362,7 @@ fn lunar_longitude(ut: f64) -> f64 {
     // In ecliptic-of-date longitude the nutation/obliquity rotation
     // reduces to adding nutation in longitude; latitude and distance
     // terms are not required for this restricted output.
-    (mean + correction * ARCSEC + nutation_longitude(t)).to_degrees()
+    (mean + correction * ARCSEC + nutation).to_degrees()
 }
 
 fn vsop(series: &[&[[f64; 3]]], t: f64) -> f64 {
@@ -385,7 +393,7 @@ fn earth_j2000(ut: f64) -> [f64; 3] {
 
 // Precess the J2000 equatorial vector to mean equator of date, then
 // rotate to mean ecliptic. Nutation in longitude is applied separately.
-fn ecliptic_of_date([x, y, z]: [f64; 3], t: f64) -> f64 {
+fn ecliptic_of_date([x, y, z]: [f64; 3], t: f64, nutation: f64) -> f64 {
     let o = 84381.406 * ARCSEC;
     let psi = ((((-951e-10 * t + 132851e-9) * t - 0.00114045) * t - 1.0790069) * t + 5038.481507)
         * t
@@ -408,38 +416,73 @@ fn ecliptic_of_date([x, y, z]: [f64; 3], t: f64) -> f64 {
         + (-m * u * c + p * d * l * c + a * p * h) * z;
     let pz = u * h * x + (-h * l * a - c * d) * y + (-h * l * c + d * a) * z;
     let eps = mean_obliquity(t);
-    ((py * eps.cos() + pz * eps.sin()).atan2(px) + nutation_longitude(t)).to_degrees()
+    ((py * eps.cos() + pz * eps.sin()).atan2(px) + nutation).to_degrees()
 }
 
-fn solar_longitude(ut: f64, aberration: bool) -> f64 {
-    let mut earth = earth_j2000(ut);
-    if aberration {
-        let mut sample = ut;
-        for _ in 0..10 {
-            earth = earth_j2000(sample);
-            let distance = earth.iter().map(|v| v * v).sum::<f64>().sqrt();
-            let next = ut - distance / LIGHT_AU_PER_DAY;
-            if (terrestrial_days(next) - terrestrial_days(sample)).abs() < 1e-9 {
-                break;
-            }
-            sample = next;
+// Reuse the initial geometric Earth vector in the light-time iteration.
+fn apparent_earth(ut: f64, mut earth: [f64; 3]) -> [f64; 3] {
+    let mut sample = ut;
+    for iteration in 0..10 {
+        let distance = earth.iter().map(|v| v * v).sum::<f64>().sqrt();
+        let next = ut - distance / LIGHT_AU_PER_DAY;
+        if iteration == 9 || (terrestrial_days(next) - terrestrial_days(sample)).abs() < 1e-9 {
+            break;
         }
+        sample = next;
+        earth = earth_j2000(sample);
     }
-    ecliptic_of_date(earth.map(|v| -v), terrestrial_days(ut) / 36525.0)
+    earth
+}
+
+fn solar_from_earth(earth: [f64; 3], t: f64, nutation: f64) -> f64 {
+    ecliptic_of_date(earth.map(|v| -v), t, nutation)
 }
 
 /// Geocentric apparent tropical solar longitude, matching the legacy Sun path.
 pub fn sun_longitude(at: UtcInstant) -> Result<Longitude, CoreError> {
-    Longitude::new(solar_longitude(utc_days(at), true))
+    let ut = utc_days(at);
+    let t = terrestrial_days(ut) / 36525.0;
+    let earth = apparent_earth(ut, earth_j2000(ut));
+    Longitude::new(solar_from_earth(earth, t, nutation_longitude(t)))
 }
 
 /// Geocentric ecliptic-of-date lunar longitude, matching EclipticGeoMoon.
 pub fn moon_longitude(at: UtcInstant) -> Result<Longitude, CoreError> {
-    Longitude::new(lunar_longitude(utc_days(at)))
+    let t = terrestrial_days(utc_days(at)) / 36525.0;
+    Longitude::new(lunar_longitude(t, nutation_longitude(t)))
 }
 
 /// Oriented lunar phase angle, matching the legacy non-aberrated Sun convention.
 pub fn lunar_phase_angle(at: UtcInstant) -> Result<Longitude, CoreError> {
     let ut = utc_days(at);
-    Longitude::new(lunar_longitude(ut) - solar_longitude(ut, false))
+    let t = terrestrial_days(ut) / 36525.0;
+    let nutation = nutation_longitude(t);
+    let moon = lunar_longitude(t, nutation);
+    let sun = solar_from_earth(earth_j2000(ut), t, nutation);
+    Longitude::new(moon - sun)
+}
+
+/// Experimental grouped result; no production ABI or persistence contract.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SolarLunarPosition {
+    pub sun: Longitude,
+    pub moon: Longitude,
+    pub phase: Longitude,
+}
+
+/// Compute the three daily-sky outputs together, sharing the lunar series,
+/// geometric Earth vector, time conversion and nutation.
+pub fn solar_lunar_position(at: UtcInstant) -> Result<SolarLunarPosition, CoreError> {
+    let ut = utc_days(at);
+    let t = terrestrial_days(ut) / 36525.0;
+    let nutation = nutation_longitude(t);
+    let moon = lunar_longitude(t, nutation);
+    let earth = earth_j2000(ut);
+    let geometric_sun = solar_from_earth(earth, t, nutation);
+    let apparent_sun = solar_from_earth(apparent_earth(ut, earth), t, nutation);
+    Ok(SolarLunarPosition {
+        sun: Longitude::new(apparent_sun)?,
+        moon: Longitude::new(moon)?,
+        phase: Longitude::new(moon - geometric_sun)?,
+    })
 }

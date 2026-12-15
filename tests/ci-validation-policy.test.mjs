@@ -127,3 +127,11 @@ test('Android runtime manifest includes the HTML dependencies and excludes CSS s
   assert.ok(!names.includes('manifest.webmanifest'));
   assert.ok(read(assets + 'manifest.webmanifest').length > 0);
 });
+
+test('Rust parity runs the native ephemeris comparison with locked JS dependencies', () => {
+  const workflow = read('.github/workflows/rust-core.yml');
+  const script = read('scripts/validate.sh');
+  const install = workflow.indexOf('bash scripts/validate.sh dependencies');
+  assert.ok(install >= 0 && install < workflow.indexOf('bash scripts/validate.sh rust-parity'));
+  assert.ok(script.includes('node --test tests/rust-parity.mjs tests/r3-native-parity.mjs'));
+});

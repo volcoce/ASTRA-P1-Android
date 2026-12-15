@@ -1,6 +1,8 @@
 use astra_core::angular_distance;
 use astra_core::contract::UtcInstant;
-use astra_core::ephemeris_probe::{lunar_phase_angle, moon_longitude, sun_longitude};
+use astra_core::ephemeris_probe::{
+    lunar_phase_angle, moon_longitude, solar_lunar_position, sun_longitude,
+};
 
 const PARITY_DEG: f64 = 1e-7;
 const POSITION_ARCSEC: f64 = 10.0;
@@ -70,4 +72,17 @@ fn legacy_longitude_and_phase_parity() {
         count += 1;
     }
     assert_eq!(count, 12);
+}
+
+#[test]
+fn grouped_results_match_scalar_paths() {
+    for index in 0..=1024_i64 {
+        let ms = UtcInstant::MIN_MS
+            + (UtcInstant::MAX_MS - UtcInstant::MIN_MS) * index / 1024;
+        let at = UtcInstant::new(ms).unwrap();
+        let grouped = solar_lunar_position(at).unwrap();
+        assert_eq!(grouped.sun, sun_longitude(at).unwrap());
+        assert_eq!(grouped.moon, moon_longitude(at).unwrap());
+        assert_eq!(grouped.phase, lunar_phase_angle(at).unwrap());
+    }
 }
