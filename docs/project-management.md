@@ -8,11 +8,11 @@ Use one issue per independently verifiable outcome. Use a parent issue for a mul
 
 Use the issue forms for bug reports, features and maintenance. Each actionable issue states the objective or actual/expected behavior, scope, acceptance criteria, dependencies and evidence. Assign a single accountable maintainer before work starts; the assignee coordinates work. Leave untriaged proposals unassigned rather than inventing ownership. Use synthetic data in evidence; follow [SECURITY.md](../SECURITY.md) for private vulnerability reports.
 
-Use native issue types (Bug, Feature, Task) if supported by the repository owner; otherwise use the existing labels and issue form. Use the existing bug, enhancement, documentation, accessibility, question, help wanted and good first issue labels as applicable. Preserve GitHub's duplicate, invalid and wontfix dispositions; close with a reason and link duplicates. Do not duplicate Status or Priority in labels.
+Use native issue types (Bug, Feature, Task) if supported by the repository owner; otherwise use the existing labels and issue form. Use the existing bug, enhancement, documentation, accessibility, question, help wanted and good first issue labels as applicable. Preserve GitHub's duplicate, invalid and wontfix dispositions; close with a reason and link duplicates. Do not duplicate Status in labels.
 
 ## One project board
 
-Reuse the existing ASTRA Project if present; otherwise create one under the repository owner's account and link the repository. Use GitHub's built-in Title, Assignees, Status, Labels, Milestone and linked pull request fields. Add a single-select Priority field if missing. The project is the source of truth for Status and Priority; the repository issue owns scope, assignee and acceptance criteria. Repository milestones group deliverable outcomes, not arbitrary sprint dates.
+Use the existing [ASTRA Project](https://github.com/users/volcoce/projects/2) for the repository. Maintain the native Title, Assignees, Status, Labels, Milestone, Type, Linked pull requests and Sub-issues progress fields. The project is the source of truth for Status; the repository issue owns scope, assignee and acceptance criteria. Repository milestones group deliverable outcomes, not arbitrary sprint dates. Do not introduce a custom priority field or priority codes; select the next actionable work by impact, dependencies and blockers.
 
 | Status | Meaning |
 | --- | --- |
@@ -23,18 +23,25 @@ Reuse the existing ASTRA Project if present; otherwise create one under the repo
 | Blocked | Work cannot proceed; record the reason and next unblock action |
 | Done | All acceptance criteria verified, evidence linked, issue closed |
 
-| Priority | Meaning |
-| --- | --- |
-| P0 | Critical safety, data loss, security, or release-blocking regression |
-| P1 | Current milestone blocker or high-impact required work |
-| P2 | Planned improvement with no immediate release blocker |
-| P3 | Optional or exploratory work |
+Maintain three views: [Backlog](https://github.com/users/volcoce/projects/2/views/1) (table), [Board](https://github.com/users/volcoce/projects/2/views/2) (grouped by Status), and [Milestones](https://github.com/users/volcoce/projects/2/views/3) (table grouped by Milestone). Use a roadmap with dates only when actual dates have been agreed.
 
-Triage priority by impact and dependency, not arrival date. Do not assign arbitrary deadlines. Keep a board grouped by Status, a backlog table sortable by Priority, and a milestone/roadmap view when milestones exist. Prefer native project workflows: auto-add new repository issues if available and initialize them in Backlog. Mark accepted completed issues Done; do not represent duplicates or abandoned work as successful delivery. Verify native workflow conditions before enabling automatic status changes. A merged PR is not proof that every linked issue is done. Update In Progress, In Review and Blocked deliberately. Keep PRs linked to issues rather than creating duplicate draft cards.
+### Native automation
+
+- Auto-add to project: repository `volcoce/Astra`, filter `is:issue is:open`.
+- Auto-add sub-issues to project: enabled.
+- Item added to project: initialize issues in Backlog.
+- Item reopened: move issues to Ready.
+- Keep Item closed, Auto-close issue, Pull request merged, Pull request linked to issue, review-driven status workflows, Auto-archive items and Sync with issue status disabled. Do not infer completion from a merge or closure reason alone.
+
+Update In Progress, In Review and Blocked deliberately. Mark accepted completed work Done and confirm that the issue is closed; do not treat duplicates or abandoned work as successful delivery. The Project status and issue state are intentionally independent. Keep PRs linked to issues rather than creating duplicate draft cards.
 
 ## Delivery and traceability
 
-Reference the issue in each PR (for example Refs #23). Use a closing keyword only for a narrowly scoped issue whose complete acceptance criteria will be met by that merge; use a plain reference for umbrella issues and physical validation. Follow the [contribution rules](../CONTRIBUTING.md), including current checks and protected main. Record the tested SHA, commands, results, links to Actions, artifact digests when applicable, remaining limitations and rollback considerations. Use PASS, FAIL, NOT TESTED; green CI does not establish physical-device validation or release approval.
+Reference the issue in each PR (for example `Refs #23`). For umbrella issues, incomplete work and physical validation, use non-closing references only. Do not attach a closing Development link or use closing keywords for those issues, including in commit messages.
+
+A manually linked pull request can automatically close the linked issue when merged into the default branch, even without a closing keyword. This repository-level behavior is independent of the Project's status workflows. Use an explicit Development link or a closing keyword only for a narrowly scoped issue when closure on merge is intended, all acceptance criteria are satisfied by that merge, and no required validation remains outstanding. Before merging, inspect the linked issues and remove any unintended closing associations. Verify the native Linked pull requests field where such an association is appropriate; a cross-reference alone does not establish a native closing link. See [GitHub's linking documentation](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue) and [repository auto-closing settings](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/managing-repository-settings/managing-auto-closing-issues).
+
+Follow the [contribution rules](../CONTRIBUTING.md), including current checks and protected main. Record the tested SHA, commands, results, links to Actions, artifact digests when applicable, remaining limitations and rollback considerations. Use PASS, FAIL, NOT TESTED; green CI does not establish physical-device validation or release approval.
 
 Close an issue only after every acceptance criterion is verified or explicitly dispositioned, evidence is linked and follow-up work has its own issue. Confirm post-merge CI when required. An umbrella closes only when all required outcomes are completed. Maintain the issue checklist as the delivery record.
 
