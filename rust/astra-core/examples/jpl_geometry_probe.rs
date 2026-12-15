@@ -38,10 +38,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     .era_source_error_arcsec
                     .map_or_else(|| "-".to_owned(), |v| format!("{v:.15}"));
                 let azimuth = horizontal.azimuth_deg.ok_or("undefined azimuth")?;
-                let cusps = angles
-                    .equal_cusps_deg
-                    .map(|v| format!("{v:.12}"))
-                    .join(",");
+                let cusps = angles.equal_cusps_deg.map(|v| format!("{v:.12}")).join(",");
                 println!(
                     "{day},{ms},{lat},{lon},{:.12},{:.12},{:.12},{:.12},{uncertainty},{matrix},{azimuth:.12},{:.12},{:.12},{:.12},{:.12},{cusps}",
                     orientation.era_deg,

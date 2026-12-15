@@ -126,7 +126,7 @@ impl<'a> Orientation<'a> {
     }
 
     /// Conventional true-ecliptic angles using GAST + east longitude.
-    /// Unlike horizontal(), this nominal convention omits polar-motion
+    /// Unlike `horizontal()`, this nominal convention omits polar-motion
     /// corrections to the local meridian. Equal houses only, no Placidus.
     ///
     /// # Errors
