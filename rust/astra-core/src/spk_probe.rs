@@ -194,8 +194,8 @@ impl<'a> Kernel<'a> {
     }
 
     fn relative(&self, segment: Segment, et: f64) -> Result<State, SpkError> {
-        let i = (((et - segment.initial) / segment.interval).floor() as usize)
-            .min(segment.count - 1);
+        let i =
+            (((et - segment.initial) / segment.interval).floor() as usize).min(segment.count - 1);
         let first = segment.first + i * segment.record_size;
         let midpoint = self.word(first)?;
         let radius = self.word(first + 1)?;
@@ -277,10 +277,19 @@ mod tests {
         for (offset, value) in [(1040, 1.0_f64), (1048, 0.0), (1056, 10.0)] {
             b[offset..offset + 8].copy_from_slice(&value.to_le_bytes());
         }
-        for (offset, value) in [(1064, 10_i32), (1068, 0), (1072, 1), (1076, 2), (1080, 385), (1084, 399)] {
+        for (offset, value) in [
+            (1064, 10_i32),
+            (1068, 0),
+            (1072, 1),
+            (1076, 2),
+            (1080, 385),
+            (1084, 399),
+        ] {
             b[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
         }
-        let record = [5.0_f64, 5.0, 1.0, 2.0, 3.0, 4.0, 0.0, 0.0, 7.0, 0.0, 0.0, 0.0, 10.0, 11.0, 1.0];
+        let record = [
+            5.0_f64, 5.0, 1.0, 2.0, 3.0, 4.0, 0.0, 0.0, 7.0, 0.0, 0.0, 0.0, 10.0, 11.0, 1.0,
+        ];
         for (i, value) in record.iter().enumerate() {
             let offset = 3072 + i * 8;
             b[offset..offset + 8].copy_from_slice(&value.to_le_bytes());
