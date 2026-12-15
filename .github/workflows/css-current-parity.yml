@@ -1,0 +1,46 @@
+name: Current CSS Parity
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'tests/css-current-parity.py'
+      - '.github/workflows/css-current-parity.yml'
+  workflow_dispatch:
+    inputs:
+      baseline:
+        description: 'Immutable baseline commit for a CSS-only refactor'
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  current-css-parity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Install locked dependencies and browser
+        run: |
+          bash scripts/validate.sh dependencies
+          bash scripts/validate.sh browser-install --with-deps
+      - name: Compare current rendered CSS without pixel tolerance
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || inputs.baseline }}
+          TZ: UTC
+          LANG: en_US.UTF-8
+        run: python tests/css-current-parity.py --base "$BASE"
+      - name: Preserve current parity evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ASTRA-current-css-parity
+          path: tests/artifacts/current-css-parity/
+          if-no-files-found: warn
