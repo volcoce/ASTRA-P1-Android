@@ -146,6 +146,7 @@ pub fn tropical_houses(
 /// Field 0 is ASC, 1 is MC, 2..=13 are cusps 1..=12, 14 is
 /// the polar fallback indicator (0 = Placidus, 1 = equal houses).
 /// Invalid inputs return NaN. No production application integration.
+#[expect(unsafe_code, reason = "Stable scalar WASM ABI requires an unmangled export")]
 #[no_mangle]
 pub extern "C" fn astra_tropical_house_value(
     unix_ms: f64,

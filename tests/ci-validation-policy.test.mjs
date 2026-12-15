@@ -183,11 +183,12 @@ test('Rust lint policy is inherited and covers default, experimental and WASM ta
   const validation = read('scripts/validate.sh');
   const workflow = read('.github/workflows/rust-core.yml');
   assert.match(workspace, /\[workspace\.lints\.rust\]/);
-  assert.match(workspace, /unsafe_code = "forbid"/);
+  assert.match(workspace, /unsafe_code = "deny"/);
+  assert.match(workspace, /unsafe_op_in_unsafe_fn = "deny"/);
   assert.match(workspace, /warnings = \{ level = "deny", priority = -1 \}/);
   assert.match(workspace, /\[workspace\.lints\.clippy\]/);
   assert.match(workspace, /all = \{ level = "deny", priority = -1 \}/);
-  for (const lint of ['allow_attributes_without_reason', 'dbg_macro', 'todo', 'unimplemented', 'mem_forget', 'large_stack_arrays', 'inefficient_to_string']) {
+  for (const lint of ['allow_attributes_without_reason', 'dbg_macro', 'todo', 'unimplemented', 'mem_forget', 'undocumented_unsafe_blocks', 'large_stack_arrays', 'inefficient_to_string']) {
     assert.ok(workspace.includes(lint + ' = "deny"'), lint);
   }
   assert.match(crate, /\[lints\]\s+workspace = true/);

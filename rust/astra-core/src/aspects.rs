@@ -92,7 +92,10 @@ fn match_raw(first: f64, second: f64, limit: OrbLimit) -> Result<Option<AspectMa
 
 #[cfg_attr(
     not(test),
-    expect(clippy::expect_used, reason = "Validated Longitude inputs guarantee a finite separation")
+    expect(
+        clippy::expect_used,
+        reason = "Validated Longitude inputs guarantee a finite separation"
+    )
 )]
 pub fn match_aspect(first: Longitude, second: Longitude, limit: OrbLimit) -> Option<AspectMatch> {
     // Validated longitudes are finite and bounded.
@@ -145,6 +148,7 @@ pub fn natal_aspects(
 /// Experimental scalar test ABI, not a production interface.
 /// -2 invalid input; -1 no match; otherwise aspect code * 10000 + orb hundredths.
 /// Raw angles follow legacy arithmetic before normalization; typed API uses Longitude.
+#[expect(unsafe_code, reason = "Stable scalar WASM ABI requires an unmangled export")]
 #[no_mangle]
 pub extern "C" fn astra_natal_aspect(first: f64, second: f64, max_orb: f64) -> i32 {
     let Ok(limit) = OrbLimit::new(max_orb) else {

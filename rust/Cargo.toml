@@ -4,7 +4,8 @@ resolver = "2"
 
 # Shared policy: every workspace crate inherits these lints.
 [workspace.lints.rust]
-unsafe_code = "forbid"
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
 warnings = { level = "deny", priority = -1 }
 
 [workspace.lints.clippy]
@@ -14,5 +15,6 @@ dbg_macro = "deny"
 todo = "deny"
 unimplemented = "deny"
 mem_forget = "deny"
+undocumented_unsafe_blocks = "deny"
 large_stack_arrays = "deny"
 inefficient_to_string = "deny"
