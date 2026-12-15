@@ -42,6 +42,14 @@ cmp tests/fixtures/jpl-eop-selected.provenance.json "$work/eop-selected.provenan
 (cd rust && cargo run --quiet --locked --release --example jpl_eop_probe --features jpl-apparent-probe -- ../tests/fixtures/jpl-eop-selected.csv) > "$work/eop-results.csv"
 "$work/venv/bin/python" scripts/check-jpl-eop.py "$work/eop-selected.csv" "$work/eop-results.csv"
 
+# Earth orientation and geometric horizon; independent ERFA matrix and vector oracle.
+(cd rust && cargo run --quiet --locked --release --example jpl_geometry_probe --features jpl-apparent-probe -- ../tests/fixtures/jpl-eop-selected.csv) > "$work/geometry-results.csv"
+if [[ -n "${ASTRA_JPL_EVIDENCE_DIR:-}" ]]; then
+  mkdir -p "$ASTRA_JPL_EVIDENCE_DIR"
+  cp "$work/geometry-results.csv" "$ASTRA_JPL_EVIDENCE_DIR/"
+fi
+"$work/venv/bin/python" scripts/check-jpl-geometry.py "$work/eop-selected.csv" "$work/geometry-results.csv"
+
 # Explicitly bracketed research events, not a calendar discovery API.
 (cd rust && cargo run --quiet --locked --release --example jpl_event_probe --features jpl-apparent-probe -- "$work/de442s.bsp") > "$work/events.csv"
 if [[ -n "${ASTRA_JPL_EVIDENCE_DIR:-}" ]]; then

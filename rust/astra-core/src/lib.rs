@@ -19,6 +19,8 @@ pub mod jpl_eop;
 #[cfg(feature = "jpl-apparent-probe")]
 pub mod jpl_events;
 #[cfg(feature = "jpl-apparent-probe")]
+pub mod jpl_geometry;
+#[cfg(feature = "jpl-apparent-probe")]
 pub mod jpl_time;
 #[cfg(feature = "jpl-apparent-probe")]
 pub mod jpl_transits;

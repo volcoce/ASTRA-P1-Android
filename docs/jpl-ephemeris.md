@@ -428,3 +428,33 @@ and skips only genuinely empty/date-only records. Eleven malformed-input
 regressions plus a legitimate date-only gap and two byte-identical imports
 are checked offline. The normalized fixture and scientific thresholds are
 unchanged. Full upstream snapshot acquisition and validation remain open.
+
+## Experimental Earth orientation and local geometry
+
+The optional `jpl_geometry` module binds TT and UT1 to one versioned EOP
+sample, exposes ERA (IAU 2000), GMST (IAU 2006), GAST and true obliquity
+(IAU 2006/2000A), and uses SOFA-derived `c2t06a` to rotate GCRS directions
+into ITRS with polar motion x/y. It projects onto a geodetic local
+north/east/up frame; azimuth is north through east and undefined at zenith
+or nadir. Directions are geometric, not observed positions; no atmospheric
+refraction, observer displacement, diurnal aberration or parallax.
+
+Nominal ASC/MC and equal cusps use true obliquity and GAST plus east
+longitude, not the polar-motion-corrected local meridian. Geographic poles
+and degenerate intersections are refused. Observed celestial-pole offsets
+dX/dY are retained as source metadata, not applied in this increment.
+Full corrected meridian, Placidus and other house systems, independent
+physical uncertainty of local angles, complete EOP data, and production
+integration remain open. No legacy geometry or ABI change.
+
+The ERA source-error contribution is the UT1 uncertainty times the IAU
+rotation rate (arcsec/s); interpolated total UT1 uncertainty remains unknown.
+This is not a full angular uncertainty bound. The original EOP sample
+preserves provenance, quality and separate errors.
+
+The ERFA oracle recomputes 36 exact/interpolated EOP/site cases (including
+the 2016 leap transition and predicted samples), independently projects
+vectors and intersects planes. Predeclared numerical gates: 1e-7 degree
+for angles and 2e-10 for matrix entries, with exact case cardinality and
+uncertainty checks. These are implementation agreement thresholds, not
+physical accuracy or certification. Results pending CI.
