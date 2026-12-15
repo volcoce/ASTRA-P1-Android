@@ -1,0 +1,8 @@
+{
+  "schema": "astra-eop-v1",
+  "version": "iers-usno-2026-12-15-selected-v1",
+  "source": "USNO finals2000A.all and finals2000A.daily selected rows",
+  "raw_sha256": "a7fe054726fce6fb74858b24787210c6c75cdae3d855f10e645b098c9112c244",
+  "normalized_sha256": "80a479df29dd8b87387da68656cae0654b05eff816c70429c95ef38dacfbf693",
+  "rows": 13
+}

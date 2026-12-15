@@ -403,3 +403,28 @@ exact boundaries and deliberate coverage gaps. Unit tests also enforce
 unknown future UTC offsets and malformed input rejection. Numerical agreement
 is not an independent measurement of Earth rotation or a physical error bound.
 The 13-row snapshot is research evidence only; no APK, new dependency or ABI.
+
+### Import reproducibility and format validation
+
+The selected raw lines and importer were independently reconstructed and
+matched against their Git blob identities. Two separate local imports
+produced identical 1,344-byte normalized CSVs, matching the committed blob,
+and identical manifests. The SHA-256 of the 1,959-byte selected raw input is
+`a7fe054726fce6fb74858b24787210c6c75cdae3d855f10e645b098c9112c244`;
+normalized CSV SHA-256 is
+`80a479df29dd8b87387da68656cae0654b05eff816c70429c95ef38dacfbf693`.
+The generated manifest is now committed and compared byte-for-byte in CI;
+the CI artifact preserves it alongside normalized results. This pins the
+selected transcription, not the complete upstream file. Review rechecked
+all 13 selected rows against the USNO published .all/.daily products and
+the fixed-column specification on 2026-12-15.
+
+The review also found that the first importer silently skipped arbitrary
+short lines and rows with optional data but no primary parameters, and
+accepted mismatched calendar/MJD fields. The corrected importer verifies
+the civil date against MJD, orders all date records (including placeholders),
+rejects malformed or partial rows and values outside the provider limits,
+and skips only genuinely empty/date-only records. Eleven malformed-input
+regressions plus a legitimate date-only gap and two byte-identical imports
+are checked offline. The normalized fixture and scientific thresholds are
+unchanged. Full upstream snapshot acquisition and validation remain open.
