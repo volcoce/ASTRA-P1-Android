@@ -127,7 +127,14 @@ pub fn apparent_position(
     } else {
         let q = unit(sub(body, kernel.state(10, 0, emission)?.position_km))?;
         // SOFA solar limiter, preventing singular deflection near occultation.
-        ld(1.0, p, q, e, distance_au, 1e-6 / distance_au.max(1.0).powi(2))
+        ld(
+            1.0,
+            p,
+            q,
+            e,
+            distance_au,
+            1e-6 / distance_au.max(1.0).powi(2),
+        )
     };
     let velocity = observer.velocity_km_s.map(|v| v / C);
     let bm1 = (1.0 - norm(velocity).powi(2)).sqrt();
@@ -139,7 +146,10 @@ pub fn apparent_position(
     let (s, c) = eps.sin_cos();
     let [x, y, z] = equator;
     let ecliptic = [x, c * y + s * z, -s * y + c * z];
-    let longitude_deg = ecliptic[1].atan2(ecliptic[0]).to_degrees().rem_euclid(360.0);
+    let longitude_deg = ecliptic[1]
+        .atan2(ecliptic[0])
+        .to_degrees()
+        .rem_euclid(360.0);
     let latitude_deg = ecliptic[2]
         .atan2(ecliptic[0].hypot(ecliptic[1]))
         .to_degrees();

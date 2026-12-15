@@ -10,12 +10,22 @@ fn main() {
     for i in 0..=256_i64 {
         // Explicit TT grid, not a claim about historical/future UTC.
         let tt = -3_155_716_800.0 + 6_342_451_199.999 * i as f64 / 256.0;
-        emit(&kernel, "TT", i, DynamicalEpoch::from_tt_seconds(tt).unwrap());
+        emit(
+            &kernel,
+            "TT",
+            i,
+            DynamicalEpoch::from_tt_seconds(tt).unwrap(),
+        );
     }
     for i in 0..=64_i64 {
         let ms = 63072000000 + (1798761599999 - 63072000000) * i / 64;
         let at = UtcInstant::new(ms).unwrap();
-        emit(&kernel, "UTC", ms, DynamicalEpoch::from_known_utc(at).unwrap());
+        emit(
+            &kernel,
+            "UTC",
+            ms,
+            DynamicalEpoch::from_known_utc(at).unwrap(),
+        );
     }
 }
 
