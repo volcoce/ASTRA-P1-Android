@@ -29,8 +29,12 @@ impl State {
             clippy::suboptimal_flops,
             reason = "Preserve the validated non-fused floating-point arithmetic order"
         )]
-        fn combine([x, y, z]: [f64; 3], [a, b, c]: [f64; 3], sign: f64) -> [f64; 3] {
-            [x + sign * a, y + sign * b, z + sign * c]
+        fn combine(
+            [x, y, z]: [f64; 3],
+            [other_x, other_y, other_z]: [f64; 3],
+            sign: f64,
+        ) -> [f64; 3] {
+            [x + sign * other_x, y + sign * other_y, z + sign * other_z]
         }
         Self {
             position_km: combine(self.position_km, other.position_km, sign),
@@ -238,13 +242,9 @@ impl<'a> Kernel<'a> {
     }
 
     #[expect(
-
         clippy::suboptimal_flops,
-
         reason = "Preserve the validated non-fused floating-point arithmetic order"
-
     )]
-
     fn relative(&self, segment: Segment, et: f64) -> Result<State, SpkError> {
         let last = sub_index(segment.count, 1)?;
         let offset = ((et - segment.initial) / segment.interval).floor();

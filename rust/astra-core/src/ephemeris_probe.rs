@@ -273,13 +273,9 @@ fn utc_days(at: UtcInstant) -> f64 {
 }
 
 #[expect(
-
     clippy::suboptimal_flops,
-
     reason = "Preserve the validated non-fused floating-point arithmetic order"
-
 )]
-
 fn mean_obliquity(t: f64) -> f64 {
     (((((-434e-10 * t - 576e-9) * t + 0.002_003_4) * t - 0.000_183_1) * t - 46.836_769) * t
         + 84381.406)
@@ -287,13 +283,9 @@ fn mean_obliquity(t: f64) -> f64 {
 }
 
 #[expect(
-
     clippy::suboptimal_flops,
-
     reason = "Preserve the validated non-fused floating-point arithmetic order"
-
 )]
-
 fn nutation_longitude(t: f64) -> f64 {
     let angle = |v: f64| (v % 1_296_000.0) * ARCSEC;
     let solar_anomaly = angle(1_287_104.793_05 + t * 129_596_581.048_1);
@@ -319,13 +311,9 @@ fn nutation_longitude(t: f64) -> f64 {
 }
 
 #[expect(
-
     clippy::suboptimal_flops,
-
     reason = "Preserve the validated non-fused floating-point arithmetic order"
-
 )]
-
 #[expect(
     clippy::many_single_char_names,
     reason = "Mathematical symbols follow the reference formula for auditability"
@@ -378,7 +366,10 @@ fn lunar_longitude(t: f64, nutation: f64) -> f64 {
         let mut scale = 1.0;
         for ((arg, values), order) in args.iter().zip(powers.iter()).zip(orders) {
             angle += arg * f64::from(order);
-            let Some(value) = values.get(usize::from(order.unsigned_abs())) else {
+            let Some(value) = usize::try_from(order.unsigned_abs())
+                .ok()
+                .and_then(|index| values.get(index))
+            else {
                 return f64::NAN;
             };
             scale *= value;
@@ -422,13 +413,9 @@ fn earth_j2000(ut: f64) -> [f64; 3] {
 }
 
 #[expect(
-
     clippy::suboptimal_flops,
-
     reason = "Preserve the validated non-fused floating-point arithmetic order"
-
 )]
-
 #[expect(
     clippy::many_single_char_names,
     reason = "Mathematical symbols follow the reference formula for auditability"
