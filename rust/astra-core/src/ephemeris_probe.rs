@@ -520,3 +520,17 @@ fn solar_lunar_position_with_time(
         phase: Longitude::new(moon - geometric_sun)?,
     })
 }
+
+/// Diagnostic geometric comparison at the legacy model's dynamical epoch.
+/// TDB is approximated by TT here (millisecond-level periodic difference).
+/// Not a production time-scale or apparent-place API.
+pub fn spk_comparison_epoch(at: UtcInstant) -> f64 {
+    terrestrial_days(utc_days(at)) * 86400.0
+}
+
+/// Shared legacy ecliptic-of-date rotation for a geometric J2000 vector.
+/// This does not add light time, stellar aberration or gravitational deflection.
+pub fn geometric_spk_longitude(vector: [f64; 3], et: f64) -> Result<Longitude, CoreError> {
+    let t = et / (86400.0 * 36525.0);
+    Longitude::new(ecliptic_of_date(vector, t, nutation_longitude(t)))
+}
