@@ -112,10 +112,13 @@ function readProject(command) {
   return p;
 }
 
-export function sync(change, apply, command = gh) {
+export function sync(change, apply, command = gh, guard = null) {
   const { issue: number, status } = change;
   const issue = command(['api', 'repos/' + repo + '/issues/' + number]);
   validateIssue(issue, status, number);
+  if (guard?.requireChecked && !acceptanceComplete(issue)) {
+    throw Error('Acceptance checklist changed; automatic Done refused');
+  }
   const p = readProject(command);
   const field = p.fields.nodes.find(f => f?.name === 'Status');
   const option = field?.options?.find(o => o.name === status);
@@ -128,6 +131,9 @@ export function sync(change, apply, command = gh) {
   }
   if (!item.id) throw Error('Missing item ID');
   if (item.fieldValueByName?.optionId === option.id) return { result: 'unchanged', number, status };
+  if (guard && (item.fieldValueByName?.name ?? null) !== guard.from) {
+    return { result: 'conflict', number, status: item.fieldValueByName?.name ?? null, reason: 'live status changed after planning; preserve newer decision' };
+  }
   if (!apply) return { result: 'dry-run', number, from: item.fieldValueByName?.name ?? null, status };
   const mutation = graph(command, editMutation, {
     project: p.id, item: item.id, field: field.id, option: option.id,
@@ -190,7 +196,7 @@ export function lifecyclePlan(issue, current, pulls, context = {}) {
   if (relevant.some(pr => pr.draft === true)) {
     return { status: 'In Progress', reason: 'open draft implementation PR' };
   }
-  if (context.finishedPull) return { status: 'In Progress', reason: 'PR ended; issue remains open' };
+  if (context.finishedPull || context.removedReference) return { status: 'In Progress', reason: 'PR ended or reference removed; issue remains open' };
   if (current === 'Done' || context.reopened) return { status: 'Ready', reason: 'open/reopened issue without an active PR' };
   if (current === null) return { status: 'Backlog', reason: 'missing initial status' };
   return { status: null, reason: 'preserve deliberate status; no lifecycle evidence' };
@@ -224,7 +230,10 @@ export function lifecycle(event, name, actor, ref) {
   if (name === 'pull_request_target' && trustedPull(event.pull_request) &&
       ['opened', 'reopened', 'ready_for_review', 'converted_to_draft', 'synchronize', 'edited', 'closed'].includes(event.action)) {
     const numbers = referencedIssues(event.pull_request.body);
-    return { numbers, finishedPull: event.action === 'closed', apply: true };
+    const removed = event.action === 'edited' ? referencedIssues(event.changes?.body?.from)
+      .filter(number => !numbers.includes(number)) : [];
+    return { numbers: [...numbers, ...removed], finishedPull: event.action === 'closed',
+      ...(removed.length ? { removed } : {}), apply: true };
   }
   return null;
 }
@@ -253,7 +262,8 @@ export function reconcile(context, command = gh) {
     seen.add(number);
     const current = item.fieldValueByName?.name ?? null;
     if (current !== null && ![...statuses.values()].includes(current)) throw Error('Unexpected status');
-    const decision = lifecyclePlan(issue, current, pulls, context);
+    const decision = lifecyclePlan(issue, current, pulls,
+      { ...context, removedReference: context.removed?.includes(number) === true });
     plan.push({ number, from: current, to: decision.status ?? current, reason: decision.reason,
       result: decision.status && decision.status !== current ? 'pending' : 'unchanged' });
   }
@@ -270,7 +280,8 @@ export function reconcile(context, command = gh) {
   console.log(JSON.stringify({ mode: context.apply ? 'reconcile' : 'audit', cards: p.items.totalCount, plan }));
   for (const entry of plan.filter(row => row.result === 'pending')) {
     if (!context.apply) continue;
-    console.log(JSON.stringify(sync({ issue: entry.number, status: entry.to }, true, command)));
+    console.log(JSON.stringify(sync({ issue: entry.number, status: entry.to }, true, command,
+      { from: entry.from, requireChecked: entry.to === 'Done' })));
   }
   return plan;
 }

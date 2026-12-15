@@ -160,3 +160,22 @@ test('whole-board audit preserves explicit decisions and never writes', () => {
   assert.equal(result[0].to, 'In Review');
   assert.equal(writes(calls).length, 0);
 });
+
+test('automatic writes recheck the live status and acceptance before mutation', () => {
+  const change = request(52, 'in-progress');
+  const { command, calls } = mock({ initial: 'Blocked' });
+  assert.equal(sync(change, true, command, { from: 'Ready' }).result, 'conflict');
+  assert.equal(writes(calls).length, 0);
+  const closed = { ...open, state: 'closed', state_reason: 'completed', body: '- [ ] still pending' };
+  const unchecked = args => args[1] === 'repos/volcoce/Astra/issues/52' ? closed : command(args);
+  assert.throws(() => sync(request(52, 'done'), true, unchecked, { from: 'Ready', requireChecked: true }), /checklist changed/);
+  assert.equal(writes(calls).length, 0);
+});
+test('editing a PR reference includes the former card for reconciliation', () => {
+  const changed = { repository: repo, action: 'edited', pull_request: { ...pull, body: 'Refs #23.' },
+    changes: { body: { from: 'Refs #52, #23.' } } };
+  const context = lifecycle(changed, 'pull_request_target', 'volcoce', 'refs/heads/main');
+  assert.deepEqual(context.numbers, ['23', '52']);
+  assert.deepEqual(context.removed, ['52']);
+  assert.equal(lifecyclePlan(open, 'In Review', [changed.pull_request], { removedReference: true }).status, 'In Progress');
+});

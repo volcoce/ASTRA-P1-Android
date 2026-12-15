@@ -51,10 +51,12 @@ The [Project Status Sync workflow](../.github/workflows/project-status-sync.yml)
 
 Lifecycle policy:
 - A same-repository, owner-authored PR targeting main with a standalone non-closing `Refs #52` line moves the issue to In Progress while draft and In Review when ready. Multiple PRs are evaluated together; any ready PR takes precedence.
-- When a PR ends, an open issue returns to In Progress if no other active PR remains. A merge alone never marks Done or closes an issue.
+- When a PR ends or its explicit reference is removed, an open issue returns to In Progress if no other active PR remains. A merge alone never marks Done or closes an issue.
 - Closed-as-completed issues with a nonempty fully checked task checklist move to Done. Other closures are reported for manual disposition. Reopened issues without active PRs become Ready. Blocked is preserved for open issues until an explicit maintainer command unblocks them.
 - No assignment-only or branch-name inference. Unrelated backlog and ready decisions are preserved. Missing statuses initialize to Backlog; open Done cards are corrected.
 - A push changing this workflow or its policy script/tests on main, and a daily scheduled run, reconcile all existing active cards against live issues and open PRs. Exact owner comment `/board audit` on #23 produces a read-only inventory; `/board reconcile` applies safe transitions. Equivalent manual dispatch modes are available. Missing cards, archived and non-issue items, and incomplete closures are reported, not created, deleted or silently accepted. Manual evidence-review statuses without an active PR are preserved on whole-board reconciliation.
+
+Automated writes re-read the live status and skip a detected conflict with a newer maintainer decision; automatic Done rechecks the issue checklist before mutation. GitHub does not expose a compare-and-swap status mutation, so this is not an atomic lock.
 
 Every privileged event uses only the trusted main checkout (including pull_request_target); no PR head checkout, no shell interpolation of comment text, no secret access for foreign PRs. The existing project credential and four native workflows remain unchanged. No issue state or repository protections are changed by the script.
 
