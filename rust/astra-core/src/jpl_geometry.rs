@@ -4,7 +4,7 @@
 use crate::contract::GeoPosition;
 use crate::jpl_eop::{EopError, Sample};
 use sofars::erst::{era00, gmst06, gst06a};
-use sofars::pnp::{c2ixys, c2t06a, c2tcio, nut06a, obl06, pom00, sp00, xys06a};
+use sofars::pnp::{c2ixys, c2t06a, c2tcio, nut06a, obl06, pnm06a, pom00, sp00, xys06a};
 
 const J2000: f64 = 2_451_545.0;
 const DAY: f64 = 86_400.0;
@@ -23,7 +23,7 @@ pub enum GeometryError {
 pub struct Orientation<'a> {
     sample: Sample<'a>,
     matrix: [[f64; 3]; 3],
-    celestial_pole_offsets_applied: bool,
+    corrected_pole_itrs: Option<[f64; 3]>,
     pub era_deg: f64,
     pub gmst_deg: f64,
     pub gast_deg: f64,
@@ -45,6 +45,49 @@ pub struct NominalAngles {
     pub ascendant_deg: f64,
     pub midheaven_deg: f64,
     pub equal_cusps_deg: [f64; 12],
+}
+
+/// Intersections with the nominal true ecliptic in the corrected local frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CorrectedAngles {
+    pub ascendant_deg: f64,
+    pub midheaven_deg: f64,
+    /// Unit normal of the astronomical meridian, eastward in ITRS.
+    pub meridian_normal_itrs: [f64; 3],
+}
+
+fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a.into_iter().zip(b).map(|(x, y)| x * y).sum()
+}
+
+fn cross([x, y, z]: [f64; 3], [other_x, other_y, other_z]: [f64; 3]) -> [f64; 3] {
+    [
+        y.mul_add(other_z, -z * other_y),
+        z.mul_add(other_x, -x * other_z),
+        x.mul_add(other_y, -y * other_x),
+    ]
+}
+
+fn intersection(
+    normal: [f64; 3],
+    positive: [f64; 3],
+    [axis_x, axis_y]: [[f64; 3]; 2],
+) -> Result<f64, GeometryError> {
+    let a = dot(normal, axis_x);
+    let b = dot(normal, axis_y);
+    if a.hypot(b) <= 1e-12 {
+        return Err(GeometryError::UndefinedAngles);
+    }
+    let mut angle = (-a).atan2(b);
+    let (sin, cos) = angle.sin_cos();
+    let side = dot(positive, axis_x).mul_add(cos, dot(positive, axis_y) * sin);
+    if side.abs() <= 1e-12 {
+        return Err(GeometryError::UndefinedAngles);
+    }
+    if side < 0.0 {
+        angle += std::f64::consts::PI;
+    }
+    Ok(degrees(angle))
 }
 
 fn degrees(angle: f64) -> f64 {
@@ -74,7 +117,7 @@ impl<'a> Orientation<'a> {
         Ok(Self {
             sample,
             matrix,
-            celestial_pole_offsets_applied: false,
+            corrected_pole_itrs: None,
             era_deg: degrees(era00(J2000, ut_days)),
             gmst_deg: degrees(gmst06(J2000, ut_days, J2000, tt_days)),
             gast_deg: degrees(gst06a(J2000, ut_days, J2000, tt_days)),
@@ -114,14 +157,14 @@ impl<'a> Orientation<'a> {
             sp00(J2000, tt_days),
         );
         self.matrix = c2tcio(&rc2i, era00(J2000, ut_days), &rpom);
-        self.celestial_pole_offsets_applied = true;
+        self.corrected_pole_itrs = Some(rpom.map(|[_, _, z]| z));
         Ok(self)
     }
 
     /// Whether both measured or predicted celestial pole offsets were used.
     #[must_use]
     pub const fn celestial_pole_offsets_applied(&self) -> bool {
-        self.celestial_pole_offsets_applied
+        self.corrected_pole_itrs.is_some()
     }
 
     /// Retain the original version, epoch, quality and all source errors.
@@ -165,6 +208,52 @@ impl<'a> Orientation<'a> {
         Ok(Horizontal {
             azimuth_deg: (planar > 1e-12).then(|| degrees(east.atan2(north))),
             altitude_deg: up.atan2(planar).to_degrees(),
+        })
+    }
+
+    /// Intersect the IAU model true ecliptic with the corrected local
+    /// horizon and astronomical meridian (plane through CIP and zenith).
+    /// The eastern horizon crossing is ASC; MC is on the half-meridian
+    /// toward the projected zenith on the corrected celestial equator.
+    /// Geodetic zenith, not a measured plumb-line direction.
+    ///
+    /// # Errors
+    /// Missing applied pole offsets, polar site or degenerate intersection.
+    pub fn corrected_angles(&self, location: GeoPosition) -> Result<CorrectedAngles, GeometryError> {
+        let pole = self
+            .corrected_pole_itrs
+            .ok_or(GeometryError::MissingCelestialPoleOffsets)?;
+        if location.latitude().abs() >= 89.999 {
+            return Err(GeometryError::UndefinedAngles);
+        }
+        let (sin_lon, cos_lon) = location.longitude().to_radians().sin_cos();
+        let (sin_lat, cos_lat) = location.latitude().to_radians().sin_cos();
+        let zenith = [cos_lat * cos_lon, cos_lat * sin_lon, sin_lat];
+        let normal = cross(pole, zenith);
+        let [x, y, z] = normal;
+        let length = x.hypot(y).hypot(z);
+        if length <= 1e-12 {
+            return Err(GeometryError::UndefinedAngles);
+        }
+        let east = normal.map(|v| v / length);
+        let upper = cross(east, pole);
+        let epoch = self.sample.epoch().map_err(GeometryError::Eop)?;
+        // Transpose the model GCRS-to-true-equator matrix, then
+        // rotate the ecliptic basis into ITRS using the corrected matrix.
+        let [equinox, eq_y, eq_z] = pnm06a(J2000, epoch.tt.seconds() / DAY);
+        let (sin_eps, cos_eps) = self.true_obliquity_deg.to_radians().sin_cos();
+        let [x, y, z] = eq_y;
+        let [other_x, other_y, other_z] = eq_z;
+        let ecliptic_y = [
+            cos_eps.mul_add(x, sin_eps * other_x),
+            cos_eps.mul_add(y, sin_eps * other_y),
+            cos_eps.mul_add(z, sin_eps * other_z),
+        ];
+        let axes = [equinox, ecliptic_y].map(|v| self.matrix.map(|row| dot(row, v)));
+        Ok(CorrectedAngles {
+            ascendant_deg: intersection(zenith, east, axes)?,
+            midheaven_deg: intersection(east, upper, axes)?,
+            meridian_normal_itrs: east,
         })
     }
 
@@ -229,6 +318,19 @@ mod tests {
         check!(!nominal.celestial_pole_offsets_applied());
         check!(corrected.celestial_pole_offsets_applied());
         check_eq!(corrected.sample(), nominal.sample());
+        let site = GeoPosition::new(48.0, 2.0).map_err(|e| format!("{e:?}"))?;
+        check_eq!(
+            nominal.corrected_angles(site),
+            Err(GeometryError::MissingCelestialPoleOffsets)
+        );
+        let angles = corrected
+            .corrected_angles(site)
+            .map_err(|e| format!("{e:?}"))?;
+        let reference = nominal.nominal_angles(site).map_err(|e| format!("{e:?}"))?;
+        check!(crate::angular_distance(angles.ascendant_deg, reference.ascendant_deg) < 0.01);
+        check!(crate::angular_distance(angles.midheaven_deg, reference.midheaven_deg) < 0.01);
+        let polar = GeoPosition::new(90.0, 0.0).map_err(|e| format!("{e:?}"))?;
+        check!(corrected.corrected_angles(polar).is_err());
         let delta = nominal
             .celestial_to_terrestrial()
             .into_iter()

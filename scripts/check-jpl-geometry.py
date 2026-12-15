@@ -39,8 +39,9 @@ expected_cases = {(d, t, lat, lon) for d in DAYS for t in TIMES for lat, lon in 
 assert len(results) == len(expected_cases)
 seen = set()
 max_angle = max_matrix = max_corrected_angle = max_corrected_matrix = 0.
+max_meridian_angle = max_meridian_normal = 0.
 for row in results:
-    assert len(row) == 46, row
+    assert len(row) == 51, row
     day, ms = map(int, row[:2])
     lat, lon = map(float, row[2:4])
     key = day, ms, lat, lon
@@ -118,6 +119,27 @@ for row in results:
                            (math.degrees(math.atan2(e, n)),
                             math.degrees(math.atan2(u, math.hypot(e, n))))):
         max_corrected_angle = max(max_corrected_angle, angle(actual, ref))
+    # Corrected astronomical meridian: CIP expressed in ITRS, geodetic
+    # zenith, and true-ecliptic model basis. Independent plane cross products.
+    pole = rpom @ np.array([0., 0., 1.])
+    east_corrected = np.cross(pole, up)
+    east_corrected /= np.linalg.norm(east_corrected)
+    upper = np.cross(east_corrected, pole)
+    basis = expected_corrected @ erfa.pnm06a(*tt).T @ rot.T
+    normal_actual = np.array(row[48:51], dtype=float)
+    normal_error = float(np.max(np.abs(normal_actual-east_corrected)))
+    assert math.isfinite(normal_error) and normal_error <= MATRIX_TOL, (key, normal_error)
+    max_meridian_normal = max(max_meridian_normal, normal_error)
+    for plane, positive, actual in ((up, east_corrected, float(row[46])),
+                                    (east_corrected, upper, float(row[47]))):
+        crossing = np.cross([0., 0., 1.], basis.T @ plane)
+        if crossing @ (basis.T @ positive) < 0:
+            crossing = -crossing
+        max_meridian_angle = max(max_meridian_angle, angle(actual, direction_angle(crossing)))
+        rad = math.radians(actual)
+        direction = basis @ np.array([math.cos(rad), math.sin(rad), 0.])
+        assert abs(direction @ plane) < 2e-9, (key, actual)
+        assert direction @ positive > 0, (key, actual)
 assert seen == expected_cases
 print(f"JPL Earth geometry: {len(seen)}/{len(expected_cases)} cases PASS; "
       f"max angular delta {max_angle:.12g} deg; matrix delta {max_matrix:.12g}")
@@ -125,3 +147,7 @@ print(f"JPL Earth geometry: {len(seen)}/{len(expected_cases)} cases PASS; "
 print(f"JPL celestial pole offsets: {len(seen)}/{len(expected_cases)} cases PASS; "
       f"max angular delta {max_corrected_angle:.12g} deg; "
       f"matrix delta {max_corrected_matrix:.12g}")
+
+print(f"JPL corrected meridian: {len(seen)}/{len(expected_cases)} cases PASS; "
+      f"max angular delta {max_meridian_angle:.12g} deg; "
+      f"normal delta {max_meridian_normal:.12g}")

@@ -477,3 +477,28 @@ physical uncertainty bound is asserted. The oracle checks all 36 corrected
 matrices and horizontal directions separately, including nonzero correction,
 with the unchanged numerical thresholds. Results pending CI. A fully
 corrected local meridian/ecliptic intersection and Placidus remain open.
+
+### Corrected astronomical meridian and ecliptic intersections
+
+Research head 874983d passed JPL: 47 all-feature tests and both 36-case
+nominal/corrected oracles; corrected angle difference 2.95557356367e-10 degree,
+matrix entry difference 8.74621208791e-12. Its separate Rust gate failed
+rustfmt only; 30a416e applies the reported formatting diff. This is not a
+claim that the new head has passed.
+
+The corrected local meridian is the plane containing the corrected CIP
+(expressed in ITRS via the polar-motion matrix) and the local geodetic
+zenith. Its eastward unit normal is CIP cross zenith. The upper meridian
+branch is selected by the equatorial direction normal cross CIP (toward
+projected zenith), not simply positive altitude. The true-ecliptic basis
+remains the IAU 2006/2000A model equinox and obliquity, transformed through
+the corrected celestial-to-terrestrial matrix; dX/dY are not used to invent
+a new ecliptic or equinox. ASC is the eastern horizon intersection, MC the
+upper-meridian ecliptic intersection. Nominal GAST-based angles remain
+available unchanged. Missing applied offsets, polar sites and degenerate
+intersections are refused. No local vertical-deflection or refraction model,
+no corrected Placidus, no claim of total physical angular uncertainty.
+
+The same 36 ERFA cases now also check corrected ASC/MC, meridian normals,
+plane residuals and branch selection with the existing angular and matrix
+comparison thresholds. The new comparison is pending CI.

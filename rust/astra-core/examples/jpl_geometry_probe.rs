@@ -43,6 +43,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     .map(|v| format!("{v:.15}"))
                     .collect::<Vec<_>>()
                     .join(",");
+                let corrected_angles = corrected
+                    .corrected_angles(location)
+                    .map_err(|e| format!("{e:?}"))?;
+                let [nx, ny, nz] = corrected_angles.meridian_normal_itrs;
                 let angles = orientation
                     .nominal_angles(location)
                     .map_err(|e| format!("{e:?}"))?;
@@ -59,7 +63,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let azimuth = horizontal.azimuth_deg.ok_or("undefined azimuth")?;
                 let cusps = angles.equal_cusps_deg.map(|v| format!("{v:.12}")).join(",");
                 println!(
-                    "{day},{ms},{lat},{lon},{:.12},{:.12},{:.12},{:.12},{uncertainty},{matrix},{azimuth:.12},{:.12},{:.12},{:.12},{:.12},{cusps},{corrected_matrix},{corrected_azimuth:.12},{:.12}",
+                    "{day},{ms},{lat},{lon},{:.12},{:.12},{:.12},{:.12},{uncertainty},{matrix},{azimuth:.12},{:.12},{:.12},{:.12},{:.12},{cusps},{corrected_matrix},{corrected_azimuth:.12},{:.12},{:.12},{:.12},{nx:.15},{ny:.15},{nz:.15}",
                     orientation.era_deg,
                     orientation.gmst_deg,
                     orientation.gast_deg,
@@ -68,7 +72,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     angles.local_sidereal_deg,
                     angles.ascendant_deg,
                     angles.midheaven_deg,
-                    corrected_horizontal.altitude_deg
+                    corrected_horizontal.altitude_deg,
+                    corrected_angles.ascendant_deg,
+                    corrected_angles.midheaven_deg
                 );
             }
         }
