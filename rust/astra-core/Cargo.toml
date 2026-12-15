@@ -22,5 +22,9 @@ required-features = ["jpl-apparent-probe"]
 name = "jpl_event_probe"
 required-features = ["jpl-apparent-probe"]
 
+[[example]]
+name = "jpl_transit_probe"
+required-features = ["jpl-apparent-probe"]
+
 [lints]
 workspace = true
