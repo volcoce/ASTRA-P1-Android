@@ -35,6 +35,22 @@ Maintain three views: [Backlog](https://github.com/users/volcoce/projects/2/view
 
 Update In Progress, In Review and Blocked deliberately. Mark accepted completed work Done and confirm that the issue is closed; do not treat duplicates or abandoned work as successful delivery. The Project status and issue state are intentionally independent. Keep PRs linked to issues rather than creating duplicate draft cards.
 
+
+### Explicit status synchronization (opt-in)
+
+The project remains the source of truth. The [status command](../scripts/update-project-status.mjs) makes a deliberate status decision repeatable without drag-and-drop. It is not a second status database. It queries the user-owned ProjectV2 directly via GitHub GraphQL, verifies the token's owner, project identity and live Status options, accepts only existing unarchived ASTRA issue cards, defaults to dry run, and verifies a write. The initial GitHub CLI generic owner lookup returned `unknown owner type` in the first live run; direct user lookup avoids resolving an unrelated organization and exposes GraphQL authorization failures. No additional permission is requested. The bounded query refuses incomplete listings above 100 fields or cards; add pagination before expanding that limit. It never changes issue state, creates cards, adds PR cards or moves abandoned/duplicate issues to Done. Before requesting Done, verify acceptance criteria, evidence and completed issue closure according to this policy.
+
+From an authenticated GitHub CLI session with project access:
+
+```bash
+node scripts/update-project-status.mjs 52 in-progress
+node scripts/update-project-status.mjs 52 in-progress --apply
+```
+
+The [Project Status Sync workflow](../.github/workflows/project-status-sync.yml) accepts exact owner-authored issue comments, for example `/board in-progress`, or an owner-only manual dispatch on main. Allowed keys: backlog, ready, in-progress, in-review, blocked, done. Ordinary comments, PR comments, non-owner commands and other repositories are ignored. It uses only trusted default-branch code for issue-comment events; no PR checkout, no shell interpolation of comment text. Existing four native workflows and non-closing references remain unchanged.
+
+Activation requires owner setup after review and merge: create a dedicated authorized user-project credential following [GitHub's Projects automation guidance](https://docs.github.com/en/issues/planning-and-tracking-with-projects/automating-your-project/automating-projects-using-actions), with project write and private repository read access (the documented classic PAT route uses project and repo scopes; these are broad, review the scope/expiry before choosing it). Store it directly as the repository Actions secret `ASTRA_PROJECT_TOKEN`; never paste the token into chat, issues, code or logs. The default repository GITHUB_TOKEN does not have personal project access. A missing secret causes a clear failure on a valid command, not a claimed update. No token or permissions are provisioned by this PR. Test an owner-approved real transition and verify the Board before declaring activation complete. Revoke the credential and disable the workflow to stop automatic updates. The local CLI command remains available without the Actions secret.
+
 ## Delivery and traceability
 
 Reference the issue in each PR (for example `Refs #23`). For umbrella issues, incomplete work and physical validation, use non-closing references only. Do not attach a closing Development link or use closing keywords for those issues, including in commit messages.
