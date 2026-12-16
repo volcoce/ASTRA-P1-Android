@@ -14,7 +14,11 @@ fn param(p: Option<Parameter>) -> String {
     )
 }
 
-fn emit(provider: &Provider<'_>, day: i64, times: &[i64]) -> Result<(), Box<dyn std::error::Error>> {
+fn emit(
+    provider: &Provider<'_>,
+    day: i64,
+    times: &[i64],
+) -> Result<(), Box<dyn std::error::Error>> {
     for &ms in times {
         let value = day
             .checked_sub(40_587)

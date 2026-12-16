@@ -231,7 +231,7 @@ impl<'a> Sample<'a> {
 
     /// Actual method; exact daily rows use the original linear-path evidence.
     /// For mixed interpolation the outer source dates are one day before
-    /// left_mjd and one day after right_mjd. No gap or fallback is allowed.
+    /// `left_mjd` and one day after `right_mjd`. No gap or fallback is allowed.
     #[must_use]
     pub const fn interpolation(self) -> Interpolation {
         self.interpolation
