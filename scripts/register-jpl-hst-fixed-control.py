@@ -10,6 +10,9 @@ import importlib.util
 import io
 import json
 import pathlib
+import re
+import shutil
+import tempfile
 import sys
 import urllib.parse
 import urllib.request
@@ -20,6 +23,7 @@ from astropy.time import Time
 from astropy.wcs import WCS
 from scipy import ndimage as ndi
 from scipy.spatial import cKDTree
+from stwcs.wcsutil import headerlet
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location("fgs",ROOT/"scripts/reconstruct-jpl-hst-fgs.py")
@@ -31,6 +35,45 @@ def sha(data):return hashlib.sha256(data).hexdigest()
 
 
 def write(path,d):path.write_text(json.dumps(d,indent=2,allow_nan=False)+"\n",encoding="utf-8")
+
+
+def is_prior(name):
+    # IDC geometric-distortion solution, optionally with guide-catalogue
+    # adjustment. Never use OPUS (uncorrected distortion) or FIT/HSC solutions.
+    return re.fullmatch(r"IDC_[A-Z0-9]+(?:-GSC240)?",str(name).upper()) is not None
+
+
+def prepare_prior(original, destination):
+    with fits.open(original,memmap=True) as h:
+        active=[str(x.header.get("WCSNAME","")) for x in h if x.name=="SCI"]
+        alternatives=[{"index":i,"wcsname":str(x.header.get("WCSNAME","")),
+                       "hdrname":str(x.header.get("HDRNAME",""))}
+                      for i,x in enumerate(h) if x.name=="HDRLET"]
+    record={"active_wcs":active,"headerlets":alternatives}
+    if active and all(is_prior(n) for n in active) and len(set(active))==1:
+        return original,{**record,"seed_status":"PRIOR_ACTIVE","seed_wcs":active[0]}
+    candidates=[x for x in alternatives if is_prior(x["wcsname"]) and x["hdrname"]]
+    if not candidates:
+        return None,{**record,"seed_status":"NO_INDEPENDENT_DISTORTION_PRIOR"}
+    # Prefer the same IDCTAB as the current solution; deterministic GSC240
+    # preference and then index. No candidate residuals enter selection.
+    current=active[0].split("-")[0].upper() if active else ""
+    candidates=[x for x in candidates if x["wcsname"].split("-")[0].upper()==current]
+    if not candidates:
+        return None,{**record,"seed_status":"NO_MATCHED_IDCTAB_PRIOR"}
+    chosen=sorted(candidates,key=lambda x:(not x["wcsname"].upper().endswith("-GSC240"),x["index"]))[0]
+    shutil.copyfile(original,destination)
+    headerlet.restore_from_headerlet(str(destination),hdrext=chosen["index"],archive=False,force=False)
+    with fits.open(destination,memmap=True) as h:
+        restored=[str(x.header.get("WCSNAME","")) for x in h if x.name=="SCI"]
+    if not restored or any(n!=chosen["wcsname"] or not is_prior(n) for n in restored):
+        raise ValueError("headerlet did not restore expected a priori WCS")
+    # Verify measured science and data-quality arrays are bitwise unchanged.
+    with fits.open(original,memmap=False) as a,fits.open(destination,memmap=False) as b:
+        for x in a:
+            if x.name in ("SCI","ERR","DQ") and not np.array_equal(x.data,b[x.name,int(x.header["EXTVER"])].data,equal_nan=True):
+                raise ValueError("restoring WCS changed measured arrays")
+    return destination,{**record,"seed_status":"PRIOR_RESTORED","seed_wcs":chosen["wcsname"],"chosen_headerlet":chosen}
 
 
 def sky_xy(ra,dec,origin):
@@ -134,7 +177,8 @@ def selftest():
     rows=[{"seed_xy_arcsec":a.tolist(),"gaia_xy_arcsec":b.tolist(),"split":"train" if i<20 else "holdout"} for i,(a,b) in enumerate(zip(x,y))]
     r=fit(rows)
     if r["statistics"]["holdout"]["max_arcsec"]>1e-10:raise ValueError("affine regression failed")
-    print("Synthetic held-out affine test PASS",flush=True)
+    if not is_prior("IDC_2731450pi-GSC240") or is_prior("IDC_2731450pi-FIT_REL_GAIADR3") or is_prior("OPUS"):raise ValueError("prior WCS selection regression")
+    print("Synthetic held-out affine and a priori selection tests PASS",flush=True)
 
 
 def main():
@@ -153,7 +197,19 @@ def main():
                 guides=[fgs.unit(float(g[k+"_RA"]),float(g[k+"_DEC"])) for k in ("GSD","GSR") if str(g.get(k+"_ID","")).strip()]
                 item["guide_ids"]=[str(g.get(k+"_ID","")).strip() for k in ("GSD","GSR")]
                 item["guide_flags"]={k:bool(g.get(k,False)) for k in ("T_GSFAIL","T_SGSTAR","T_TLMPRB","T_NOTLM")}
-            with fits.open(source/"fits"/(root+"_flc.fits"),memmap=False) as h:
+            with tempfile.TemporaryDirectory() as tmp:
+                prior,provenance=prepare_prior(source/"fits"/(root+"_flc.fits"),pathlib.Path(tmp)/(root+"_flc.fits"))
+                item["wcs_provenance"]=provenance
+                if prior is None:
+                    item["status"]="NO_INDEPENDENT_WCS_SEED"
+                    report.append(item);write(out/"report.json",{"results":report,"status":"FEASIBILITY_ONLY","primary_planet_groups":{"7":0,"8":0}})
+                    print(json.dumps(item,allow_nan=False),flush=True)
+                    continue
+                # Copy selected prior to a scoped in-memory HDUList before
+                # deleting the temporary file. No modified FITS in raw archive.
+                with fits.open(prior,memmap=False) as original:
+                    h=fits.HDUList([x.copy() for x in original])
+            with h:
                 if h[0].header.get("MTFLAG",False):raise ValueError("moving target in fixed control")
                 mid=(float(h[0].header["EXPSTART"])+float(h[0].header["EXPEND"]))/2
                 year=Time(mid,format="mjd",scale="utc").tdb.jyear
