@@ -126,21 +126,33 @@ def summarize(groups):
     return result
 
 
-def compare(doc):
+def compare(doc, selection):
     records, unavailable = [], []
     groups = {v:{"calibration":defaultdict(list),"holdout":defaultdict(list)} for v in VARIANTS}
+    selected={r["root"]:r for r in selection["selected"]}
+    if len(selected)!=len(selection["selected"]):raise ValueError("duplicate selected root")
     seen=set()
     for r in doc["exposures"]:
         root=str(r["root"])
         if root in seen: raise ValueError("duplicate exposure")
         seen.add(root)
+        if root not in selected:raise ValueError("unregistered exposure")
         try:
+            if any(r[k]!=selected[root][k] for k in ("visit","field","role","program")):
+                raise ValueError("selection metadata mismatch")
             if r["role"] not in ("calibration","holdout"):raise ValueError("unknown role")
             if not all(r["audits"].get(k) is True for k in AUDITS):raise ValueError("missing calibration/frame/timing audit")
             if not r["provenance"]:raise ValueError("missing provenance")
             guide_ids=[str(i) for i in r["guide_source_ids"]]
             if len(set(guide_ids))!=2:raise ValueError("two distinct guides required")
             if set(r["variants"])!=set(VARIANTS):raise ValueError("both preregistered conventions required")
+            first,second=[r["variants"][v] for v in VARIANTS]
+            def image_key(v):
+                return sorted((str(s["source_id"]),tuple(s["body_direction"])) for s in v["image_stars"])
+            def time_key(v):
+                return sorted((float(b["start_seconds"]),float(b["end_seconds"])) for b in v["fgs_bins"])
+            if image_key(first)!=image_key(second) or time_key(first)!=time_key(second):
+                raise ValueError("unpaired detector measurements or FGS bins")
             pair=[]
             for variant in VARIANTS:
                 v=r["variants"][variant]
@@ -148,16 +160,19 @@ def compare(doc):
                 img, stars=image_attitude(v["image_stars"],guide_ids)
                 fgs=integrate_bins(v["fgs_bins"],float(r["duration_seconds"]))
                 delta=residual_components(img,fgs)
+                held=np.array([x["arcsec"] for x in stars if x["split"]=="holdout"])
                 pair.append({"root":root,"visit":r["visit"],"field":r["field"],"role":r["role"],
                     "variant":variant,"guide_source_ids":guide_ids,"difference_east_north_roll_arcsec":delta.tolist(),
                     "image_rotation":img.as_matrix().tolist(),"fgs_rotation":fgs.as_matrix().tolist(),
-                    "image_star_residuals":stars})
+                    "image_star_residuals":stars,"image_holdout_rms_arcsec":float(np.sqrt(np.mean(np.sum(held**2,axis=1)))),
+                    "image_holdout_max_arcsec":float(np.max(np.linalg.norm(held,axis=1)))})
             # Paired completeness: neither convention enters if the other fails.
             for x in pair:
                 groups[x["variant"]][r["role"]][r["visit"]].append(x["difference_east_north_roll_arcsec"])
                 records.append(x)
         except (ValueError, KeyError, TypeError, np.linalg.LinAlgError) as e:
             unavailable.append({"root":root,"reason":str(e)})
+    unavailable.extend({"root":root,"reason":"no audited paired input"} for root in sorted(set(selected)-seen))
     summary={v:{role:summarize(g) for role,g in roles.items()} for v,roles in groups.items()}
     return {"status":"DESCRIPTIVE_ONLY","records":records,"unavailable":unavailable,"summary":summary,
             "instrument_only_covariance":None,"validated_transfer":False,
@@ -192,13 +207,17 @@ def selftest():
 def main():
     selftest()
     if sys.argv[1:]==["--self-test"]:return
-    if len(sys.argv)!=3:raise SystemExit("usage: compare-jpl-hst-control-attitudes.py AUDITED_PAIRS.json REPORT.json")
-    raw=pathlib.Path(sys.argv[1]).read_bytes();doc=json.loads(raw)
-    if doc["schema_version"]!=1 or doc["manifest_sha256"]!=hashlib.sha256(MANIFEST.read_bytes()).hexdigest():
+    if len(sys.argv)!=4:raise SystemExit("usage: compare-jpl-hst-control-attitudes.py SELECTION.json AUDITED_PAIRS.json REPORT.json")
+    raw=pathlib.Path(sys.argv[2]).read_bytes();doc=json.loads(raw)
+    selection_raw=pathlib.Path(sys.argv[1]).read_bytes();selection=json.loads(selection_raw)
+    manifest=hashlib.sha256(MANIFEST.read_bytes()).hexdigest()
+    if doc["schema_version"]!=1 or doc["manifest_sha256"]!=manifest or selection["manifest_sha256"]!=manifest:
         raise ValueError("wrong control manifest")
-    report=compare(doc)
+    if doc["selection_sha256"]!=hashlib.sha256(selection_raw).hexdigest():raise ValueError("wrong selection identity")
+    report=compare(doc,selection)
     report["input_sha256"]=hashlib.sha256(raw).hexdigest()
-    pathlib.Path(sys.argv[2]).write_text(json.dumps(report,indent=2,allow_nan=False)+"\n",encoding="utf-8")
+    report["selection_sha256"]=doc["selection_sha256"]
+    pathlib.Path(sys.argv[3]).write_text(json.dumps(report,indent=2,allow_nan=False)+"\n",encoding="utf-8")
 
 
 if __name__=="__main__":main()
