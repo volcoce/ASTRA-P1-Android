@@ -4,6 +4,8 @@ on:
     branches: [main]
     paths:
       - 'rust/astra-core/examples/jpl_position_matrix_probe.rs'
+      - 'rust/astra-core/src/jpl_apparent_probe.rs'
+      - 'scripts/jpl_reference.py'
       - 'scripts/probe-jpl-position-matrix.mjs'
       - 'scripts/compare-jpl-position-matrix.py'
       - '.github/workflows/jpl-position-matrix-comparison.yml'
