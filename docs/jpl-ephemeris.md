@@ -4,6 +4,8 @@ Status: initial research and validation plan (2026-12-15). Tracks [#52](https://
 
 For the current bounded research decision and outstanding limits, see [Astronomical engine validity envelope](rust-astronomical-envelope.md). Historical research records below retain their original context.
 
+The immutable independent reference corpus and its verification protocol are documented in [Independent position reference v1](jpl-position-reference.md).
+
 ## Existing behavior to preserve
 
 The active engine is Astronomy Engine 2.1.19 (JavaScript, MIT). Rust currently implements pure geometry, houses and aspects. In `astro/runtime.mjs`, the Moon uses `EclipticGeoMoon(date).lon`; other bodies use `Ecliptic(GeoVector(body,date,true)).elon`. Do not substitute heliocentric coordinates or assume that the Moon and other bodies use identical corrections. Preserve all ten bodies, tropical longitude, the separate existing sidereal approximation, retrograde classification, lunar phase angle and quarters, solar/lunar sign changes, transit snapshots, monthly exact contacts, stations, and approximate transit windows. Preserve the JS host's IANA time-zone handling, unknown birth-time semantics, error behavior, date rounding and local date attribution. House calculations still need sidereal time from the provider. No new astrological features in this lot.
