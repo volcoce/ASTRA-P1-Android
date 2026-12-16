@@ -1,0 +1,54 @@
+name: JPL Position Matrix Comparison
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'rust/astra-core/examples/jpl_position_matrix_probe.rs'
+      - 'scripts/probe-jpl-position-matrix.mjs'
+      - 'scripts/compare-jpl-position-matrix.py'
+      - '.github/workflows/jpl-position-matrix-comparison.yml'
+      - 'tests/fixtures/jpl-position-matrix-v1.json'
+      - 'tests/fixtures/jpl-position-reference-v1.zip'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare-position-matrix:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '24'
+      - name: Install locked JavaScript and Rust toolchain
+        run: |
+          bash scripts/validate.sh dependencies
+          bash scripts/validate.sh rust-toolchain
+          (cd rust && cargo build --locked --release -p astra-core --example jpl_position_matrix_probe --features jpl-apparent-probe)
+      - name: Install pinned reference tools and kernels
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/jpl-matrix-kernels"
+          python3 -m venv "$RUNNER_TEMP/matrix-venv"
+          "$RUNNER_TEMP/matrix-venv/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: numpy==2.2.6 pyerfa==2.0.1.5 spiceypy==6.0.3
+          base=https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets
+          for entry in 'de440s c1c7feeab882263fc493a9d5a5b2ddd71b54826cdf65d8d17a76126b260a49f2' 'de442s 54d97562a5b094d298b1b8eafa5a2e17e3e010ce85e1a366d07f003ad159323c'; do
+            read -r name sha <<< "$entry"
+            path="$RUNNER_TEMP/jpl-matrix-kernels/$name.bsp"
+            curl --fail --location --retry 3 "$base/$name.bsp" --output "$path"
+            printf '%s  %s\n' "$sha" "$path" | sha256sum --check --strict
+          done
+      - name: Compare all frozen reference positions
+        run: |
+          "$RUNNER_TEMP/matrix-venv/bin/python" -u scripts/compare-jpl-position-matrix.py "$RUNNER_TEMP/jpl-matrix-kernels/de440s.bsp" "$RUNNER_TEMP/jpl-matrix-kernels/de442s.bsp" "$RUNNER_TEMP/jpl-matrix-comparison"
+      - name: Preserve complete residuals and summary
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ASTRA-JPL-position-matrix-comparison
+          path: ${{ runner.temp }}/jpl-matrix-comparison
+          if-no-files-found: warn
+          retention-days: 90
