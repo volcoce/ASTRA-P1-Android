@@ -238,15 +238,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn nominal_solar_occultation_respects_finite_ray_and_limb() -> Result<(), ApparentError> {
+    fn solar_occultation_geometry() -> Result<(), Box<dyn std::error::Error>> {
+        let occulted = |sun, target| {
+            intersects_solar_disk(sun, target).map_err(|error| format!("{error:?}"))
+        };
         let solar = [AU_KM, 0.0, 0.0];
         let distant = [2.0 * AU_KM, 0.0, 0.0];
-        check!(intersects_solar_disk(solar, distant)?);
-        check!(!intersects_solar_disk(solar, [0.5 * AU_KM, 0.0, 0.0])?);
-        check!(!intersects_solar_disk(solar, [-AU_KM, 0.0, 0.0])?);
-        check!(intersects_solar_disk([AU_KM, SOLAR_RADIUS_KM, 0.0], distant)?);
-        check!(!intersects_solar_disk([AU_KM, SOLAR_RADIUS_KM + 1.0, 0.0], distant)?);
-        check!(intersects_solar_disk(solar, [0.0; 3]).is_err());
+        let limb = [AU_KM, SOLAR_RADIUS_KM, 0.0];
+        let outside = [AU_KM, SOLAR_RADIUS_KM + 1.0, 0.0];
+        check!(occulted(solar, distant)?);
+        check!(!occulted(solar, [0.5 * AU_KM, 0.0, 0.0])?);
+        check!(!occulted(solar, [-AU_KM, 0.0, 0.0])?);
+        check!(occulted(limb, distant)?);
+        check!(!occulted(outside, distant)?);
+        check!(occulted(solar, [0.0; 3]).is_err());
         Ok(())
     }
 
