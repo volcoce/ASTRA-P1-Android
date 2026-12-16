@@ -23,13 +23,13 @@ from importlib.metadata import version
 import erfa
 import numpy as np
 import spiceypy as spice
+from jpl_reference import SOLAR_RADIUS_KM, solar_occultation_geometry
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 J2000 = datetime(2000, 1, 1, 12)
 JD = 2451545.0
 C = 299792.458
 AU = 149597870.7
-SOLAR_RADIUS_KM = 695700.0  # IAU 2015 B3; fixed before the experiment
 ZIP_SHA = "90d484ef097d79d2a2516728cd53132372f94845ecd0d293f1d887343b975c17"
 KERNEL_SHA = {
     "DE440s": "c1c7feeab882263fc493a9d5a5b2ddd71b54826cdf65d8d17a76126b260a49f2",
@@ -77,11 +77,7 @@ def oracle(tt, et, target):
     # Independent geometric test: use the retarded solar center as seen
     # from the observer, with an opaque nominal photosphere. The forward
     # finite ray must intersect the Sun *before* reaching the target.
-    solar_ray, _ = spice.spkez(10, et, "J2000", "CN", 399)
-    projection = float(np.dot(solar_ray[:3], unbent))
-    impact = float(np.linalg.norm(np.cross(solar_ray[:3], unbent)))
-    target_range = float(np.linalg.norm(r[:3]))
-    occulted = target != 10 and 0.0 < projection < target_range and impact <= SOLAR_RADIUS_KM
+    occulted, impact, projection, target_range = solar_occultation_geometry(target, et, r[:3])
     if target != 10:
         body, _ = spice.spkez(target, et-delay, "J2000", "NONE", 0)
         sun_emission, _ = spice.spkez(10, et-delay, "J2000", "NONE", 0)
