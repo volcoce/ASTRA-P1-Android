@@ -84,8 +84,8 @@ Exact-head [run 49860711383](https://github.com/volcoce/Astra/actions/runs/49860
 | Corrected metric | DE440s | DE442s |
 | --- | ---: | ---: |
 | Positions evaluated | 34,139 | 34,139 |
-| External longitude maximum (arcsec) | 0.006673287 | 0.373996612 |
-| External latitude maximum (arcsec) | 0.000593469 | 0.0043 (approx.) |
+| External longitude maximum (arcsec) | 0.006673287 | 0.373996614 |
+| External latitude maximum (arcsec) | 0.000593469 | 0.007564177 |
 | Unique positions outside 0.1 arcsec screen | 0 | 3,061 |
 | Same-kernel gates | PASS | PASS |
 
