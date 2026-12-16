@@ -147,7 +147,7 @@ class Acquisition:
         table = body.split("$$SOE", 1)[1].split("$$EOE", 1)[0].strip()
         parsed = list(csv.reader(table.splitlines()))
         if len(parsed) != len(epochs):
-            raise ValueError(f"wrong row count: {key}")
+            raise ValueError(f"wrong row count: {key}; expected {len(epochs)}, got {len(parsed)}")
         for t, requested, record in zip(epochs, jds, parsed, strict=True):
             fields = [x.strip() for x in record if x.strip()]
             actual = Decimal(fields[0])
@@ -173,7 +173,10 @@ class Acquisition:
         for t in dates:
             self.tags[target, t].add(tag)
         missing = [t for t in dates if (target, t) not in self.rows]
-        size = self.m["source"]["batch_size"]
+        # POST run 49776006835 returned exactly the first 80 of 100 JDs.
+        # Keep the preregistered scientific matrix intact; cap only transport
+        # chunks below the observed truncation boundary.
+        size = min(self.m["source"]["batch_size"], 50)
         for i in range(0, len(missing), size):
             self.request(target, missing[i:i+size])
 
