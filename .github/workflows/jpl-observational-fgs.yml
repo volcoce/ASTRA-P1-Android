@@ -1,0 +1,40 @@
+name: JPL Observational FGS Attitude
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/reconstruct-jpl-hst-fgs.py'
+      - '.github/workflows/jpl-observational-fgs.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  reconstruct-fgs-attitude:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Restore exact verified pilot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/volcoce/Astra/actions/artifacts/17037764259/zip > "$RUNNER_TEMP/hst-pilot.zip"
+          printf '%s  %s\n' f8bd4451b8d7baa72cd4acc08832c34ade0f974be8789064d35324380acc31a5 "$RUNNER_TEMP/hst-pilot.zip" | sha256sum --check --strict
+      - name: Install research dependencies
+        run: |
+          python3 -m venv "$RUNNER_TEMP/fgs-venv"
+          "$RUNNER_TEMP/fgs-venv/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: numpy==2.2.6 scipy==1.15.3 astropy==7.1.1 pyerfa==2.0.1.5
+      - name: Reconstruct conditional attitude and formal catalogue covariance
+        run: |
+          "$RUNNER_TEMP/fgs-venv/bin/python" -u scripts/reconstruct-jpl-hst-fgs.py "$RUNNER_TEMP/hst-pilot.zip" "$RUNNER_TEMP/fgs"
+      - name: Preserve guide catalogue and telemetry evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ASTRA-JPL-HST-FGS
+          path: ${{ runner.temp }}/fgs
+          if-no-files-found: warn
+          retention-days: 90
