@@ -6,6 +6,7 @@ import sys
 import erfa
 import numpy as np
 import spiceypy as spice
+from jpl_reference import solar_occultation_geometry
 
 C = 299792.458
 AU = 149597870.7
@@ -37,7 +38,8 @@ with open(sys.argv[2], newline='', encoding='utf-8') as file:
         em = np.linalg.norm(earth_from_sun) / AU
         e = earth_from_sun / np.linalg.norm(earth_from_sun)
         p = r[:3] / np.linalg.norm(r[:3])
-        if target != 10:
+        occulted, _, _, _ = solar_occultation_geometry(target, et, r[:3])
+        if target != 10 and not occulted:
             body, _ = spice.spkez(target, et - delay, 'J2000', 'NONE', 0)
             sun_at_emission, _ = spice.spkez(10, et - delay, 'J2000', 'NONE', 0)
             q = body[:3] - sun_at_emission[:3]
