@@ -55,3 +55,22 @@ DE442 longitude exceeds 0.1 arcsec for 2,726 Uranus and 335 Neptune samples; Ura
 
 This increment does not certify DE442 physical accuracy, event completeness, UTC coverage, local geometry, physical centers or shipping readiness. Keep #52 and #23 open.
 
+
+## Solar occultation ablation and correction
+
+[IAU 2015 B3 nominal solar radius](https://doi.org/10.3847/0004-6256/152/2/41) is 695,700 km, also present in frozen Horizons Sun headers. The [Horizons manual](https://ssd.jpl.nasa.gov/horizons/manual.html) describes deflection but does not specify the exact rule for these occulted directions. The original Rust-minus-Horizons residuals are outward-radial to within 0.000011 arcsec tangential component (local ecliptic tangent-plane approximation). A physical-model hypothesis was tested without tuning radius, thresholds, or selecting dates: CSPICE CN target and solar center vectors, forward projection of the retarded solar center strictly between observer and target, impact distance to the finite ray at most the nominal radius. A foreground transit is not an occultation. Retain the converged light time, annual aberration and frame rotation; suppress solar deflection only for the geometrically occulted target.
+
+Independent ablation [e579db1, run 49858044898](https://github.com/volcoce/Astra/actions/runs/49858044898), artifact 17025939608, ZIP SHA-256 `0fe1ab0d5dd11c153086e0dcbab4c37973b355decd0a135fc6155571fb4f364f`: exactly six occulted positions in each kernel; all 34,139 DE440s trial directions passed the unchanged 0.1 arcsec longitude and latitude screen. The unmodified Rust gate intentionally remained FAIL during this ablation.
+
+| Target | TT epoch | DE440 impact (km) | Trial signed longitude (arcsec) | Trial signed latitude (arcsec) |
+| --- | --- | ---: | ---: | ---: |
+| 199 Mercury | 1897-11-08T12:00:00.000 | 455213.106 | 5.07805e-7 | 1.54969e-6 |
+| 4 Mars | 1897-11-21T12:00:00.000 | 538463.351 | 6.83997e-7 | 1.02669e-6 |
+| 7 Uranus | 1897-11-21T12:00:00.000 | 617234.183 | -1.47973e-6 | -1.47568e-6 |
+| 7 Uranus | 1900-12-05T12:00:00.000 | 530933.224 | -6.48902e-7 | -9.74017e-7 |
+| 299 Venus | 2000-06-11T12:00:00.000 | 278969.938 | 2.00503e-6 | -9.19436e-7 |
+| 5 Jupiter | 2032-01-01T12:00:00.000 | 362962.551 | -4.46721e-7 | 4.18452e-7 |
+
+The trial leaves DE442 model differences explicit: Uranus longitude max 0.373996612 arcsec (2,726 rows exceed 0.1 arcsec), Neptune longitude max 0.105633259 arcsec (335 rows). No exclusions. This establishes the reference convention on the sampled cases, not a general claim about the inaccessible Horizons implementation or a physically observable image inside the solar disk.
+
+Rust research correction returns `solar_occulted` explicitly. Its finite-ray perpendicular distance implementation is checked against the separate CSPICE cross-product classifier on every row; the original convention remains in the diagnostic CSV and the original failures remain in the evidence above. Unit cases include behind, foreground, opposite direction, tangent, off-limb and invalid vectors. Existing CSPICE reference helpers share the corrected convention, without changing historical thresholds or fixtures. The numerical policy change and final full-matrix rerun must pass CI before acceptance; no production activation. No claim of sub-arcsecond physical accuracy for DE442.
