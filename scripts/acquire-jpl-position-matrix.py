@@ -12,6 +12,7 @@ import pathlib
 import re
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from collections import defaultdict
@@ -91,10 +92,26 @@ class Acquisition:
                 time.sleep(max(0, cfg["serial_min_delay_seconds"] - (time.monotonic() - self.last_request)))
             metadata = {"url": url, "params": params, "requested_utc": datetime.now(timezone.utc).isoformat()}
             write_json(meta_path, metadata)
-            with urllib.request.urlopen(url, timeout=90) as response:
-                raw = response.read(2_000_001)
-                metadata["http_date"] = response.headers.get("Date")
-            self.last_request = time.monotonic()
+            metadata["attempts"] = []
+            for attempt in range(5):
+                try:
+                    with urllib.request.urlopen(url, timeout=90) as response:
+                        raw = response.read(2_000_001)
+                        metadata["http_date"] = response.headers.get("Date")
+                    self.last_request = time.monotonic()
+                    break
+                except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError) as error:
+                    self.last_request = time.monotonic()
+                    code = getattr(error, "code", None)
+                    metadata["attempts"].append({"utc": datetime.now(timezone.utc).isoformat(),
+                                                 "http_status": code, "error": str(error)})
+                    write_json(meta_path, metadata)
+                    if code not in (None, 429, 500, 502, 503, 504) or attempt == 4:
+                        raise
+                    retry_after = getattr(error, "headers", {}).get("Retry-After") if getattr(error, "headers", None) else None
+                    delay = max(5 * 2**attempt, int(retry_after) if retry_after and retry_after.isdigit() else 0)
+                    print(f"Transient Horizons error {code}: target {target}, retry {attempt+1}, delay {delay}s", flush=True)
+                    time.sleep(delay)
             if len(raw) > 2_000_000:
                 raise ValueError("unexpected response size")
             raw_path.write_bytes(raw)
@@ -130,6 +147,7 @@ class Acquisition:
                 raise ValueError("duplicate reference row")
             self.rows[target, t] = (requested, fields[0], *fields[-4:], lon, lat, key)
         self.requests[key] = metadata["sha256"]
+        print(f"Verified reference batch: target {target}, {len(epochs)} epochs; total {len(self.rows)}", flush=True)
 
     def add(self, target, epochs, tag):
         dates = sorted(set(epochs))
