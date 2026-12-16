@@ -23,12 +23,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let result =
             apparent_position(&kernel, target, epoch).map_err(|error| format!("{error:?}"))?;
         println!(
-            "{index},{target},{:.12},{:.12},{:.12},{:.12},{:.12}",
+            "{index},{target},{:.12},{:.12},{:.12},{:.12},{:.12},{}",
             epoch.tt_seconds,
             epoch.tdb_seconds,
             result.longitude_deg,
             result.latitude_deg,
-            result.light_time_seconds
+            result.light_time_seconds,
+            result.solar_occulted
         );
     }
     Ok(())
