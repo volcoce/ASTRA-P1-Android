@@ -29,6 +29,7 @@ J2000 = datetime(2000, 1, 1, 12)
 JD = 2451545.0
 C = 299792.458
 AU = 149597870.7
+SOLAR_RADIUS_KM = 695700.0  # IAU 2015 B3; fixed before the experiment
 ZIP_SHA = "90d484ef097d79d2a2516728cd53132372f94845ecd0d293f1d887343b975c17"
 KERNEL_SHA = {
     "DE440s": "c1c7feeab882263fc493a9d5a5b2ddd71b54826cdf65d8d17a76126b260a49f2",
@@ -72,6 +73,15 @@ def oracle(tt, et, target):
     em = np.linalg.norm(earth_from_sun) / AU
     e = earth_from_sun / np.linalg.norm(earth_from_sun)
     p = r[:3] / np.linalg.norm(r[:3])
+    unbent = p.copy()
+    # Independent geometric test: use the retarded solar center as seen
+    # from the observer, with an opaque nominal photosphere. The forward
+    # finite ray must intersect the Sun *before* reaching the target.
+    solar_ray, _ = spice.spkez(10, et, "J2000", "CN", 399)
+    projection = float(np.dot(solar_ray[:3], unbent))
+    impact = float(np.linalg.norm(np.cross(solar_ray[:3], unbent)))
+    target_range = float(np.linalg.norm(r[:3]))
+    occulted = target != 10 and 0.0 < projection < target_range and impact <= SOLAR_RADIUS_KM
     if target != 10:
         body, _ = spice.spkez(target, et-delay, "J2000", "NONE", 0)
         sun_emission, _ = spice.spkez(10, et-delay, "J2000", "NONE", 0)
@@ -81,7 +91,9 @@ def oracle(tt, et, target):
     v = obs[3:] / C
     proper = erfa.ab(p, v, em, math.sqrt(1.0 - float(v @ v)))
     lon, lat = ecliptic(tt, proper)
-    return expected_et, lon, lat, delay
+    trial = unbent if occulted else p
+    trial_lon, trial_lat = ecliptic(tt, erfa.ab(trial, v, em, math.sqrt(1.0 - float(v @ v))))
+    return expected_et, lon, lat, delay, (occulted, impact, projection, target_range, trial_lon, trial_lat)
 
 
 def stats(values, rows, limit):
@@ -158,6 +170,8 @@ def main():
     for model, path in outputs.items():
         groups = defaultdict(list)
         same = defaultdict(list)
+        trial_groups = defaultdict(list)
+        occulted_rows = []
         external_limits = {}
         numerical_limits = {"lon_arcsec": 0.0001, "lat_arcsec": 0.0001, "tdb_seconds": 2e-6, "delay_seconds": 2e-6}
         candidate = list(csv.reader(path.open(newline="", encoding="utf-8")))
@@ -166,7 +180,9 @@ def main():
         if model != "JS":
             spice.furnsh(str(kernels[model]))
         try:
-            with (out / (model + "-residuals.csv")).open("w", newline="", encoding="utf-8") as stream:
+            with (out / (model + "-residuals.csv")).open("w", newline="", encoding="utf-8") as stream, (out / (model + "-occultation-diagnostic.csv")).open("w", newline="", encoding="utf-8") as diagnostic:
+                diagnostic_writer = csv.writer(diagnostic)
+                diagnostic_writer.writerow(["index", "target", "epoch_tt", "occulted", "impact_km", "projection_km", "range_km", "old_lon_arcsec", "old_lat_arcsec", "trial_lon_arcsec", "trial_lat_arcsec"])
                 writer = csv.writer(stream)
                 writer.writerow(["index", "target", "epoch_tt", "strata", "reference_lon_deg", "reference_lat_deg",
                                  "candidate_lon_deg", "candidate_lat_deg", "lon_arcsec", "lat_arcsec",
@@ -180,7 +196,7 @@ def main():
                         numerical = {}
                     elif model != "JS" and len(c) == 7:
                         et, lon, lat, delay = map(float, c[3:7])
-                        oet, olon, olat, odelay = oracle(float(t), et, target)
+                        oet, olon, olat, odelay, geometry = oracle(float(t), et, target)
                         numerical = {"lon_arcsec": signed(lon, olon)*3600, "lat_arcsec": (lat-olat)*3600,
                                      "tdb_seconds": et-oet, "delay_seconds": delay-odelay}
                     else:
@@ -190,6 +206,15 @@ def main():
                         raise ValueError("invalid candidate coordinates")
                     ref_lon, ref_lat = float(r["matched45_lon_deg"]), float(r["matched45_lat_deg"])
                     residuals = {"lon_arcsec": signed(lon, ref_lon)*3600, "lat_arcsec": (lat-ref_lat)*3600}
+                    if model != "JS":
+                        occulted, impact, projection, target_range, trial_lon, trial_lat = geometry
+                        trial_errors = (signed(trial_lon, ref_lon)*3600, (trial_lat-ref_lat)*3600)
+                        old_errors = (signed(olon, ref_lon)*3600, (olat-ref_lat)*3600)
+                        diagnostic_writer.writerow([index, target, r["epoch_tt"], occulted, impact, projection, target_range, *old_errors, *trial_errors])
+                        trial_groups[target, "lon_arcsec"].append((index, trial_errors[0]))
+                        trial_groups[target, "lat_arcsec"].append((index, trial_errors[1]))
+                        if occulted:
+                            occulted_rows.append({"target": target, "epoch_tt": r["epoch_tt"], "impact_km": impact, "old_lon_arcsec": old_errors[0], "old_lat_arcsec": old_errors[1], "trial_lon_arcsec": trial_errors[0], "trial_lat_arcsec": trial_errors[1]})
                     if model == "JS":
                         external_limits[target, "lon_arcsec"] = targets[target]["js_legacy_lon_screen_arcsec"]
                         external_limits[target, "lat_arcsec"] = None
@@ -216,6 +241,11 @@ def main():
                                     "external_screen_failed": failed_external, "same_kernel_failed": failed_internal,
                                     "external_status": "FAIL" if failed_external else "PASS",
                                     "external_role": "DE440/DE441 family control" if model == "DE440s" else "diagnostic only"}
+        if model != "JS":
+            trial = [{"target": t, "coordinate": c, **stats(v, rows, external_limits[t, c])} for (t,c), v in sorted(trial_groups.items())]
+            failed = [x for x in trial if x["exceeds"]]
+            summary["models"][model]["occultation_hypothesis"] = {"solar_radius_km": SOLAR_RADIUS_KM, "occulted": occulted_rows, "all_target_stats": trial, "failed": failed, "role": "CSPICE/ERFA diagnostic, not yet Rust or acceptance"}
+            print("Occultation hypothesis", model, json.dumps({"occulted": occulted_rows, "failed": failed}, allow_nan=False), flush=True)
         summary["gates"][model + "_external"] = ("FAIL" if failed_external else "PASS") if model == "DE440s" else "DIAGNOSTIC"
         if model != "JS":
             summary["gates"][model + "_same_kernel"] = "FAIL" if failed_internal else "PASS"
