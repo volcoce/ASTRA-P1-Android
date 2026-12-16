@@ -21,6 +21,11 @@ PILOT_SHA = "f8bd4451b8d7baa72cd4acc08832c34ade0f974be8789064d35324380acc31a5"
 SIAF_URL = "https://raw.githubusercontent.com/spacetelescope/pysiaf/main/pysiaf/prd_data/HST/siaf.dat-1.90"
 SIAF_GIT_BLOB = "9a8bcfb8512d9f37cc60869cf6206cda03fb6264"
 CRDS = "https://hst-crds.stsci.edu/unchecked_get/references/hst/"
+PILOT_REFERENCE_SHA = {
+    "2731450pi_idc.fits":"217fbdb90937a5d4735698ef7ecbceb2f8f1726d6513ac4e02960431994d82ac",
+    "y7b1516hi_d2i.fits":"9e000fbb75f8befe4d5b91dde2095bf8cfc51183006b5edcf02449e1e6e21955",
+    "1cl1823ki_npl.fits":"693be76cd90765cfae89ec1bd7cc7f9941b0c3259789861c0fa0b21681c6f71e"
+}
 ARCSEC = 206264.80624709636
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "tests/fixtures/jpl-hst-fixed-control-v1.json"
@@ -164,9 +169,11 @@ def lookup(path,chip,xy,allow_missing_axis=False):
             if len(found)!=1:raise ValueError(f"missing/ambiguous {axis} lookup for chip {chip}")
             i,x=found[0];data=np.asarray(x.data,dtype=float)
             if data.ndim!=2 or not np.isfinite(data).all():raise ValueError("bad lookup data")
-            crpix=np.array([float(x.header[f"CRPIX{j}"]) for j in (1,2)])
-            crval=np.array([float(x.header[f"CRVAL{j}"]) for j in (1,2)])
-            cdelt=np.array([float(x.header[f"CDELT{j}"]) for j in (1,2)])
+            # STWCS DET2IMCorr.createD2ImHdr and NPOLCorr.createNpolHdr
+            # define absent CRPIX/CRVAL as 0.0, CDELT as 1.0.
+            crpix=np.array([float(x.header.get(f"CRPIX{j}",0.0)) for j in (1,2)])
+            crval=np.array([float(x.header.get(f"CRVAL{j}",0.0)) for j in (1,2)])
+            cdelt=np.array([float(x.header.get(f"CDELT{j}",1.0)) for j in (1,2)])
             if not np.isfinite([*crpix,*crval,*cdelt]).all() or np.any(cdelt==0):raise ValueError("bad lookup grid")
             result.append(interpolate(data,xy,crpix,crval,cdelt));used.append(i)
     if not any(i is not None for i in used):raise ValueError("no chip lookup axes")
@@ -198,6 +205,7 @@ def selftest():
     assert np.allclose(polynomial(points,coeff,2),[[9,6],[22,10]])
     grid=np.array([[0.,1.],[2.,3.]])
     assert np.allclose(interpolate(grid,[[1.5,1.5]],np.ones(2),np.ones(2),np.ones(2)),[1.5])
+    assert np.allclose(interpolate(grid,[[96.,96.]],np.zeros(2),np.zeros(2),np.full(2,64.)),[1.5])
     try:interpolate(grid,[[0.,1.]],np.ones(2),np.ones(2),np.ones(2))
     except ValueError:pass
     else:raise ValueError("lookup bounds regression")
@@ -218,6 +226,8 @@ def inspect_image(raw,name,points_by_chip,refs,siaf,out):
             if not re.fullmatch(r"[a-zA-Z0-9_]+\.fits",fname):raise ValueError("unsupported reference file")
             path=out/"references"/fname
             data=fetch(CRDS+fname,path)
+            if fname in PILOT_REFERENCE_SHA and sha(data)!=PILOT_REFERENCE_SHA[fname]:
+                raise ValueError("pilot reference digest mismatch")
             local[key]=path
             refs[fname]={"url":CRDS+fname,"sha256":sha(data),"bytes":len(data)}
         results=[]

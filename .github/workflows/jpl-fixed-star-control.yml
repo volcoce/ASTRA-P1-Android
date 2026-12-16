@@ -18,8 +18,18 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-      - name: Acquire preregistered fixed-star exposure products
-        run: python3 -u scripts/acquire-jpl-hst-fixed-control.py "$RUNNER_TEMP/fixed-control"
+      - name: Discover and freeze preregistered exposure selection
+        run: python3 -u scripts/acquire-jpl-hst-fixed-control.py "$RUNNER_TEMP/fixed-control" --discover-only
+      - name: Preserve selection before downloading large FITS
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ASTRA-JPL-HST-fixed-control-selection
+          path: ${{ runner.temp }}/fixed-control
+          if-no-files-found: warn
+          retention-days: 90
+      - name: Retrieve frozen exposure products
+        run: python3 -u scripts/acquire-jpl-hst-fixed-control.py "$RUNNER_TEMP/fixed-control" --retrieve
       - name: Preserve source data and selection ledger
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

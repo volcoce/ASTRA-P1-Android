@@ -40,12 +40,17 @@ def fetch_product(uri,path,size,cap):
 
 def main():
     out=pathlib.Path(sys.argv[1]);out.mkdir(parents=True,exist_ok=True)
+    mode=sys.argv[2] if len(sys.argv)>2 else "--all"
+    if mode not in ("--all","--discover-only","--retrieve"):raise ValueError("unknown acquisition mode")
+    if mode=="--retrieve":
+        retrieve(out);return
     metadata=out/"metadata";metadata.mkdir(exist_ok=True)
     m=json.loads(MANIFEST.read_bytes());sel=m["selection"]
     start=(datetime.fromisoformat(sel["date_start_utc"])-datetime(1858,11,17)).days
     end=(datetime.fromisoformat(sel["date_end_utc"])-datetime(1858,11,17)).days+1
     selected=[];ledger=[];products={}
     for p in m["programs"]:
+        print(f"Discovering program {p['id']}",flush=True)
         rows=mast.query(metadata,"observations-"+p["id"],"Mast.Caom.Filtered",{"columns":"*","filters":[
             {"paramName":"obs_collection","values":["HST"]},
             {"paramName":"proposal_id","values":[p["id"]]},
@@ -67,7 +72,9 @@ def main():
         candidates.sort(key=lambda r:(float(r["t_min"]),str(r["obs_id"]),str(r["obsid"])))
         candidates=list({str(r["obs_id"]).lower():r for r in reversed(candidates)}.values())
         ids=sorted({str(r["obsid"]) for r in candidates})
+        print(f"Program {p['id']}: {len(rows)} metadata rows, {len(ids)} eligible roots",flush=True)
         for i in range(0,len(ids),20):
+            print(f"Program {p['id']}: product batch {i//20+1}/{(len(ids)+19)//20}",flush=True)
             rows=mast.query(metadata,f"products-{p['id']}-{i//20:03d}","Mast.Caom.Products",{"obsid":",".join(ids[i:i+20])})
             for r in rows:
                 if r.get("dataURI"):products[str(r["dataURI"])]=r
@@ -90,10 +97,21 @@ def main():
             for r in g:ledger.append({"program":p["id"],"root":r["root"],"reason":"not first eligible exposure in retained visit or visit budget"})
     write(out/"selection.json",{"manifest_sha256":digest(MANIFEST.read_bytes()),"selected":selected,"ledger":ledger,"source":"MAST","retrieved_utc":datetime.now(timezone.utc).isoformat()})
     if not selected or {r["role"] for r in selected}!={"calibration","holdout"}:raise ValueError("missing calibration or holdout exposure")
+    if mode=="--discover-only":return
+    retrieve(out)
+
+
+def retrieve(out):
+    selection=json.loads((out/"selection.json").read_bytes())
+    if selection["manifest_sha256"]!=digest(MANIFEST.read_bytes()):raise ValueError("selection manifest mismatch")
+    selected=selection["selected"]
+    if not selected or {r["role"] for r in selected}!={"calibration","holdout"}:raise ValueError("missing calibration or holdout exposure")
+    sel=json.loads(MANIFEST.read_bytes())["selection"]
     files=out/"fits";files.mkdir(exist_ok=True)
     results=[]
     for r in selected:
         for p in r["products"]:
+            print(f"Retrieving {r['root']} {p['filename']} ({p['size']} bytes)",flush=True)
             try:record=fetch_product(p["uri"],files/p["filename"],p["size"],sel["max_bytes_per_product"]);record["status"]="retrieved"
             except Exception as e:record={"uri":p["uri"],"status":"error","error":str(e)}
             results.append({"root":r["root"],"filename":p["filename"],**record})
