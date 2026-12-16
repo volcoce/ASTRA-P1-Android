@@ -28,7 +28,7 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def disk_limb(image, dq):
+def disk_limb(image, dq, contrast_fraction=.20):
     """Fit the observed brightness-gradient limb, not a predicted position."""
     valid = np.isfinite(image) & (dq == 0)
     if valid.mean() < .75:
@@ -38,9 +38,14 @@ def disk_limb(image, dq):
     # Smooth using normalized weights so bad pixels are not artificial edges.
     weight = ndi.gaussian_filter(valid.astype(float), 1.5)
     smooth = ndi.gaussian_filter(np.where(valid, image-background, 0), 1.5) / np.maximum(weight, .01)
-    labels, _ = ndi.label(ndi.binary_fill_holes(smooth > 10 * noise))
+    # A noise-only threshold includes the scattered-light halo. Anchor the
+    # initial radius to the observed bright disk, independently of ephemerides.
+    threshold = max(10 * noise, contrast_fraction * np.percentile(smooth[valid], 99.5))
+    labels, _ = ndi.label(ndi.binary_fill_holes(smooth > threshold))
     counts = np.bincount(labels.ravel())
     counts[0] = 0
+    if counts.max() == 0:
+        raise ValueError("no bright component")
     yy, xx = np.where(labels == counts.argmax())
     if len(xx) < 500:
         raise ValueError("no resolved disk")
@@ -168,7 +173,23 @@ def register(sources, rows, wcs, origin, year):
     return info
 
 
+def selftest():
+    # Blinded synthetic disk, independent of celestial coordinates.
+    yy,xx=np.indices((256,256))
+    center=np.array([129.3,124.7])
+    r=np.hypot((xx-center[0])/41.,(yy-center[1])/38.)
+    rng=np.random.default_rng(442)
+    image=ndi.gaussian_filter(np.where(r<=1,1500.,0.),1.1)+rng.normal(0,2,(256,256))
+    dq=np.zeros(image.shape,dtype=np.uint16)
+    dq[100:102,100:104]=16
+    fit,pts,res,_,_=disk_limb(image,dq)
+    if np.linalg.norm(fit[:2]-center)>.3 or len(pts)<270:
+        raise ValueError("synthetic limb regression failed")
+    print("Synthetic limb regression PASS")
+
+
 def main():
+    selftest()
     archive=pathlib.Path(sys.argv[1])
     out=pathlib.Path(sys.argv[2]);out.mkdir(parents=True,exist_ok=True)
     if sha(archive.read_bytes())!=PILOT_SHA:raise ValueError("pilot ZIP identity mismatch")
@@ -185,11 +206,22 @@ def main():
                 with fits.open(io.BytesIO(z.read(name)),memmap=False) as h:
                     im=np.array(h["SCI"].data,dtype=float);dq=h["DQ"].data
                     fit,pts,res,noise,bg=disk_limb(im,dq)
+                    sensitivity = [disk_limb(im,dq,fraction)[0][:2] for fraction in (.15,.25)]
+                    record['segmentation_sensitivity_pixel'] = max(float(np.linalg.norm(x-fit[:2])) for x in sensitivity)
                     w=WCS(h["SCI"].header,fobj=h)
                     if not w.has_celestial:raise ValueError("missing celestial WCS")
                     origin=w.all_pix2world([[fit[0],fit[1]]],0)[0]
                     sources=point_sources(im,dq,fit,noise,bg)
                     mid=(h[0].header["EXPSTART"]+h[0].header["EXPEND"])/2
+                    with fits.open(io.BytesIO(z.read(r["root"][:-1]+"j_jif.fits"))) as jif:
+                        record["guide_star_metadata"] = {k: str(jif[0].header[k]) for k in (
+                            "GSD_ID","GSD_RA","GSD_DEC","GSD_MAG","GSD_FGS",
+                            "GSR_ID","GSR_RA","GSR_DEC","GSR_MAG","GSR_FGS",
+                            "TV2_RMS","TV3_RMS","T_GSFAIL","T_SGSTAR") if k in jif[0].header}
+                    with fits.open(io.BytesIO(z.read(r["root"]+"_spt.fits"))) as spt:
+                        record["spacecraft_metadata"] = {k: str(spt[0].header[k]) for k in (
+                            "POSTNSTX","POSTNSTY","POSTNSTZ","VELOCSTX","VELOCSTY","VELOCSTZ",
+                            "RA_V1","DEC_V1","PA_V3","VELABBRA") if k in spt[0].header}
                     record.update(mid_mjd_utc=mid,limb_center_pixel=fit[:2].tolist(),semiaxes_pixel=fit[2:4].tolist(),
                                   limb_points=len(pts),limb_rms_pixel=float(np.sqrt(np.mean(res**2))),
                                   wcs_center_diagnostic_deg=origin.tolist(),point_candidates=sources)
