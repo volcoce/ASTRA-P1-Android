@@ -112,9 +112,15 @@ case "$stage" in
     ;;
   rust-lint)
     cd rust
-    cargo clippy --workspace --all-targets --locked -- -D warnings
-    cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-    cargo clippy --workspace --lib --all-features --target wasm32-unknown-unknown --locked -- -D warnings
+    # Keep explicit feature configurations even when the default set is empty.
+    for feature_mode in default --no-default-features --all-features; do
+      feature_flags=()
+      if [[ "$feature_mode" != default ]]; then feature_flags+=("$feature_mode"); fi
+      printf '\nClippy native targets: %s\n' "$feature_mode"
+      cargo clippy --workspace --all-targets --locked "${feature_flags[@]}" -- -D warnings
+      printf '\nClippy WASM library: %s\n' "$feature_mode"
+      cargo clippy --workspace --lib --target wasm32-unknown-unknown --locked "${feature_flags[@]}" -- -D warnings
+    done
     ;;
   rust-tests)
     cd rust
