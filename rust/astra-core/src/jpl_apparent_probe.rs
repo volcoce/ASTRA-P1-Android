@@ -143,11 +143,7 @@ fn intersects_solar_disk(
     target_vector: [f64; 3],
 ) -> Result<bool, ApparentError> {
     let direction = unit(target_vector)?;
-    let projection: f64 = solar_vector
-        .iter()
-        .zip(direction)
-        .map(|(a, b)| a * b)
-        .sum();
+    let projection: f64 = solar_vector.iter().zip(direction).map(|(a, b)| a * b).sum();
     let range = norm(target_vector);
     if !projection.is_finite() || !norm(solar_vector).is_finite() {
         return Err(ApparentError::InvalidVector);
@@ -242,21 +238,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn nominal_solar_occultation_respects_finite_ray_and_limb(
-    ) -> Result<(), ApparentError> {
+    fn nominal_solar_occultation_respects_finite_ray_and_limb() -> Result<(), ApparentError> {
         let solar = [AU_KM, 0.0, 0.0];
         let distant = [2.0 * AU_KM, 0.0, 0.0];
         check!(intersects_solar_disk(solar, distant)?);
         check!(!intersects_solar_disk(solar, [0.5 * AU_KM, 0.0, 0.0])?);
         check!(!intersects_solar_disk(solar, [-AU_KM, 0.0, 0.0])?);
-        check!(intersects_solar_disk(
-            [AU_KM, SOLAR_RADIUS_KM, 0.0],
-            distant
-        )?);
-        check!(!intersects_solar_disk(
-            [AU_KM, SOLAR_RADIUS_KM + 1.0, 0.0],
-            distant
-        )?);
+        check!(intersects_solar_disk([AU_KM, SOLAR_RADIUS_KM, 0.0], distant)?);
+        check!(!intersects_solar_disk([AU_KM, SOLAR_RADIUS_KM + 1.0, 0.0], distant)?);
         check!(intersects_solar_disk(solar, [0.0; 3]).is_err());
         Ok(())
     }
