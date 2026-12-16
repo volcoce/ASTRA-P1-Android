@@ -83,8 +83,8 @@ class Acquisition:
         # Canonical GET URL identifies the scientific request independent of transport.
         # JPL's documented file API avoids URL length limits on long TLIST batches.
         endpoint = "https://ssd.jpl.nasa.gov/api/horizons_file.api"
-        input_text = "!$SOF\n" + "\n".join(
-            f"{k}={v}" for k, v in params.items() if k != "format") + "\n!$EOF\n"
+        input_text = "!$$SOF\n" + "\n".join(
+            f"{k}={v}" for k, v in params.items() if k != "format") + "\n!$$EOF\n"
         boundary = "astra-horizons-" + sha(input_text.encode())[:32]
         post_body = (
             f"--{boundary}\r\nContent-Disposition: form-data; name=\"format\"\r\n\r\ntext\r\n"
