@@ -239,9 +239,8 @@ mod tests {
 
     #[test]
     fn solar_occultation_geometry() -> Result<(), Box<dyn std::error::Error>> {
-        let occulted = |sun, target| {
-            intersects_solar_disk(sun, target).map_err(|error| format!("{error:?}"))
-        };
+        let occulted =
+            |sun, target| intersects_solar_disk(sun, target).map_err(|error| format!("{error:?}"));
         let solar = [AU_KM, 0.0, 0.0];
         let distant = [2.0 * AU_KM, 0.0, 0.0];
         let limb = [AU_KM, SOLAR_RADIUS_KM, 0.0];
