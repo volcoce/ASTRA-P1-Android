@@ -76,26 +76,43 @@ class Acquisition:
         cfg = self.m["source"]
         jds = [f"{jd(t):.10f}" for t in epochs]
         params = dict(cfg["params"], format="text", COMMAND=f"'{target}'",
-                      TLIST="'" + " ".join(jds) + "'")
+                      TLIST=",".join("'" + j + "'" for j in jds))
         for key in ("CENTER", "QUANTITIES"):
             params[key] = "'" + params[key] + "'"
         url = cfg["endpoint"] + "?" + urllib.parse.urlencode(params)
+        # Canonical GET URL identifies the scientific request independent of transport.
+        # JPL's documented file API avoids URL length limits on long TLIST batches.
+        endpoint = "https://ssd.jpl.nasa.gov/api/horizons_file.api"
+        input_text = "!$SOF\n" + "\n".join(
+            f"{k}={v}" for k, v in params.items() if k != "format") + "\n!$EOF\n"
+        boundary = "astra-horizons-" + sha(input_text.encode())[:32]
+        post_body = (
+            f"--{boundary}\r\nContent-Disposition: form-data; name=\"format\"\r\n\r\ntext\r\n"
+            f"--{boundary}\r\nContent-Disposition: form-data; name=\"input\"; filename=\"horizons.txt\"\r\n"
+            f"Content-Type: text/plain\r\n\r\n{input_text}\r\n--{boundary}--\r\n"
+        ).encode("ascii")
+        transport = {"method": "POST", "endpoint": endpoint, "input_text": input_text,
+                     "content_type": f"multipart/form-data; boundary={boundary}",
+                     "body_sha256": sha(post_body), "api_version": "1.0"}
+        request = urllib.request.Request(endpoint, data=post_body,
+                                         headers={"Content-Type": transport["content_type"]},
+                                         method="POST")
         key = sha(url.encode())
         raw_path, meta_path = self.raw / (key + ".txt"), self.raw / (key + ".json")
         if raw_path.exists():
             metadata = json.loads(meta_path.read_text(encoding="utf-8"))
             raw = raw_path.read_bytes()
-            if metadata["url"] != url or metadata["sha256"] != sha(raw):
+            if metadata["url"] != url or metadata["sha256"] != sha(raw) or metadata.get("transport") != transport:
                 raise ValueError("cached request provenance mismatch")
         else:
             if self.last_request is not None:
                 time.sleep(max(0, cfg["serial_min_delay_seconds"] - (time.monotonic() - self.last_request)))
-            metadata = {"url": url, "params": params, "requested_utc": datetime.now(timezone.utc).isoformat()}
+            metadata = {"url": url, "params": params, "transport": transport, "requested_utc": datetime.now(timezone.utc).isoformat()}
             write_json(meta_path, metadata)
             metadata["attempts"] = []
             for attempt in range(5):
                 try:
-                    with urllib.request.urlopen(url, timeout=90) as response:
+                    with urllib.request.urlopen(request, timeout=90) as response:
                         raw = response.read(2_000_001)
                         metadata["http_date"] = response.headers.get("Date")
                     self.last_request = time.monotonic()
@@ -119,6 +136,8 @@ class Acquisition:
             metadata["retrieved_utc"] = datetime.now(timezone.utc).isoformat()
             write_json(meta_path, metadata)
         body = raw.decode("utf-8")
+        if not re.search(r"^API VERSION:\s*1\.0\s*$", body, re.M):
+            raise ValueError(f"unrecognized Horizons file API version: {key}")
         for name, ident in (("Target", target), ("Center", self.m["observer"])):
             line = re.search(rf"^{name} body name:.*\({ident}\).*?$", body, re.M)
             if not line or not re.search(r"\b" + cfg["expected_model"] + r"\b", line.group()):
