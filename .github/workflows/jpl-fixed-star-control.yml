@@ -31,7 +31,7 @@ jobs:
       - name: Install research-only reduction tools
         run: |
           python3 -m venv "$RUNNER_TEMP/control-venv"
-          "$RUNNER_TEMP/control-venv/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: numpy==2.2.6 scipy==1.15.3 astropy==7.1.1 pyerfa==2.0.1.5
+          "$RUNNER_TEMP/control-venv/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: numpy==2.2.6 scipy==1.15.3 astropy==7.1.1 pyerfa==2.0.1.5 stwcs==1.7.7
       - name: Register measured star centroids and score reserved stars
         run: |
           "$RUNNER_TEMP/control-venv/bin/python" -u scripts/register-jpl-hst-fixed-control.py "$RUNNER_TEMP/fixed-control" "$RUNNER_TEMP/fixed-registration"
