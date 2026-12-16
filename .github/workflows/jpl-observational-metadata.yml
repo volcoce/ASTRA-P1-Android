@@ -1,0 +1,30 @@
+name: JPL Observational Metadata
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'tests/fixtures/jpl-observational-source-register-v1.json'
+      - 'scripts/acquire-jpl-observational-metadata.py'
+      - '.github/workflows/jpl-observational-metadata.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  acquire-observation-metadata:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Acquire public archive metadata only
+        run: |
+          python3 -u scripts/acquire-jpl-observational-metadata.py "$RUNNER_TEMP/observational-metadata"
+      - name: Preserve complete or partial discovery evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ASTRA-JPL-observational-metadata
+          path: ${{ runner.temp }}/observational-metadata
+          if-no-files-found: warn
+          retention-days: 90
