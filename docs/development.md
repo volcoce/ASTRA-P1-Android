@@ -63,9 +63,9 @@ With rustup installed, run the following stages to install Rust 1.85.1, rustfmt,
 ```bash
 npm ci
 bash scripts/validate.sh rust-toolchain
+bash scripts/validate.sh rust-lint
 cd rust
 cargo fmt --all -- --check
-cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 cargo build --workspace --locked --release --target wasm32-unknown-unknown
 cd ..
