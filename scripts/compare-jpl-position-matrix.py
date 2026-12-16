@@ -97,7 +97,7 @@ def stats(values, rows, limit):
             "p95": absolute[math.ceil(0.95 * len(absolute))-1],
             "max": abs(worst), "signed_worst": worst, "worst_epoch_tt": row["epoch_tt"],
             "worst_target": int(row["target"]), "worst_strata": row["strata"],
-            "limit": limit, "exceeds": None if limit is None else sum(x > limit for x in absolute)}
+            "limit": limit, "exceeds": None if limit is None else sum(bool(x > limit) for x in absolute)}
 
 
 def main():
