@@ -1,0 +1,83 @@
+name: JPL Independent Position Acquisition
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/acquire-jpl-position-matrix.py'
+      - 'tests/fixtures/jpl-position-matrix-v1.json'
+      - 'tests/fixtures/jpl-position-reference-v1.zip'
+      - '.github/workflows/jpl-position-acquisition.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: jpl-position-acquisition-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+jobs:
+  acquire-reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Restore committed reference without network
+        if: ${{ hashFiles('tests/fixtures/jpl-position-reference-v1.zip') != '' }}
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' 90d484ef097d79d2a2516728cd53132372f94845ecd0d293f1d887343b975c17 tests/fixtures/jpl-position-reference-v1.zip | sha256sum --check --strict
+          unzip -tq tests/fixtures/jpl-position-reference-v1.zip
+          unzip -q tests/fixtures/jpl-position-reference-v1.zip -d "$RUNNER_TEMP/jpl-position-reference"
+      - name: Install pinned reference tools
+        if: ${{ hashFiles('tests/fixtures/jpl-position-reference-v1.zip') == '' }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/position-venv"
+          "$RUNNER_TEMP/position-venv/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: numpy==2.2.6 pyerfa==2.0.1.5
+      - name: Acquire independent reference only
+        if: ${{ hashFiles('tests/fixtures/jpl-position-reference-v1.zip') == '' }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/jpl-position-reference"
+          "$RUNNER_TEMP/position-venv/bin/python" -u scripts/acquire-jpl-position-matrix.py "$RUNNER_TEMP/jpl-position-reference"
+      - name: Verify and identify frozen reference
+        run: |
+          export EVIDENCE="$RUNNER_TEMP/jpl-position-reference"
+          python3 - <<'PY'
+          import csv, hashlib, json, os, pathlib
+          p = pathlib.Path(os.environ["EVIDENCE"])
+          source = json.loads((p / "source.json").read_text())
+          manifest = json.loads(pathlib.Path("tests/fixtures/jpl-position-matrix-v1.json").read_text())
+          assert not source["coverage_failures"]
+          for name, path in (("positions_sha256", p / "positions.csv"), ("manifest_sha256", pathlib.Path("tests/fixtures/jpl-position-matrix-v1.json")), ("script_sha256", pathlib.Path("scripts/acquire-jpl-position-matrix.py"))):
+              assert hashlib.sha256(path.read_bytes()).hexdigest() == source[name], name
+          for key, digest in source["raw_sha256_by_request"].items():
+              assert hashlib.sha256((p / "raw" / (key + ".txt")).read_bytes()).hexdigest() == digest
+              meta = json.loads((p / "raw" / (key + ".json")).read_text())
+              assert meta["sha256"] == digest
+              assert hashlib.sha256(meta["url"].encode()).hexdigest() == key
+          with (p / "positions.csv").open(newline="") as f:
+              rows = list(csv.DictReader(f))
+          keys = {(int(r["target"]), r["epoch_tt"]) for r in rows}
+          expected = {(t["target"], e) for t in manifest["targets"] for e in manifest["epochs_tt"]}
+          assert len(expected) == source["base_pairs"] == 30070
+          assert expected <= keys and len(rows) == len(keys) == source["total_pairs"]
+          assert all(r["request_sha256"] in source["raw_sha256_by_request"] for r in rows)
+          identity = {"source_sha256": hashlib.sha256((p / "source.json").read_bytes()).hexdigest(), "positions_sha256": source["positions_sha256"], "manifest_sha256": source["manifest_sha256"], "total_pairs": len(keys)}
+          freeze_path = p / "freeze.json"
+          if pathlib.Path("tests/fixtures/jpl-position-reference-v1.zip").exists():
+              frozen = json.loads(freeze_path.read_text())
+              assert all(frozen[key] == value for key, value in identity.items())
+              assert frozen["run_id"] == "49776928823" and frozen["commit"] == "d4c5bf04b267d9c924ee694510937eed428ee687"
+              assert len(keys) == 34139 and len(source["raw_sha256_by_request"]) == 698
+          else:
+              freeze_path.write_text(json.dumps({"commit": os.environ["GITHUB_SHA"], "run_id": os.environ["GITHUB_RUN_ID"], **identity}, indent=2) + "\n")
+          print((p / "freeze.json").read_text())
+          print(json.dumps(source["coverage"], indent=2))
+          PY
+      - name: Preserve complete or partial acquisition evidence
+        if: ${{ always() && hashFiles('tests/fixtures/jpl-position-reference-v1.zip') == '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ASTRA-JPL-independent-position-reference
+          path: ${{ runner.temp }}/jpl-position-reference
+          if-no-files-found: warn
+          retention-days: 90
