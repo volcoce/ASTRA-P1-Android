@@ -15,3 +15,6 @@ dest="$(cd -- "$dest" && pwd -P)"
 (cd "$root/rust" && rustup run 1.85.1 cargo run --quiet --offline --locked --release \
   --example jpl_eop_mixed_probe --features jpl-apparent-probe -- "$dest/eop-full.csv" --full) > "$dest/mixed-results.csv"
 "$oracle" -E "$root/scripts/check-jpl-eop-mixed.py" "$dest/eop-full.csv" "$dest/mixed-results.csv" --full
+
+# Compare the actual validated Rust CSVs against the frozen C04 pair.
+"$oracle" -E "$root/scripts/check-jpl-bulletin-a-c04.py" "$dest" "$dest"

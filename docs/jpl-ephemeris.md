@@ -891,3 +891,53 @@ evidence in CI, offline after dependencies installed. No claim that
 same-model numerical agreement certifies physical errors, no
 Bulletin A/C04 cross-product accuracy study yet. Exact-head tests
 pending.
+
+## Bulletin A / C04 retrospective overlap — #52
+
+The exact mixed-provider head 8a3148c passed 80,452 independent oracle
+outcomes; merged as eee11f5. The next comparison uses the *actual* Rust
+linear and explicit mixed CSVs emitted by the full frozen Bulletin A
+replay (not a Python reimplementation of the provider).
+
+Sources: USNO finals2000A.all snapshot 2026-12-10 (Bulletin A columns
+only) and the frozen IERS 20u24 C04 0h/12h pair acquired 2026-12-15 UTC.
+Common dates: 19,676 midnights (1973-01-02 through 2026-11-15) and
+15,660 noons (1984-01-01 through 2026-11-15). Both modes evaluated on
+identical dates, no extrapolation; no need to exclude terminal C04
+noons because the Bulletin A four-node support extends beyond them.
+Six common fields: xp, yp, DUT1, dX, dY, LOD; not polar rates. Convert
+Rust arcseconds to microarcseconds, seconds to microseconds, mas to
+microarcseconds and ms to microseconds. C04 raw x/y/dX/dY arcseconds
+and UT1/LOD seconds converted by 1e6. Reference formal errors zero
+are conservatively excluded (not interpreted as certainty); absent
+provider fields excluded pairwise with explicit reasons. Published
+formal magnitudes retained separately, not used as statistical
+weights or calibrated bounds.
+
+Verify complete unique Rust result keys for both policies, actual
+method, adjacent endpoints, quality, exact midnight and dX/dY identity.
+Check observed-only policy against the returned field provenance.
+Report common sample count, all exclusions, signed bias, RMS,
+median absolute residual, absolute p95/p99, max/date, paired wins/losses
+and RMS method difference, separately for 0h/12h, historical eras,
+both-observed versus either-predicted fields, and noon leap stencils.
+A possible 212,016 field pairs before exclusions (424,032 residuals).
+No empirical magnitude gate; prior independent numeric gates unchanged.
+
+No subdaily tides restored on either side: compare published daily
+solution conventions, not instantaneous orientation. USNO matrix
+calculator documentation explains optional restoration
+(https://maia.usno.navy.mil/information/what-is-the-matrix-calculator).
+C04 ITRF realization changes, source combinations and smoothing,
+systematic bias, product revisions and common observations all affect
+residuals. No fitted frame correction or detrending, no attribution
+of all residuals to interpolation. Midnight differences characterize
+the cross-product baseline, not a pure correction for noon residuals.
+One retrospective Bulletin A snapshot cannot establish forecast skill
+as of historical issue dates. No physical uncertainty calibration,
+automatic selection or production change.
+
+Full offline EOP replay runs the comparison after both numeric oracles.
+Outputs paired-residuals.csv and report.json in CI evidence (the latter
+is named overlap-report.json to preserve the original EOP report).
+Exact-head results pending.
