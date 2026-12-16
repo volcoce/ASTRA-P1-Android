@@ -63,8 +63,8 @@ def ecliptic(tt, v):
 
 
 def oracle(tt, et, target):
-    # Existing scripts/check-jpl-apparent.py convention, evaluated at each
-    # actual matrix epoch. Shared kernel/model, separate implementation.
+    # Separate CSPICE/ERFA implementation. Keep the prior all-ray result
+    # for ablation and the finite-ray occultation convention for the gate.
     expected_et = tt + erfa.dtdb(JD, tt / 86400, 0.0, 0.0, 0.0, 0.0)
     obs, _ = spice.spkez(399, et, "J2000", "NONE", 0)
     sun, _ = spice.spkez(10, et, "J2000", "NONE", 0)
@@ -194,10 +194,13 @@ def main():
                     if model == "JS" and len(c) == 5:
                         lon, lat = map(float, c[3:5])
                         numerical = {}
-                    elif model != "JS" and len(c) == 7:
+                    elif model != "JS" and len(c) == 8:
                         et, lon, lat, delay = map(float, c[3:7])
                         oet, olon, olat, odelay, geometry = oracle(float(t), et, target)
-                        numerical = {"lon_arcsec": signed(lon, olon)*3600, "lat_arcsec": (lat-olat)*3600,
+                        occulted, _, _, _, trial_lon, trial_lat = geometry
+                        if c[7] not in ("true", "false") or (c[7] == "true") != occulted:
+                            raise ValueError(f"Rust/CSPICE occultation classification mismatch: {model} {index}")
+                        numerical = {"lon_arcsec": signed(lon, trial_lon)*3600, "lat_arcsec": (lat-trial_lat)*3600,
                                      "tdb_seconds": et-oet, "delay_seconds": delay-odelay}
                     else:
                         raise ValueError("invalid candidate shape")
@@ -244,7 +247,7 @@ def main():
         if model != "JS":
             trial = [{"target": t, "coordinate": c, **stats(v, rows, external_limits[t, c])} for (t,c), v in sorted(trial_groups.items())]
             failed = [x for x in trial if x["exceeds"]]
-            summary["models"][model]["occultation_hypothesis"] = {"solar_radius_km": SOLAR_RADIUS_KM, "occulted": occulted_rows, "all_target_stats": trial, "failed": failed, "role": "CSPICE/ERFA diagnostic, not yet Rust or acceptance"}
+            summary["models"][model]["occultation_hypothesis"] = {"solar_radius_km": SOLAR_RADIUS_KM, "occulted": occulted_rows, "all_target_stats": trial, "failed": failed, "role": "Independent old/new convention ablation; corrected Rust checked against trial on every row"}
             print("Occultation hypothesis", model, json.dumps({"occulted": occulted_rows, "failed": failed}, allow_nan=False), flush=True)
         summary["gates"][model + "_external"] = ("FAIL" if failed_external else "PASS") if model == "DE440s" else "DIAGNOSTIC"
         if model != "JS":
