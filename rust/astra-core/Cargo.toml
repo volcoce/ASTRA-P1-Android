@@ -50,5 +50,9 @@ required-features = ["jpl-apparent-probe"]
 name = "jpl_eop_mixed_probe"
 required-features = ["jpl-apparent-probe"]
 
+[[example]]
+name = "jpl_position_matrix_probe"
+required-features = ["jpl-apparent-probe"]
+
 [lints]
 workspace = true

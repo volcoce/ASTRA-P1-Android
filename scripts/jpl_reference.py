@@ -7,6 +7,18 @@ import spiceypy as spice
 C = 299792.458
 AU = 149597870.7
 JD = 2451545.0
+SOLAR_RADIUS_KM = 695700.0  # IAU 2015 B3 / Horizons source metadata.
+
+
+def solar_occultation_geometry(target, et, target_ray):
+    """Finite-ray test with the retarded solar center (CSPICE CN)."""
+    solar_ray, _ = spice.spkez(10, et, 'J2000', 'CN', 399)
+    target_range = float(np.linalg.norm(target_ray))
+    direction = target_ray / target_range
+    projection = float(np.dot(solar_ray[:3], direction))
+    impact = float(np.linalg.norm(np.cross(solar_ray[:3], direction)))
+    occulted = target != 10 and 0.0 < projection < target_range and impact <= SOLAR_RADIUS_KM
+    return occulted, impact, projection, target_range
 
 def apparent(tt, target):
     day = tt / 86400.0
@@ -18,7 +30,8 @@ def apparent(tt, target):
     em = np.linalg.norm(earth_from_sun) / AU
     e = earth_from_sun / np.linalg.norm(earth_from_sun)
     p = r[:3] / np.linalg.norm(r[:3])
-    if target != 10:
+    occulted, _, _, _ = solar_occultation_geometry(target, et, r[:3])
+    if target != 10 and not occulted:
         body, _ = spice.spkez(target, et - delay, 'J2000', 'NONE', 0)
         sun_at_emission, _ = spice.spkez(10, et - delay, 'J2000', 'NONE', 0)
         q = body[:3] - sun_at_emission[:3]
