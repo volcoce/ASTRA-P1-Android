@@ -1,0 +1,33 @@
+name: JPL Observational Pilot
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/acquire-jpl-hst-pilot.py'
+      - '.github/workflows/jpl-observational-pilot.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  acquire-hst-pilot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Install pinned FITS reader
+        run: |
+          python3 -m venv "$RUNNER_TEMP/pilot-venv"
+          "$RUNNER_TEMP/pilot-venv/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: numpy==2.2.6 astropy==7.1.1
+      - name: Retrieve fixed exposure products
+        run: |
+          "$RUNNER_TEMP/pilot-venv/bin/python" -u scripts/acquire-jpl-hst-pilot.py "$RUNNER_TEMP/hst-pilot"
+      - name: Preserve measured pixels and audit inventory
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ASTRA-JPL-HST-pilot
+          path: ${{ runner.temp }}/hst-pilot
+          if-no-files-found: warn
+          retention-days: 90
