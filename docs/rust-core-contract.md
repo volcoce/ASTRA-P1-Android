@@ -2,6 +2,8 @@
 
 **Status:** experimental Rust API, not integrated into the application runtime. R0 retains its scalar ABI version 1 and numerical rules. R1 adds validated types without changing the ABI, stored data or current JavaScript exports. No new Cargo dependency is introduced.
 
+The [astronomical engine validity envelope](rust-astronomical-envelope.md) distinguishes this prototype UTC domain from JPL dynamical coverage, actual UI/search margins and unavailable capabilities; it does not widen R1.
+
 ## Domain contracts
 
 | Type | Contract |
