@@ -42,6 +42,14 @@ cmp tests/fixtures/jpl-eop-selected.provenance.json "$work/eop-selected.provenan
 (cd rust && cargo run --quiet --locked --release --example jpl_eop_probe --features jpl-apparent-probe -- ../tests/fixtures/jpl-eop-selected.csv) > "$work/eop-results.csv"
 "$work/venv/bin/python" scripts/check-jpl-eop.py "$work/eop-selected.csv" "$work/eop-results.csv"
 
+# Mixed-mode leap, gap, endpoint, missing-field and policy checks.
+(cd rust && cargo run --quiet --locked --release --example jpl_eop_mixed_probe --features jpl-apparent-probe -- ../tests/fixtures/jpl-eop-selected.csv) > "$work/mixed-selected.csv"
+"$work/venv/bin/python" -E scripts/check-jpl-eop-mixed.py "$work/eop-selected.csv" "$work/mixed-selected.csv"
+if [[ -n "${ASTRA_JPL_EVIDENCE_DIR:-}" ]]; then
+  mkdir -p "$ASTRA_JPL_EVIDENCE_DIR"
+  cp "$work/mixed-selected.csv" "$work/mixed-selected.report.json" "$ASTRA_JPL_EVIDENCE_DIR/"
+fi
+
 # Pinned full source replay; no EOP download or implicit refresh.
 python scripts/test-jpl-eop-archive.py
 full_status=0

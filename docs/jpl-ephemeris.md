@@ -848,3 +848,46 @@ independent ground truth; no subdaily tide restoration applied to
 either side. No physical confidence interval, no automatic model
 selection, no fixed residual gate on empirical magnitudes, no
 production code change. Exact-head study results pending.
+
+## Explicit mixed EOP interpolation — #52
+
+The C04 paired study on 8cb111f passed 250,528 residuals at 15,658
+noons. Lagrange4 reduces global RMS/p95/p99 for all eight fields;
+UT1 RMS 19.3683478 to 6.59848542 microseconds (-65.9%). Recent
+dX/dY and leap-stencil yp exceptions are documented in the
+[empirical decision](https://github.com/volcoce/Astra/pull/100#issuecomment-7753732210).
+This is a research candidate, not an absolute physical accuracy claim.
+
+Provider::sample remains the original linear path. The new
+sample_with_interpolation(..., Interpolation::MixedLagrange4)
+is explicit, requiring four consecutive daily rows d-1,d,d+1,d+2
+for an interior epoch. x/y, UT1 and LOD use cubic Lagrange on a
+continuous SI-second axis. UT1-TAI is interpolated, then TAI-UTC
+restored at the target. dX/dY still use central linear interpolation.
+Exact daily samples are identical for either request. No extrapolation,
+silent linear fallback, bridging gaps or unknown UTC offsets.
+Sample records actual method plus central endpoints; the outer nodes
+are implied by strict consecutive-day rule. Cubic source magnitudes
+are maximum published values over four nodes or unknown if any absent;
+this is sensitivity metadata only, not a weighted bound (negative
+weights may amplify source errors). Quality is predicted if any
+contributing node is predicted; ObservedOnly refuses such results.
+Absent optional LOD stays absent, no fabricated value or uncertainty.
+Finite/domain guard preserved. Interpolated UT1 total uncertainty
+remains unknown. Geometry callers continue to select the daily linear
+provider by default; no change to production ABI, JS or dependencies.
+
+The independent checker uses ERFA TAI-UTC and UTC-to-UT1 plus a
+Vandermonde moment solve in NumPy (not the Rust product formula).
+Selected grid: 16 dates x 5 UTC offsets x 2 policies = 160 outcomes.
+Full frozen Bulletin A grid: 20,073 dates x midnight/noon x two
+policies = 80,292 outcomes. Verify method, adjacent dates, every
+available parameter, source magnitude, quality, missing fields,
+refusals and UT1; existing numerical gates 1e-10 native units and
+8e-6 s. Original linear full-grid oracle remains unchanged. Added
+unit tests exact equality, mixed stencil, leap continuity, outer
+prediction/missing errors and LOD, coverage and gaps. CSV/JSON
+evidence in CI, offline after dependencies installed. No claim that
+same-model numerical agreement certifies physical errors, no
+Bulletin A/C04 cross-product accuracy study yet. Exact-head tests
+pending.
