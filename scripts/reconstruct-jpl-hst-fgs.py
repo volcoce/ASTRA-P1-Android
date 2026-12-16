@@ -108,21 +108,34 @@ def query(stars, out):
 def crossmatch(star,rows,year):
     nominal=unit(star["ra"],star["dec"])
     candidates=[]
+    rejected=[]
     for row in rows:
         try:
-            if int(row["astrometric_params_solved"]) not in (31,95):continue
-            if float(row["ruwe"])>1.4 or row["duplicated_source"].lower() in ("true","1","t"):continue
-            mag=float(row["phot_g_mean_mag"])
-            if abs(mag-star["mag"])>2:continue
-            now=catalogue_vector(row,year,np.zeros(5))
             ref=unit(float(row["ra"]),float(row["dec"]))
-            dist=[separation(nominal,now),separation(nominal,ref)]
-            if min(dist)>2:continue
-            covariance(row)
-            candidates.append({"row":row,"separation_observation_arcsec":float(dist[0]),
-                               "separation_reference_arcsec":float(dist[1]),"magnitude_difference":mag-star["mag"]})
+            refdist=separation(nominal,ref)
+            if refdist>10:continue
+            reasons=[]
+            try:
+                now=catalogue_vector(row,year,np.zeros(5))
+                dist=separation(nominal,now)
+                if not np.isfinite(dist): raise ValueError("nonfinite propagated position")
+            except (ValueError,TypeError,KeyError):
+                dist=None
+                reasons.append("missing_motion_or_parallax")
+            if min(refdist,dist if dist is not None else refdist)>2:continue
+            if int(row["astrometric_params_solved"]) not in (31,95):reasons.append("unsupported_astrometric_solution")
+            if not np.isfinite(float(row["ruwe"])) or float(row["ruwe"])>1.4:reasons.append("ruwe")
+            if row["duplicated_source"].lower() in ("true","1","t"):reasons.append("duplicated_source")
+            mag=float(row["phot_g_mean_mag"])
+            if not np.isfinite(mag) or abs(mag-star["mag"])>2:reasons.append("magnitude")
+            try:covariance(row)
+            except (ValueError,TypeError,KeyError):reasons.append("covariance")
+            item={"row":row,"separation_observation_arcsec":None if dist is None else float(dist),
+                  "separation_reference_arcsec":float(refdist),"magnitude_difference":mag-star["mag"]}
+            if reasons:rejected.append({**item,"reasons":reasons})
+            else:candidates.append(item)
         except (ValueError,TypeError,KeyError):continue
-    return candidates
+    return candidates,rejected
 
 
 def rotation(body, sky):
@@ -188,6 +201,7 @@ def main():
             with fits.open(io.BytesIO(z.read(name))) as h:
                 start,end=[float(h[0].header[k]) for k in ("EXPSTART","EXPEND")]
                 frame=h[0].header.get("REFFRAME")
+                moving=bool(h[0].header.get("MTFLAG",False))
             with fits.open(io.BytesIO(z.read(root[:-1]+"j_jif.fits"))) as h:
                 g=h[0].header
                 guides=[{"id":str(g[k+"_ID"]).strip(),"ra":float(g[k+"_RA"]),"dec":float(g[k+"_DEC"]),"mag":float(g[k+"_MAG"])}
@@ -204,18 +218,18 @@ def main():
                 keys=["Seconds","V2_dom","V3_dom","V2_roll","V3_roll","RA","DEC","Roll","TakeData","SlewFlag","Recenter"]
                 samples=[{k:float(row[k]) for k in keys} for row in d]
             observations.append(dict(root=root,target=rec["target"],start_mjd_utc=start,end_mjd_utc=end,
-                                     reference_frame=frame,guides=guides,flags=flags,spt_position_km=pos,
+                                     reference_frame=frame,moving_target=moving,guides=guides,flags=flags,spt_position_km=pos,
                                      spt_velocity_km_s=vel,spt_attitude_deg=old,telemetry=samples))
     write(out/"telemetry.json",observations)
     rows,rawsha=query(stars,out)
     results=[]
     for obs in observations:
         result={"root":obs["root"],"target":obs["target"],"primary_admitted":False,
-                "full_covariance":None,"status":"UNAVAILABLE","guides":[],"samples":[]}
+                "full_covariance":None,"status":"UNAVAILABLE","guides":[],"samples":[],"moving_slew_diagnostic_samples":[]}
         mid=Time((obs["start_mjd_utc"]+obs["end_mjd_utc"])/2,format="mjd",scale="utc")
         for star in obs["guides"]:
-            candidates=crossmatch(star,rows,mid.tdb.jyear)
-            result["guides"].append({"input":star,"candidate_count":len(candidates),"candidates":candidates})
+            candidates,rejected=crossmatch(star,rows,mid.tdb.jyear)
+            result["guides"].append({"input":star,"candidate_count":len(candidates),"candidates":candidates,"rejected_nearby":rejected})
         if len(obs["guides"])!=2 or any(obs["flags"].values()):
             result["reason"]="single guide or flagged acquisition/telemetry; full attitude not identifiable"
         elif any(g["candidate_count"]!=1 for g in result["guides"]):
@@ -224,7 +238,12 @@ def main():
             matched=[g["candidates"][0]["row"] for g in result["guides"]]
             if matched[0]["source_id"]==matched[1]["source_id"]:raise ValueError("duplicate guide match")
             for sample in obs["telemetry"]:
-                if sample["TakeData"]!=1 or sample["SlewFlag"] or sample["Recenter"]:continue
+                if sample["TakeData"]!=1 or sample["Recenter"]:continue
+                if sample["SlewFlag"] and not obs["moving_target"]:continue
+                # The STScI handbook states type-51 moving-target tracking is
+                # expected to set SLEWING. Preserve the original strict sample
+                # gate and report these bins separately as an unverified diagnostic.
+                bucket="moving_slew_diagnostic_samples" if sample["SlewFlag"] else "samples"
                 if not np.isfinite(list(sample.values())).all():continue
                 coords=[[sample["V2_dom"],sample["V3_dom"]],[sample["V2_roll"],sample["V3_roll"]]]
                 if np.max(np.abs(coords))>1500:continue
@@ -235,7 +254,7 @@ def main():
                 pvh,pvb=erfa.epv00(mid.tdb.jd1,mid.tdb.jd2)
                 pos=pvb[0]+np.asarray(obs["spt_position_km"])/AU
                 vel=pvb[1]*AU/86400+np.asarray(obs["spt_velocity_km_s"])
-                result["samples"].append({"seconds":sample["Seconds"],
+                result[bucket].append({"seconds":sample["Seconds"],"slew_flag":sample["SlewFlag"],
                     "nominal_guide_separation_closure_arcsec":float(separation(*nominal)-separation(*body)),
                     "nominal_v1_deg":radec(rotation(body,nominal).apply([1,0,0])),
                     "gaia_barycentric":reconstruct(body,matched,mid.tdb.jyear,None,None),
@@ -243,12 +262,15 @@ def main():
             if result["samples"]:
                 result["status"]="CONDITIONAL_ATTITUDE_DIAGNOSTIC"
                 result["reason"]="V2/V3 calibration, velocity-aberration convention, SPT frame/time and cross-star systematics not independently certified"
+            elif result["moving_slew_diagnostic_samples"]:
+                result["status"]="MOVING_TRACK_DIAGNOSTIC_ONLY"
+                result["reason"]="moving-target slew flag present; no strict stationary sample, engineering convention not certified"
             else:result["reason"]="no valid dual-guide telemetry samples"
         results.append(result)
     write(out/"report.json",{"pilot_sha256":PILOT_SHA,"gaia_sha256":rawsha,"results":results,
          "primary_admitted_groups":{"7":0,"8":0},"decision":"INCONCLUSIVE",
          "uncertainty":"Formal Gaia 5x5 covariance only, independent stars conditional on fixed telemetry and assumed observer state. Unknown FGS alignment, jitter covariance, parallax/aberration conventions and cross-star systematics; not total covariance. No planetary ephemeris used."})
-    print(json.dumps([{"root":r["root"],"status":r["status"],"samples":len(r["samples"]),"guide_counts":[g["candidate_count"] for g in r["guides"]]} for r in results]),flush=True)
+    print(json.dumps([{"root":r["root"],"status":r["status"],"samples":len(r["samples"]),"moving_diagnostic_samples":len(r["moving_slew_diagnostic_samples"]),"guide_counts":[g["candidate_count"] for g in r["guides"]]} for r in results]),flush=True)
 
 
 if __name__=="__main__":
