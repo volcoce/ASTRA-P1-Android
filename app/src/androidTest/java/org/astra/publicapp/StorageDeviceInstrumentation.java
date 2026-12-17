@@ -129,6 +129,11 @@ public final class StorageDeviceInstrumentation extends Instrumentation {
     }
 
     private Object legacyValue(Context context, boolean seedFixture) throws Exception {
+        return webStorageValue(context,seedFixture,"astra-public-v1");
+    }
+
+    private Object webStorageValue(Context context, boolean seedFixture, String key) throws Exception {
+        check("astra-public-v1".equals(key)||"astra-native-storage-v1".equals(key),"known storage key");
         final String url="https://appassets.androidplatform.net/assets/seed.html";
         AtomicReference<WebView> seed=new AtomicReference<>();
         AtomicReference<String> result=new AtomicReference<>();
@@ -147,7 +152,7 @@ public final class StorageDeviceInstrumentation extends Instrumentation {
                     if(!url.equals(finished))return;
                     String script=(seedFixture?"localStorage.setItem('astra-public-v1',"+
                             JSONObject.quote(new String(ORIGINAL,StandardCharsets.UTF_8))+");":"")+
-                            "localStorage.getItem('astra-public-v1')";
+                            "localStorage.getItem("+JSONObject.quote(key)+")";
                     v.evaluateJavascript(script,value->{result.set(value);latch.countDown();});
                 }
             });
@@ -167,7 +172,7 @@ public final class StorageDeviceInstrumentation extends Instrumentation {
         AndroidEncryptedStorage storage=new AndroidEncryptedStorage(context);
         String original=new String(ORIGINAL,StandardCharsets.UTF_8);
         if (step.startsWith("boundary-") || step.startsWith("recover-boundary-")
-                || step.equals("key-loss") || step.equals("recover-key-loss")) {
+                || step.equals("key-loss-seed") || step.equals("key-loss") || step.equals("recover-key-loss")) {
             runActualBoundary(context, step, base, storage, original);
             return;
         }
@@ -253,24 +258,33 @@ public final class StorageDeviceInstrumentation extends Instrumentation {
         KeyStore keys=KeyStore.getInstance("AndroidKeyStore");
         keys.load(null);
         File partial=new File(base.getPath()+".new");
-        if (step.startsWith("boundary-") || step.equals("key-loss")) {
+        if (step.equals("key-loss")) {
+            // The independently completed seed run has already exited. Prove
+            // that the marker and cleanup survived before deleting the key.
+            check(Arrays.equals(ORIGINAL,storage.load()),"intact authenticated ciphertext before key deletion");
+            check(JSONObject.NULL.equals(legacyValue(context,false)),"durable legacy cleanup before key deletion");
+            check("1".equals(webStorageValue(context,false,"astra-native-storage-v1")),"durable ownership marker before key deletion");
+            rememberHash(context,base);
+            keys.load(null);
+            check(keys.containsAlias(ALIAS) && keys.getKey(ALIAS,null).getEncoded()==null,"real non-exportable key");
+            keys.deleteEntry(ALIAS); // Isolated fixture UID only, with intact ciphertext.
+            assertReadWriteRefused(storage);
+            keys.load(null);
+            check(!keys.containsAlias(ALIAS),"lost key not recreated");
+            checkHash(context,base);
+            checkpoint(context,step);
+            return;
+        }
+
+        if (step.startsWith("boundary-") || step.equals("key-loss-seed")) {
             check(!keys.containsAlias(ALIAS) && storage.load()==null && !base.exists()
                     && !partial.exists(),"fresh boundary fixture");
             seedLegacy(context);
-            if (step.equals("key-loss")) {
+            if (step.equals("key-loss-seed")) {
                 Activity activity=launch(context);
                 awaitMigrated(findWebView(activity),"dark");
-                check(Arrays.equals(ORIGINAL,storage.load()),"intact authenticated ciphertext before key deletion");
+                check(Arrays.equals(ORIGINAL,storage.load()),"seed exact authenticated ciphertext");
                 finishActivity(activity);
-                rememberHash(context,base);
-                keys.load(null);
-                check(keys.containsAlias(ALIAS) && keys.getKey(ALIAS,null).getEncoded()==null,"real non-exportable key");
-                keys.deleteEntry(ALIAS); // Isolated fixture UID only, with intact ciphertext.
-                assertReadWriteRefused(storage);
-                keys.load(null);
-                check(!keys.containsAlias(ALIAS),"lost key not recreated");
-                checkHash(context,base);
-                checkpoint(context,step);
                 return;
             }
 
@@ -333,9 +347,21 @@ public final class StorageDeviceInstrumentation extends Instrumentation {
             assertReadWriteRefused(storage);
             Activity activity=launch(context);
             WebView web=findWebView(activity);
-            awaitTrue(web,"!!document.querySelector('dialog[aria-label=\"Récupération du stockage\"][open]')"
-                    +" && localStorage.getItem('astra-public-v1')===null"
-                    +" && localStorage.getItem('astra-native-storage-v1')==='1'");
+            try {
+                awaitTrue(web,"!!document.querySelector('dialog[aria-label=\"Récupération du stockage\"][open]')");
+            } catch (AssertionError timeout) {
+                // Only boolean diagnostics from the isolated synthetic origin;
+                // never return values, snapshot content or keys to the host.
+                String diagnostic=evaluate(web,"JSON.stringify({required:window.ASTRA_ENCRYPTED_REQUIRED===true,"
+                        +"ready:window.ASTRA_STORAGE_READY===true,bridge:!!window.ASTRA_NATIVE_STORAGE,"
+                        +"dialog:!!document.querySelector('dialog[aria-label=\"Récupération du stockage\"][open]'),"
+                        +"legacy:localStorage.getItem('astra-public-v1')!==null,"
+                        +"marker:localStorage.getItem('astra-native-storage-v1')==='1',"
+                        +"published:document.querySelector('#app')?.childElementCount>0})");
+                throw new AssertionError("key-loss recovery dialog timeout: "+diagnostic);
+            }
+            check("true".equals(evaluate(web,"localStorage.getItem('astra-public-v1')===null")),"no plaintext resurrection on key loss");
+            check("true".equals(evaluate(web,"localStorage.getItem('astra-native-storage-v1')==='1'")),"ownership retained on key loss");
             check("true".equals(evaluate(web,"![...document.querySelector('dialog[aria-label=\"Récupération du stockage\"]').querySelectorAll('button')].some(b=>b.textContent.startsWith('Exporter une copie'))")),"no fabricated decrypted export");
             keys.load(null);
             check(!keys.containsAlias(ALIAS),"key not regenerated on startup");

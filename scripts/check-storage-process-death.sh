@@ -91,6 +91,10 @@ echo 'PASS: five forced process stops and authenticated recovery'
 # CI-only disposable package between cases to avoid state overlap.
 for phase in boundary-first-write boundary-native-commit boundary-readback boundary-marker boundary-cleanup key-loss; do
     reset_fixture "$phase"
+    if [[ "$phase" == key-loss ]]; then
+        recover_phase key-loss-seed key-loss.seed.txt
+        adb_device shell am force-stop "$target"
+    fi
     interrupt_at "$phase" boundary-checkpoints.txt
     recover_phase "recover-$phase" "$phase.recovery.txt"
     echo "PASS: $phase independent recovery verification"
