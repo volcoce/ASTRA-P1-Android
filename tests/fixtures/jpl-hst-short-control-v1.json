@@ -63,5 +63,14 @@
     "wcs_audit_artifact": 17111162467,
     "detectability_artifact": 17116197792,
     "reason": "0/6 accepted in v1/v2; 337/353 saturation, 350/353 DQ, 2 strict forced fits with poor chi-square. Preserve evidence and thresholds; artifacts retention finite."
+  },
+  "discovery_amendment": {
+    "recorded_utc_date": "2026-12-17",
+    "reason": "First CAOM run 50058906537 returned only association-level F606W metadata (cumulative 2496 s), no eligible individual 5–15 s exposure; zero pixels, Gaia positions or photometry examined. Preserve failed selection artifact and its digest.",
+    "failed_selection_artifact": 17119194113,
+    "failed_selection_sha256": "456d56712f99f07516770936e7ad69d364f81a46decd6a6dde504a16a3348e4d",
+    "method": "Replay the exact archived CAOM metadata. From public F606W parents with canonical registered target and program, enumerate products via Mast.Caom.Products. Deduplicate individual FLC roots and inspect only primary FITS header cards up to END, at most 64 blocks of 2880 bytes and 100 roots per program; no SCI/ERR/DQ or pixel use. Record all header bytes, SHA256, header metadata and failures. Require individual ROOTNAME, PROPOSID, TARGNAME, INSTRUME, DETECTOR, FILTER, EXPTIME, EXPSTART, EXPEND, fixed-target MTFLAG and original product identity; apply same 5–15 s interval, visit ordering, product/byte/visit caps. Parent aggregate t_exptime is not individual duration. No new fields, programs, filters, threshold changes or substitution after detection; retain no-F606W/target mismatch for 12669. Freeze selection before full product retrieval.",
+    "max_header_blocks": 64,
+    "max_candidate_roots_per_program": 100
   }
 }
