@@ -182,32 +182,41 @@ case "$stage" in
     avdmanager="$(dirname "$sdkmanager")/avdmanager"
     image="system-images;android-35;google_apis;x86_64"
     "$sdkmanager" --install "platform-tools" "emulator" "$image"
+    # SDK installation does not guarantee platform-tools is on the runner PATH.
+    adb_bin="$ANDROID_HOME/platform-tools/adb"
+    test -x "$adb_bin"
+    export PATH="$ANDROID_HOME/platform-tools:$PATH"
+    "$adb_bin" version
+    "$adb_bin" start-server
     export ANDROID_AVD_HOME="$RUNNER_TEMP/astra-storage-avd"
     mkdir -p "$ANDROID_AVD_HOME" app/build/storage-test
     printf "no\n" | "$avdmanager" create avd --name astra-storage-ci --package "$image"
     export ANDROID_SERIAL=emulator-5556
-    if adb devices | grep -q "^${ANDROID_SERIAL}[[:space:]]"; then exit 1; fi
+    if "$adb_bin" devices | grep -q "^${ANDROID_SERIAL}[[:space:]]"; then exit 1; fi
     "$ANDROID_HOME/emulator/emulator" -avd astra-storage-ci -port 5556 -no-window -no-audio -no-snapshot -wipe-data -no-boot-anim -gpu swiftshader -accel on >app/build/storage-test/emulator.log 2>&1 &
     emulator_pid=$!
-    trap 'adb -s "$ANDROID_SERIAL" emu kill >/dev/null 2>&1 || true; kill "$emulator_pid" 2>/dev/null || true' EXIT
-    timeout 240 adb -s "$ANDROID_SERIAL" wait-for-device
+    trap '"$adb_bin" -s "$ANDROID_SERIAL" emu kill >/dev/null 2>&1 || true; kill "$emulator_pid" 2>/dev/null || true' EXIT
+    timeout 240 "$adb_bin" -s "$ANDROID_SERIAL" wait-for-device
     ready=0
     for attempt in $(seq 1 120); do
-      if [[ "$(adb -s "$ANDROID_SERIAL" shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then ready=1; break; fi
+      if [[ "$("$adb_bin" -s "$ANDROID_SERIAL" shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then ready=1; break; fi
       sleep 2
     done
     test "$ready" = 1
-    adb -s "$ANDROID_SERIAL" shell wm dismiss-keyguard
-    adb -s "$ANDROID_SERIAL" shell getprop ro.build.fingerprint > app/build/storage-test/device-info.txt
-    adb -s "$ANDROID_SERIAL" shell dumpsys webviewupdate >> app/build/storage-test/device-info.txt
+    "$adb_bin" -s "$ANDROID_SERIAL" shell wm dismiss-keyguard
+    "$adb_bin" -s "$ANDROID_SERIAL" shell getprop ro.build.fingerprint > app/build/storage-test/device-info.txt
+    "$adb_bin" -s "$ANDROID_SERIAL" shell dumpsys webviewupdate >> app/build/storage-test/device-info.txt
     timeout 360 bash scripts/validate.sh android-storage-device
     ;;
   android-storage-device)
     : "${ANDROID_SERIAL:?Select an explicit disposable Android device}"
-    adb -s "$ANDROID_SERIAL" get-state
+    : "${ANDROID_HOME:?Set ANDROID_HOME to the Android SDK directory}"
+    adb_bin="$ANDROID_HOME/platform-tools/adb"
+    test -x "$adb_bin"
+    "$adb_bin" -s "$ANDROID_SERIAL" get-state
     bash scripts/validate.sh android-storage-test-build
     target=org.astra.publicapp.preview.storagetest
-    if adb -s "$ANDROID_SERIAL" shell pm path "$target" | grep -q '^package:'; then
+    if "$adb_bin" -s "$ANDROID_SERIAL" shell pm path "$target" | grep -q '^package:'; then
       echo 'Storage test package already installed; use a fresh disposable instance.' >&2
       exit 1
     fi
@@ -217,14 +226,14 @@ case "$stage" in
     test_apk=app/build/storage-test/outputs/apk/androidTest/debug/app-debug-androidTest.apk
     test "$("$apkanalyzer" manifest application-id "$app_apk")" = "$target"
     test "$("$apkanalyzer" manifest application-id "$test_apk")" = "$target.test"
-    if adb -s "$ANDROID_SERIAL" shell pm path "$target.test" | grep -q '^package:'; then
+    if "$adb_bin" -s "$ANDROID_SERIAL" shell pm path "$target.test" | grep -q '^package:'; then
       echo 'Instrumentation already installed; use a fresh disposable instance.' >&2
       exit 1
     fi
-    adb -s "$ANDROID_SERIAL" install "$app_apk"
-    adb -s "$ANDROID_SERIAL" install "$test_apk"
+    "$adb_bin" -s "$ANDROID_SERIAL" install "$app_apk"
+    "$adb_bin" -s "$ANDROID_SERIAL" install "$test_apk"
     report=app/build/storage-test/device-report.txt
-    adb -s "$ANDROID_SERIAL" shell am instrument -w "$target.test/org.astra.publicapp.StorageDeviceInstrumentation" | tee "$report"
+    "$adb_bin" -s "$ANDROID_SERIAL" shell am instrument -w "$target.test/org.astra.publicapp.StorageDeviceInstrumentation" | tee "$report"
     grep -q '^ASTRA_STORAGE_DEVICE_PASS' "$report"
     grep -q 'INSTRUMENTATION_CODE: -1' "$report"
     ;;
