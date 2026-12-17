@@ -1162,7 +1162,8 @@
   }
   // Drafts are independent of published entries and keyed by civil date.
   function persistJournalDraft(){
-    state.journalDrafts[selected]={...journalDraft,tags:[...journalDraft.tags]};
+    // Match v1 recovery without giving unpublished drafts a publication time.
+    state.journalDrafts[selected]={...journalDraft,tags:[...journalDraft.tags],updatedAt:''};
     persist();
   }
   function summary() {

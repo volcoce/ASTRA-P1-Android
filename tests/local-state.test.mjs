@@ -108,3 +108,13 @@ test('malformed or unreadable local data yields fresh defaults without overwriti
   localStorage.setItem = () => { throw Error('Quota'); };
   assert.throws(() => store.save(first), /Quota/);
 });
+
+test('legacy drafts without a timestamp normalize once and survive another round trip', () => {
+  const draft = {mood:3, energy:3, tags:[], note:'Unpublished'};
+  const legacy = backup({journalDrafts:{[day]:draft}});
+  const {store} = fixture(legacy);
+  const loaded = store.load();
+  assert.deepEqual(JSON.parse(JSON.stringify(loaded.journalDrafts[day])), {...draft, updatedAt:''});
+  assert.deepEqual(store.importBackup(legacy), loaded);
+  assert.equal(JSON.stringify(store.importBackup(store.exportBackup(loaded))), JSON.stringify(loaded));
+});
