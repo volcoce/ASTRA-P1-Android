@@ -10,6 +10,8 @@ import pathlib
 import re
 import sys
 import tempfile
+import urllib.parse
+import urllib.request
 import zipfile
 from collections import Counter
 from datetime import datetime, timezone
@@ -53,36 +55,115 @@ def eligible(r,p):
     return None
 
 
-def discover(out):
+def read_header(stream):
+    blocks=[]
+    for _ in range(CFG["discovery_amendment"]["max_header_blocks"]):
+        block=stream.read(2880)
+        if len(block)!=2880:raise ValueError("truncated FITS primary header")
+        blocks.append(block)
+        if len(blocks)==1 and block[:8]!=b"SIMPLE  ":
+            raise ValueError("not a primary FITS HDU")
+        if any(block[i:i+8]==b"END     " for i in range(0,2880,80)):
+            return b"".join(blocks)
+    raise ValueError("FITS header block ceiling")
+
+
+def probe(uri,path):
+    url=acq.API+"?"+urllib.parse.urlencode({"uri":uri})
+    cap=2880*CFG["discovery_amendment"]["max_header_blocks"]
+    req=urllib.request.Request(url,headers={"User-Agent":"ASTRA-research/1.0","Range":f"bytes=0-{cap-1}"})
+    with urllib.request.urlopen(req,timeout=120) as r:
+        raw=read_header(r)
+    path.write_bytes(raw)
+    return fits.Header.fromstring(raw.decode("ascii"),sep=""),sha(raw)
+
+
+def prior_metadata(archive,metadata):
+    expected=CFG["discovery_amendment"]["failed_selection_sha256"]
+    if sha(archive.read_bytes())!=expected:raise ValueError("wrong first-discovery archive")
+    rows={}
+    with zipfile.ZipFile(archive) as z:
+        if z.testzip():raise ValueError("first-discovery ZIP CRC")
+        failed=json.loads(z.read("selection.json"))
+        if failed["selected"]:raise ValueError("expected failed empty first selection")
+        for p in CFG["programs"]:
+            stem="metadata/observations-"+p["id"]
+            allrows=[]
+            names=sorted(n for n in z.namelist() if n.startswith(stem+"-") and n.endswith(".json") and not n.endswith(".meta.json"))
+            for name in names:
+                raw=z.read(name)
+                meta=z.read(name[:-5]+".meta.json")
+                if sha(raw)!=json.loads(meta)["response_sha256"]:
+                    raise ValueError("first-discovery metadata digest")
+                (metadata/pathlib.Path(name).name).write_bytes(raw)
+                (metadata/pathlib.Path(name[:-5]+".meta.json").name).write_bytes(meta)
+                allrows.extend(json.loads(raw)["data"])
+            if not names:raise ValueError("missing first-discovery page")
+            rows[p["id"]]=allrows
+    return rows
+
+
+def discover(out,archive):
     out.mkdir(parents=True,exist_ok=True)
     metadata=out/"metadata"
     metadata.mkdir(exist_ok=True)
+    headers=metadata/"headers"
+    headers.mkdir(exist_ok=True)
+    first=prior_metadata(archive,metadata)
     ledger,selected=[],[]
+    incomplete=False
     for p in CFG["programs"]:
-        rows=acq.mast.query(metadata,"observations-"+p["id"],"Mast.Caom.Filtered",{"columns":"*","filters":[
-            {"paramName":"obs_collection","values":["HST"]},
-            {"paramName":"proposal_id","values":[p["id"]]},
-            {"paramName":"instrument_name","values":[S["instrument"]]}]})
-        candidates={}
-        for r in sorted(rows,key=lambda r:(str(r.get("obs_id")),str(r.get("obsid")))):
-            root=str(r.get("obs_id","")).lower()
-            reason=eligible(r,p)
+        parents=[]
+        for r in first[p["id"]]:
+            target=re.sub(r"[^A-Z0-9]","",str(r.get("target_name","")).upper())
+            reason=None
+            if target!=p["target"]:reason="target mismatch"
+            elif r.get("dataRights")!="PUBLIC":reason="not public"
+            elif r.get("filters")!=S["filter"]:reason="filter mismatch"
             if reason:
-                ledger.append({"program":p["id"],"root":root,"reason":reason})
-                continue
-            if root in candidates:
-                ledger.append({"program":p["id"],"root":root,"reason":"duplicate metadata row"})
-                continue
-            candidates[root]=r
-        ids=sorted({str(r["obsid"]) for r in candidates.values()})
+                ledger.append({"program":p["id"],"parent":r.get("obs_id"),"reason":reason})
+            else:
+                parents.append(r)
+        # Association durations are not individual exposure durations.
+        ids=sorted({str(r["obsid"]) for r in parents})
         products={}
         for i in range(0,len(ids),20):
-            rows=acq.mast.query(metadata,f"products-{p['id']}-{i//20:03d}","Mast.Caom.Products",{"obsid":",".join(ids[i:i+20])})
+            rows=acq.mast.query(metadata,f"member-products-{p['id']}-{i//20:03d}","Mast.Caom.Products",{"obsid":",".join(ids[i:i+20])})
             for r in rows:
                 if r.get("dataURI"):products[str(r["dataURI"])]=r
+        roots=sorted({m.group(1) for uri in products if (m:=re.search(r"/(i[a-z0-9]{8})_flc\.fits$",uri.lower()))})
+        if len(roots)>CFG["discovery_amendment"]["max_candidate_roots_per_program"]:
+            raise ValueError("member header probe budget exceeded")
+        if ids and not roots:
+            incomplete=True
+            ledger.append({"program":p["id"],"reason":"F606W parents have no individual FLC products"})
         visits={}
-        for root,r in candidates.items():
-            names=[root+"_flc.fits",root+"_spt.fits",root[:-1]+"j_jit.fits",root[:-1]+"j_jif.fits"]
+        for root in roots:
+            fname=root+"_flc.fits"
+            flcs=[(uri,val) for uri,val in products.items() if uri.lower().endswith("/"+fname)]
+            if len(flcs)!=1:
+                incomplete=True
+                ledger.append({"program":p["id"],"root":root,"reason":"ambiguous FLC URI"})
+                continue
+            try:
+                head,hdigest=probe(flcs[0][0],headers/(root+".header"))
+                if str(head["ROOTNAME"]).lower()!=root or str(head["PROPOSID"])!=p["id"]:
+                    raise ValueError("header root/program identity mismatch")
+                if head["INSTRUME"]!="WFC3" or head["DETECTOR"]!="UVIS":
+                    raise ValueError("header instrument mismatch")
+                row={"obs_id":root,"target_name":head["TARGNAME"],"dataRights":"PUBLIC","filters":head["FILTER"],
+                     "t_exptime":float(head["EXPTIME"]),"t_min":float(head["EXPSTART"]),"t_max":float(head["EXPEND"])}
+                reason=eligible(row,p)
+                if head.get("MTFLAG",False):reason="moving target"
+                summary={"program":p["id"],"root":root,"primary_header_sha256":hdigest,"metadata":row}
+                if reason:
+                    ledger.append({**summary,"reason":reason})
+                    continue
+            except Exception as e:
+                incomplete=True
+                ledger.append({"program":p["id"],"root":root,"reason":"header probe failed","error":str(e)})
+                continue
+            names=[fname,root+"_spt.fits",root[:-1]+"j_jit.fits",root[:-1]+"j_jif.fits"]
             matched=[]
             for name in names:
                 options=[(uri,val) for uri,val in products.items() if uri.lower().endswith("/"+name) and val.get("size") is not None and 0<int(val["size"])<=S["max_bytes_per_product"]]
@@ -90,12 +171,13 @@ def discover(out):
                 uri,val=options[0]
                 matched.append({"filename":name,"uri":uri,"size":int(val["size"])})
             if len(matched)!=4:
-                ledger.append({"program":p["id"],"root":root,"reason":"missing/ambiguous/oversize product"})
+                ledger.append({**summary,"reason":"missing/ambiguous/oversize product"})
                 continue
             visit=root[:6]
             visits.setdefault(visit,[]).append({"root":root,"visit":visit,"program":p["id"],"target":p["target"],
-                "filter":S["filter"],"exptime_s":float(r["t_exptime"]),"start_mjd_utc":float(r["t_min"]),
-                "end_mjd_utc":float(r["t_max"]),"products":matched})
+                "filter":S["filter"],"exptime_s":row["t_exptime"],"start_mjd_utc":row["t_min"],
+                "end_mjd_utc":row["t_max"],"primary_header_sha256":hdigest,"products":matched})
+            ledger.append({**summary,"reason":"eligible individual member"})
         groups=sorted(visits.items(),key=lambda g:(min(r["start_mjd_utc"] for r in g[1]),g[0]))
         for i,(_,group) in enumerate(groups):
             group.sort(key=lambda r:(abs(r["exptime_s"]-10),r["start_mjd_utc"],r["root"]))
@@ -103,12 +185,13 @@ def discover(out):
                 selected.append(group[0]);group=group[1:]
             for r in group:
                 ledger.append({"program":p["id"],"root":r["root"],"reason":"not first ranked exposure or visit budget"})
-        print(json.dumps({"program":p["id"],"eligible_roots":len(candidates),"eligible_visits":len(visits),"selected":sum(r["program"]==p["id"] for r in selected)}),flush=True)
+        print(json.dumps({"program":p["id"],"public_f606w_parents":len(parents),"member_roots":len(roots),
+            "eligible_visits":len(visits),"selected":sum(r["program"]==p["id"] for r in selected)}),flush=True)
     size=sum(p["size"] for r in selected for p in r["products"])
     write(out/"selection.json",{"manifest_sha256":sha(P.read_bytes()),"selected":selected,"ledger":ledger,
-        "planned_bytes":size,"retrieved_utc":datetime.now(timezone.utc).isoformat()})
-    if not selected or size>S["max_total_bytes"]:
-        raise ValueError("empty selection or size budget exceeded; frozen selection retained")
+        "planned_bytes":size,"discovery_complete":not incomplete,"retrieved_utc":datetime.now(timezone.utc).isoformat()})
+    if incomplete or not selected or size>S["max_total_bytes"]:
+        raise ValueError("incomplete or empty selection or size budget exceeded; frozen selection retained")
     print(json.dumps({"selected":len(selected),"planned_bytes":size,"roots":[r["root"] for r in selected]}),flush=True)
 
 
@@ -118,7 +201,7 @@ def selection(source):
     if sel["manifest_sha256"]!=sha(P.read_bytes()):
         raise ValueError("selection protocol mismatch")
     rows=sel["selected"]
-    if not rows or len({r["visit"] for r in rows})!=len(rows):
+    if not sel.get("discovery_complete") or not rows or len({r["visit"] for r in rows})!=len(rows):
         raise ValueError("empty or duplicated visits")
     return raw,rows
 
@@ -132,6 +215,10 @@ def acquire(source):
             path=source/"fits"/p["filename"]
             try:
                 entry=acq.fetch_product(p["uri"],path,p["size"],S["max_bytes_per_product"])
+                if p["filename"]==r["root"]+"_flc.fits":
+                    with path.open("rb") as stream:
+                        if sha(read_header(stream))!=r["primary_header_sha256"]:
+                            raise ValueError("acquired FLC primary header changed since selection")
                 entry["status"]="retrieved"
             except Exception as e:
                 entry={"uri":p["uri"],"status":"error","error":str(e)}
@@ -319,7 +406,9 @@ def selftest():
     assert eligible(sample,CFG["programs"][0]) is None
     sample["t_exptime"]=600
     assert eligible(sample,CFG["programs"][0]) is not None
-    print("Short-exposure selection and prospective screen tests PASS",flush=True)
+    header=fits.Header({"SIMPLE":True,"BITPIX":8,"NAXIS":0,"EXTEND":True}).tostring().encode("ascii")
+    assert read_header(io.BytesIO(header+b"PIXELS"))==header
+    print("Short-exposure selection, primary header and prospective screen tests PASS",flush=True)
 
 
 if __name__=="__main__":
