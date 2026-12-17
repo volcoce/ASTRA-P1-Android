@@ -240,6 +240,19 @@ jobs:
           name: ASTRA-release-manifest-security
           path: app/build/reports/security/release-manifest.json
           if-no-files-found: warn
+      - name: Inventory release dependencies and verify preview signer
+        run: bash scripts/validate.sh android-supply-chain
+      - name: Upload supply-chain evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ASTRA-release-supply-chain
+          path: |
+            app/build/reports/security/maven-release.tsv
+            app/build/reports/security/release-sbom.cdx.json
+            app/build/reports/security/release-advisories.json
+            app/build/reports/security/preview-signature.json
+          if-no-files-found: warn
       - name: Upload native unit test reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

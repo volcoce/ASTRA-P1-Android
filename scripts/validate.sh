@@ -20,6 +20,7 @@ Usage: bash scripts/validate.sh [all|stage] [--with-deps]
   android-sdk, signing, android-build, android-evidence
                             Android SDK, preview key, build/lint/test, XML and APK asset gates
   android-release-security  Build an unsigned release APK and check its manifest
+  android-supply-chain      Inventory release dependencies, query advisories, verify preview signature
   --with-deps               Install Chromium OS dependencies (Ubuntu; only
                             for all or browser-install)
 Historical B6 and physical device validation are separate protocols.
@@ -50,7 +51,7 @@ case "$stage" in
     bash scripts/validate.sh browser-install "${browser_flags[@]}"
     for part in smoke referential catalog responsive matrix visual \
       rust-toolchain rust-format rust-lint rust-tests rust-wasm rust-parity \
-      android-sdk signing android-build android-evidence android-release-security; do
+      android-sdk signing android-build android-evidence android-release-security android-supply-chain; do
       bash scripts/validate.sh "$part"
     done
     ;;
@@ -165,6 +166,20 @@ case "$stage" in
     python3 scripts/check-release-manifest.py "$apkanalyzer" \
       app/build/outputs/apk/release/app-release-unsigned.apk \
       app/build/reports/security/release-manifest.json
+    ;;
+  android-supply-chain)
+    : "${ANDROID_HOME:?Set ANDROID_HOME to the Android SDK directory}"
+    python3 tests/test_release_supply_chain.py
+    gradle --no-daemon :app:exportReleaseDependencies
+    python3 scripts/release-dependency-audit.py package-lock.json \
+      app/build/reports/security/maven-release.tsv \
+      app/build/outputs/apk/release/app-release-unsigned.apk app/build/reports/security
+    preview_cert="$(keytool -exportcert -storetype PKCS12 \
+      -keystore ci/astra-preview-test-signing.p12 -storepass 'astra-preview-TEST-only-2026' \
+      -alias astra_preview | sha256sum | cut -d' ' -f1)"
+    python3 scripts/verify-apk-signature.py "$ANDROID_HOME/build-tools/37.0.0/apksigner" \
+      app/build/outputs/apk/debug/app-debug.apk app/build/reports/security/preview-signature.json \
+      --expected-cert "$preview_cert"
     ;;
   *)
     usage >&2

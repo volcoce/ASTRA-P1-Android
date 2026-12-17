@@ -105,3 +105,33 @@ Severity is provisional and based on the stated threat model; these are source o
 | A49-06: production signer and runtime WebView/TLS unverified | Unrated evidence gap | Verify signed candidate separately; execute controlled Android isolation and TLS protocol. | 0224/0225/0227, 0334, 0236, 0284 and device record. |
 
 No risk is accepted by this document. The maintainer must approve the profile, applicability and residual risks; actual device and final-signed artifact testing plus the complete applicable test inventory remain release gates. Do not mark #49 complete based on a green CI or this matrix. Reassess after #108 and any later runtime changes.
+
+
+## Supply-chain follow-up
+
+The new Android supply-chain stage creates a scoped CycloneDX inventory from the resolved release classpath and the npm runtime lock and queries OSV with exact public component versions. See [development instructions](development.md#supply-chain-and-signer-evidence). This is an implemented procedure; its first actual results must be retrieved from CI before CODE-2 is reassessed. Dev/test dependencies, inactive Rust and the system WebView provider are not included in this release SBOM. No clean-scan result is inferred. Advisory matches require severity, reachability, fix and retest decisions.
+
+## Storage encryption design review with #108
+
+Reviewed [local-state.js at the #108 head](https://github.com/volcoce/Astra/blob/e7a7e474bdc2349722bf07973afa2011f017f812/app/src/main/assets/local-state.js). The refactor centralizes load/save/clear and v1 JSON import/export, but retains synchronous localStorage and plaintext exports. Keep the refactor separate from encryption and preserve its v1 compatibility tests. Do not write a second competing storage layer before #108 is integrated.
+
+Proposed Android vault: keep only non-sensitive theme preferences in WebView storage; move sensitive serialized state to an app-private, credential-protected, backup-excluded file using authenticated AES-256-GCM and a non-exportable Android Keystore key. See [Android cryptography](https://developer.android.com/privacy-and-security/cryptography) and [Keystore](https://developer.android.com/privacy-and-security/keystore). Use a fresh provider-generated nonce per encryption and authenticated format/version metadata. Expose a narrow async storage protocol only to the trusted origin/main frame, with bounded input and no arbitrary path, key, or network access. The current native UI bridge remains separate. Browser storage remains a distinct capability; never embed an encryption key in JS or store it alongside ciphertext.
+
+Migration requires a versioned envelope, atomic writes, validation before commit, durable read-back and only then removal of old plaintext, rollback/recovery and explicit handling of unavailable/invalidated keys. Never silently replace unreadable records with empty state. Test interrupted migration, duplicate writes, tampering, nonce uniqueness, authentication failure, storage exhaustion, update/reinstall, key invalidation and absence of plaintext remnants. Device compromise while unlocked or in-process injection is not solved by at-rest encryption. Keep user-directed v1 export/import compatible and clearly warn that v1 is plaintext; evaluate a separate passphrase-encrypted portable format rather than tying backups to a device key. No encryption or migration was implemented here; approval and device evidence are required before changing data contracts.
+
+## Privacy follow-up
+
+A [preview privacy notice](privacy.md) describes local data, the provider's ordinary network metadata, unencrypted export and deletion limitations. In-app city and export text now discloses these points. Before distribution confirm the actual runtime traffic, provider policy, localized notice placement and publisher identity/contact; privacy controls remain partial.
+
+## Production signature verification
+
+Only the preview test signer is verifiable with currently available artifacts. The new CI stage verifies its certificate and v2 signature using the existing public test key. For an authorized final signed candidate, obtain the expected signer fingerprint independently (not from the APK under test) and the forbidden preview fingerprint from the public fixture. Run:
+
+```bash
+python3 scripts/verify-apk-signature.py "$ANDROID_HOME/build-tools/37.0.0/apksigner" \
+  /path/to/authorized-release.apk /path/to/signature-report.json \
+  --expected-cert "$EXPECTED_RELEASE_CERT_SHA256" \
+  --forbid-cert "$PREVIEW_CERT_SHA256"
+```
+
+Also rerun the packaged manifest, asset and device checks on that exact artifact and bind evidence to its SHA-256. The expected fingerprint is public certificate metadata; never disclose the private key or passwords. No production key, signed release candidate, Android device or emulator was available in this assessment; actual production signature and physical test outcomes remain NOT TESTED.

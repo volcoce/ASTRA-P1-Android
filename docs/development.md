@@ -86,6 +86,7 @@ bash scripts/validate.sh signing
 bash scripts/validate.sh android-build
 bash scripts/validate.sh android-evidence
 bash scripts/validate.sh android-release-security
+bash scripts/validate.sh android-supply-chain
 ```
 
 The build assembles `org.astra.publicapp.preview`, runs lint and JVM tests, then checks the XML results and APK runtime assets. The asset gate runs synthetic ZIP tests and requires the actual APK to contain exactly the files in [the Android runtime manifest](../app/runtime-assets.txt), with bytes identical to the built web inputs. Use the preview key only for local and CI tests. Never use it to sign a release.
@@ -97,6 +98,12 @@ The Android job also runs the synthetic manifest regression suite and builds an 
 This is a static baseline for [#49](https://github.com/volcoce/Astra/issues/49), not a MASVS/MASTG assessment or signed release attestation. Backup domain coverage and actual device transfer, network behavior and redirects, WebView origin/frame isolation, imported data, production signing and the remaining applicable controls require separate evidence and remain untested here. Record their evidence, severity, remediation and retest during the full audit; never count a skipped check as a pass.
 
 The [Android security audit record](android-security-audit.md) owns the outstanding device protocols and audit coverage. JVM tests exercise the styling message decision policy, Node tests exercise redirect rejection against a local test server, and Chromium tests exercise rejected imports. These are not Android instrumentation or transfer tests.
+
+### Supply-chain and signer evidence
+
+After the existing Android build and manifest stages, `bash scripts/validate.sh android-supply-chain` resolves the release runtime classpath and npm runtime lock, writes a CycloneDX 1.5 component inventory bound to the unsigned APK digest, and queries [OSV](https://google.github.io/osv.dev/api/) with only public package identifiers and versions. It also checks the debug preview's signature against the public fixture certificate. Reports are retained in `ASTRA-release-supply-chain`. A failed or incomplete query fails the stage; known matches are flagged for mandatory maintainer triage, not automatically treated as exploitable or accepted. No matches is not proof of vulnerability absence. This is a conservative resolved inventory, not bytecode/SBOM completeness proof; build/test, inactive Rust research, OS/WebView provider and exact artifact reachability need separate review.
+
+Production signing is not performed by CI. For an explicitly authorized production-signed candidate, use the same SDK `apksigner` wrapper with the expected certificate SHA-256 obtained independently from the maintainer's release record and the forbidden preview certificate fingerprint. Never derive the expected fingerprint from the candidate itself. See [the audit procedure](android-security-audit.md#production-signature-verification). Do not upload a production key or change repository secrets.
 
 Gradle synchronizes the manifest-listed assets into its generated build directory for all Android variants. The 16 CSS sources remain in the repository and browser development directory; Android receives only `astra.bundle.css`. The unlinked `manifest.webmanifest` is retained for browser consumers but is not part of the Android runtime. Preserve notices and icons. Re-run `npm run bundle` after source edits; do not edit the staged assets. Any new Android runtime asset requires updating the manifest.
 

@@ -2,7 +2,7 @@
 
 ASTRA is a French-language astrology app for Android and the web. Explore your birth chart, track lunar phases and planetary transits, and keep a private journal.
 
-ASTRA calculates charts offline and saves your profile and notes on your device. No account is required. City search uses Open-Meteo and needs an internet connection.
+ASTRA calculates charts offline and saves your profile and notes on your device. No account is required. City search uses Open-Meteo and needs an internet connection. See the [privacy notice](docs/privacy.md) for storage, city lookup, exports and deletion.
 
 ## Android preview
 

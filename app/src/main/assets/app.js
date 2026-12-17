@@ -1901,7 +1901,7 @@
       '<div class="astra-settings-actions"><button type="button" class="ghost" data-export="1">Exporter les données</button>'+
       '<button type="button" class="ghost" data-import="1">Importer une sauvegarde</button></div>'+
       '<input id="importFile" type="file" accept="application/json" hidden>'+
-      '<p class="field-help">La sauvegarde JSON contient des données personnelles, conserve-la en lieu sûr.</p>'+
+      '<p class="field-help">La sauvegarde JSON contient des données personnelles et n’est pas chiffrée. Conserve-la en lieu sûr. ASTRA ne supprime pas les copies que tu as exportées.</p>'+
       '<div class="astra-settings-danger"><h4>Suppression définitive</h4>'+
       '<p>Efface le thème natal, les événements et toutes les notes de cet appareil.</p>'+
       '<button type="button" class="subnav danger" data-clear="1">Effacer toutes mes données</button></div></section>';
@@ -1978,7 +1978,7 @@
       `${validationMessage('birthCity',birthCityError)}`+
       `${place?`<div class="city-confirmed" role="status"><b>Ville confirmée · ${safe(place.label)}</b><details class="city-technical astra-disclosure"><summary>Voir le fuseau et les coordonnées</summary><div class="astra-disclosure-body"><p>${safe(offsetDescription(d,place))}</p><small>Coordonnées calculées · ${place.latitude.toFixed(4)}°, ${place.longitude.toFixed(4)}°</small></div></details></div>`:'<p class="city-unselected">Sélectionne une ville pour continuer.</p>'}`+
       `${foldPicker}<details class="calculation-details astra-disclosure"><summary>Comment les calculs fonctionnent-ils ?</summary><div class="astra-disclosure-body"><p class="field-help"><strong>Orbes automatiques.</strong> ASTRA adapte la marge à la planète et à l’aspect. Les instants exacts sont calculés séparément dans le calendrier.</p></div></details><button class="primary full" type="submit">Calculer mon thème natal</button></form>`+
-      `<p class="tiny">Recherche de villes fournie par <a href="https://open-meteo.com/" rel="noopener noreferrer">Open-Meteo / GeoNames</a>. Seul le nom de ville recherché est transmis. Ensuite, les calculs restent sur ton appareil, même hors connexion. Les règles historiques sont celles de la base de fuseaux disponible sur l’appareil.</p></section>`+
+      `<p class="tiny">Recherche de villes fournie par <a href="https://open-meteo.com/" rel="noopener noreferrer">Open-Meteo / GeoNames</a>. Le nom de ville recherché et les paramètres de recherche sont transmis au fournisseur, qui reçoit aussi les informations réseau habituelles (dont l’adresse IP). Le profil natal et le journal ne sont pas envoyés par cette recherche. Les calculs restent sur ton appareil, même hors connexion. Les règles historiques sont celles de la base de fuseaux disponible sur l’appareil.</p></section>`+
       (chart?renderNatalChart(chart):''):'');
   }
   function render() {

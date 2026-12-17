@@ -105,3 +105,25 @@ dependencies {
     // JVM-only tests for platform-independent Android shell calculations.
     testImplementation("junit:junit:4.13.2")
 }
+
+// Resolve all modules in the actual Android release classpath.
+tasks.register("exportReleaseDependencies") {
+    val report = layout.buildDirectory.file("reports/security/maven-release.tsv")
+    doLast {
+        val runtime = configurations.getByName("releaseRuntimeClasspath")
+        val resolution = runtime.incoming.resolutionResult
+        check(resolution.allDependencies.none {
+            it is org.gradle.api.artifacts.result.UnresolvedDependencyResult
+        }) { "Unresolved release dependency" }
+        runtime.incoming.artifacts.artifacts
+        val modules = resolution.allComponents.mapNotNull {
+            val id = it.id as? org.gradle.api.artifacts.component.ModuleComponentIdentifier
+            id?.let { module -> "${module.group}:${module.module}\t${module.version}" }
+        }.distinct().sorted()
+        check(modules.isNotEmpty()) { "Empty release dependency graph" }
+        report.get().asFile.apply {
+            parentFile.mkdirs()
+            writeText(modules.joinToString("\n", postfix = "\n"))
+        }
+    }
+}
