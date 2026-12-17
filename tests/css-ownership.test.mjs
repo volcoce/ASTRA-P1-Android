@@ -361,7 +361,15 @@ test('Edge-to-edge system chrome uses transparent Android bars and one CSS safe-
  }
  assert.doesNotMatch(java,/root\.setPadding\(bars\.left|ASTRA_CHART_EXPORT|ChartExportBridge/);
  assert.match(html,/viewport-fit=cover/);
- assert.match(app,/window\.ASTRA_NATIVE_UI\?\.setDarkMode\?\./);
+ // Preserve the styling contract while requiring the narrower message bridge.
+ assert.match(app,/window\.ASTRA_NATIVE_UI\?\.postMessage\?\.\(resolved==='dark'\?'dark':'light'\)/);
+ const bootstrap=read('theme-bootstrap.js');
+ assert.match(bootstrap,/window\.ASTRA_NATIVE_UI\?\.postMessage\?\.\(document\.documentElement\.dataset\.astraTheme==='dark'\?'dark':'light'\)/);
+ assert.match(java,/WebViewCompat\.addWebMessageListener\(webView, "ASTRA_NATIVE_UI"/);
+ assert.match(java,/Collections\.singleton\(ORIGIN\)/);
+ assert.match(java,/NativeUiMessagePolicy\.accepts\(isMainFrame,/);
+ assert.doesNotMatch(java,/addJavascriptInterface\s*\(/);
+ assert.doesNotMatch(app+'\n'+bootstrap,/ASTRA_NATIVE_UI\?\.setDarkMode/);
  assert.doesNotMatch(app,/ASTRA_CHART_EXPORT|data-export-chart|exportNatalGraphic/);
  assert.match(tokens,/--astra-safe-top:var\(--astra-native-inset-top,env\(safe-area-inset-top,0px\)\)/);
  assert.match(tokens,/--astra-safe-bottom:var\(--astra-native-inset-bottom,env\(safe-area-inset-bottom,0px\)\)/);
