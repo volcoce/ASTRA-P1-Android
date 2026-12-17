@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "recorded_utc_date": "2026-12-17",
+  "parent_head": "12895a5a6e3024e1222e9bf501f9b667aaf3c360",
+  "scope": {
+    "roots": [
+      "ifi402ncq",
+      "ifi401dxq",
+      "ifi403n2q",
+      "ifmh01hiq",
+      "ifmh02qiq",
+      "ifmh03qtq"
+    ],
+    "source_artifact": 17053640218,
+    "selection_artifact": 17051569496,
+    "gaia_artifact": 17054390545,
+    "gaia_archive_sha256": "22451716032c8aa56f40415d0952501e807715d514787382238490678de3d3ae",
+    "exclude_lmc": true
+  },
+  "hypotheses": [
+    "incorrect prior headerlet or inconsistent reference calibration",
+    "chip identification, parity, orientation or origin error",
+    "Gaia cone incomplete for prior footprint or insufficient catalogue density",
+    "spurious wide-area pattern hypotheses"
+  ],
+  "procedure": {
+    "headerlets": "restore same-IDCTAB a priori IDC/GSC240 on copy; verify SCI/ERR/DQ unchanged; report archive active WCS name only, never use fitted Gaia WCS coordinates",
+    "geometry": "both actual CCDCHIP and EXTVER; report CD determinant, local tangent Jacobian, plate scale, handedness, position angles, chip center separation, FITS LTM/LTV; compare Astropy WCS and STWCS HSTWCS on 3x3 interior grid; invert WCS round trip; sky footprint sampled at 65 points per edge and center; no fitted corrections",
+    "lookup": "exact FITS-named CRDS IDCTAB/D2IM/NPOL, record source SHA256; inspect each chip/axis, compare embedded arrays and grid metadata including CRVAL_detector+LTV for unit LTM, independently interpolate raw and embedded D2IM/NPOL on interior grid; preserve original and physical-origin diagnostic separately; report missing axes/reference instead of silently substituting",
+    "coverage": "parse frozen Gaia ADQL cone and hash; compute angular distances of footprint to cone center; use exclusively deterministic training IDs (SHA256 modulo 3 != 0) before reading coordinates; no holdout coordinates or associations used; proper motion and quality filters as v1; count training catalogue inside chip via inverse WCS, no stellar matching; report raw and quality training footprint counts",
+    "pointing": "report RA_TARG/DEC_TARG and SPT commanded pointing fields if present as coarse metadata only; no absolute WCS certification"
+  },
+  "numerical_tolerances": {
+    "lookup_d2im_px": 1e-10,
+    "lookup_npol_arcsec": 1e-9,
+    "astropy_stwcs_arcsec": 0.000001,
+    "roundtrip_px": 0.0001
+  },
+  "decision": "Report independently supported discrepancies; distinguish diagnostic from causal proof. No reranking or new star associations, no threshold changes, no use of holdout, no planet admission or FGS covariance.",
+  "sources": [
+    "https://hst-docs.stsci.edu/wfc3dhb/chapter-9-wfc3-data-analysis/9-2-astrometry",
+    "https://hst-docs.stsci.edu/wfc3dhb/chapter-2-wfc3-data-structure/2-1-types-of-wfc3-files",
+    "https://hst-docs.stsci.edu/wfc3ihb/chapter-6-uvis-imaging-with-wfc3/6-4-uvis-field-geometry",
+    "https://stwcs.readthedocs.io/en/latest/fits_convention_tsr/source/updating.html"
+  ]
+}
