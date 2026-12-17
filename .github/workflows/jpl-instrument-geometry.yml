@@ -1,0 +1,40 @@
+name: JPL Instrument Geometry
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/map-jpl-hst-pixel-v2v3.py'
+      - '.github/workflows/jpl-instrument-geometry.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  instrument-geometry:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Restore exact verified pilot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/volcoce/Astra/actions/artifacts/17037764259/zip > "$RUNNER_TEMP/hst-pilot.zip"
+          printf '%s  %s\n' f8bd4451b8d7baa72cd4acc08832c34ade0f974be8789064d35324380acc31a5 "$RUNNER_TEMP/hst-pilot.zip" | sha256sum --check --strict
+      - name: Install research-only FITS tools
+        run: |
+          python3 -m venv "$RUNNER_TEMP/geometry-venv"
+          "$RUNNER_TEMP/geometry-venv/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: numpy==2.2.6 astropy==7.1.1
+      - name: Retrieve exact CRDS references and evaluate pixel-to-body diagnostics
+        run: |
+          "$RUNNER_TEMP/geometry-venv/bin/python" -u scripts/map-jpl-hst-pixel-v2v3.py --pilot "$RUNNER_TEMP/hst-pilot.zip" "$RUNNER_TEMP/instrument-geometry"
+      - name: Preserve calibration files and all results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ASTRA-JPL-HST-instrument-geometry
+          path: ${{ runner.temp }}/instrument-geometry
+          if-no-files-found: warn
+          retention-days: 90

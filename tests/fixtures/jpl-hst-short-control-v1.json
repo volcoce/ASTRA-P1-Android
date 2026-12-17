@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "recorded_utc_date": "2026-12-17",
+  "parent_head": "838ec57f2763f49a32f114b9d5c5e241560b83ec",
+  "purpose": "Prospective short-exposure independent field detectability only; no registration or absolute calibration.",
+  "programs": [
+    {
+      "id": "11688",
+      "target": "NGC6819",
+      "max_visits": 3
+    },
+    {
+      "id": "12669",
+      "target": "NGC6819",
+      "max_visits": 3
+    }
+  ],
+  "selection": {
+    "instrument": "WFC3/UVIS",
+    "filter": "F606W",
+    "exptime_min_s": 5,
+    "exptime_max_s": 15,
+    "public_only": true,
+    "root_regex": "i[a-z0-9]{8}",
+    "ranking": "one exposure per visit, sort by abs(t_exptime-10), t_min, root; visit order earliest eligible t_min then visit; no substitution after measurement",
+    "required_products": [
+      "FLC",
+      "SPT",
+      "JIT",
+      "JIF"
+    ],
+    "max_bytes_per_product": 300000000,
+    "max_total_bytes": 1800000000,
+    "require_full_frame": "Both 4096x2051 UVIS chips, unit LTM, no moving target; verify in FITS before diagnostic, record failures without replacement",
+    "excluded_fields": [
+      "Omega Centauri",
+      "LMC ifk901urq"
+    ],
+    "nonoverlap": "angular distance to previous Omega Cen and LMC cone centers >0.14 deg; NGC 6819 separate field."
+  },
+  "references": [
+    "https://academic.oup.com/mnras/article/448/2/1779/1056101",
+    "https://hst-docs.stsci.edu/wfc3ihb/chapter-6-uvis-imaging-with-wfc3/6-7-uvis-exposure-and-readout"
+  ],
+  "psf": {
+    "artifact": 17100506222,
+    "sha256": "131e6bd5ef1eef5305761fb27de6789a201825d8fb415175694085bb3351c28a"
+  },
+  "gaia": {
+    "query": "reuse v1 0.07 degree cone and Gaia DR3 fields; freeze raw response and ADQL, no reserved coordinate analysis; deterministic SHA256(source_id) integer mod3==0 reserved. Compare source IDs against old Omega Cen/LMC archive without coordinates; reject overlap.",
+    "quality": "unchanged v1 RUWE<=1.4, solution 31/95, nonduplicated, valid covariance and guide exclusion",
+    "coverage": "sample 65 points per edge per chip; fail coverage if beyond cone"
+  },
+  "detectability": {
+    "method": "reuse Omega Cen fixed-position chip_audit; no WCS fit, no centroid recenter, no new correspondence. Strict 7x7 DQ==0 finite positive ERR; same PSF, same diagnostics.",
+    "prospective_screen": "At least 10 training sources per exposure with strict fixed-position SNR>=8, anonymous v1 detection within 3 pixels (diagnostic, not association), and reduced chi2<=10 (new prospective detectability screen, not replacement of scientific acceptance). Record individual counts and all failures. No reserved counts scored; original 10 training/5 reserved and 0.5 arcsec final match radius retained for separate future registration.",
+    "decision": "candidate usable for a future preregistered registration only if at least two visits pass prospective training screen; full instrument covariance and planet admission remain zero; no adaptive search, no replacement of rejected candidates."
+  },
+  "archive_previous": {
+    "classification": "INCONCLUSIVE",
+    "v1_artifact": 17054390545,
+    "v2_artifact": 17099693853,
+    "wcs_audit_artifact": 17111162467,
+    "detectability_artifact": 17116197792,
+    "reason": "0/6 accepted in v1/v2; 337/353 saturation, 350/353 DQ, 2 strict forced fits with poor chi-square. Preserve evidence and thresholds; artifacts retention finite."
+  },
+  "discovery_amendment": {
+    "recorded_utc_date": "2026-12-17",
+    "reason": "First CAOM run 50058906537 returned only association-level F606W metadata (cumulative 2496 s), no eligible individual 5–15 s exposure; zero pixels, Gaia positions or photometry examined. Preserve failed selection artifact and its digest.",
+    "failed_selection_artifact": 17119194113,
+    "failed_selection_sha256": "456d56712f99f07516770936e7ad69d364f81a46decd6a6dde504a16a3348e4d",
+    "method": "Replay the exact archived CAOM metadata. From public F606W parents with canonical registered target and program, enumerate products via Mast.Caom.Products. Deduplicate individual FLC roots and inspect only primary FITS header cards up to END, at most 64 blocks of 2880 bytes and 100 roots per program; no SCI/ERR/DQ or pixel use. Record all header bytes, SHA256, header metadata and failures. Require individual ROOTNAME, PROPOSID, TARGNAME, INSTRUME, DETECTOR, FILTER, EXPTIME, EXPSTART, EXPEND, fixed-target MTFLAG and original product identity; apply same 5–15 s interval, visit ordering, product/byte/visit caps. Parent aggregate t_exptime is not individual duration. No new fields, programs, filters, threshold changes or substitution after detection; retain no-F606W/target mismatch for 12669. Freeze selection before full product retrieval.",
+    "max_header_blocks": 64,
+    "max_candidate_roots_per_program": 100
+  },
+  "telemetry_amendment": {
+    "recorded_utc_date": "2026-12-17",
+    "reason": "Run 50059769063 inspected 20 individual FLC primary headers, found four 10 s F606W members but no individual-root JIT/JIF product in CAOM; exact association-root JIT/JIF products present. No full images or Gaia detection results examined.",
+    "failed_member_selection_artifact": 17120915296,
+    "failed_member_selection_sha256": "b2c243e387ef99528e8b485d21475313e8ca50ab1b1c19482b04fcf338a87532",
+    "method": "Replay the second frozen metadata/header archive, verifying every response and FLC primary header digest. Keep original member selection ordering and caps. Prefer exact member JIT/JIF names; when absent use the FLC ASN_ID (same visit) to identify uniquely listed association JIT and JIF. Keep both original products and sizes. Verify exactly one exposure-specific extension in each log by EXPNAME/ROOTNAME (member root or member stem with j suffix); require unique extension and matching proposal. For guide exclusion use exposure-specific guide metadata when present, otherwise the documented inherited association guide header (INHERIT true), record provenance; never use association mean attitude as per-exposure attitude. If unavailable, keep explicit unusable exposure without replacement. No new fields, products omitted, scientific thresholds changed or registration performed.",
+    "reference": "https://hst-docs.stsci.edu/hstdhb/5-observation-logs/5-1-observation-log-files"
+  }
+}

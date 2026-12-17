@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "recorded_utc_date": "2026-12-17",
+  "parent_head": "e7fe36a7a98e7fe260d3171799d4aa722406d42c",
+  "scope": "Diagnostic only. Frozen NGC6819 visits ib2o01soq, ib2o02t2q, ib2o03p8q, both chips; all quality_propagated rows from frozen training-only detectability artifact, no Gaia holdout positions loaded. No new registration, centroid recentering, association, FGS or covariance, no thresholds changed.",
+  "artifacts": {
+    "source": {
+      "id": 17120348555,
+      "sha256": "adef10a334e5621630cec8ce82a5517ff0413f1561856370bf6ae690d53088db"
+    },
+    "detectability": {
+      "id": 17121921026,
+      "sha256": "b60a39180faa08e1e5fee445e8986571812be73425e1a43467df19bea604e77a"
+    },
+    "psf": {
+      "id": 17100506222,
+      "sha256": "6afec1ca316318ed6f25b74defb89fc1bf415b6d19b73242fca3502a97349703",
+      "member_sha256": "131e6bd5ef1eef5305761fb27de6789a201825d8fb415175694085bb3351c28a"
+    }
+  },
+  "method": [
+    "Verify archives, exact FITS inventory/member hashes where provided; use recorded nominal pixel positions, verify SHA256(source_id) integer mod3 !=0 before processing, no query or reading reserved coordinates.",
+    "Restore original IDC prior if required using existing helper; compare before/after SCI/ERR/DQ arrays, verify active WCS and pixel origin by zero/one-based roundtrip; no modification or fit to WCS parameters.",
+    "Reuse original anonymous peak and v1 detection algorithm; record signed dx,dy and norm to nearest peak/detection without identifying or associating sources; report per-chip all distances and descriptive medians including original <=3 px subset; no offset applied.",
+    "Reuse 7x7 stamp, DQ==0, finite positive ERR, fixed ePSF x/y and original linear flux/background fit; preserve SCI, ERR, DQ, template, predicted model and signed standardized residual arrays with mask; reproduce original chi2/SNR, report residual dipole and radial structure descriptively. Preserve failures, no clipping or candidate substitution.",
+    "Inspect SCI/ERR BUNIT, exposure time, CCDCHIP, EXTVER, LTV/LTM and PSF FITS detector/grid/oversampling headers. Verify detector mapping against photutils/STScI convention (do not infer absolute calibration from matching units). Record ERR scale limitations; no noise rescaling.",
+    "Synthetic tests at grid centers and fractional positions (0,.25,.5,.75), both chips: noiseless injected signal+background, independent template evaluation using raw grid data and documented spline convention at grid center; zero/one-origin equivalence, signed intentional one-pixel mismatch as negative control, fixed linear fit recovery and residual comparison. No synthetic result used to tune real data."
+  ],
+  "decision": "Diagnostic only; identify demonstrated implementation defects separately from hypotheses; no new eligibility or scientific gate decisions. Original 10/5, 0.5 arcsec and prospective SNR>=8, chi2<=10, distance<=3 unchanged. Keep #107 draft, #52/#23 open, JS authoritative."
+}

@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "recorded_utc_date": "2026-12-16",
+  "status": "preregistered_pilot_not_calibrated",
+  "purpose": "Fixed-star control of HST WFC3/UVIS image-to-sky registration and FGS attitude; no planetary ephemeris or residuals.",
+  "programs": [
+    {
+      "id": "17693",
+      "field": "Omega Centauri",
+      "role": "calibration",
+      "target": "OMEGACEN",
+      "source": "https://hst-docs.stsci.edu/wfc3ihb/appendix-e-reduction-and-calibration-of-wfc3-data/e-19-the-cycle-32-calibration-plan",
+      "max_visits": 3
+    },
+    {
+      "id": "17973",
+      "field": "Omega Centauri",
+      "role": "calibration",
+      "target": "OMEGACEN",
+      "source": "https://www.stsci.edu/hst-program-info/visits/?program=17973",
+      "max_visits": 3
+    },
+    {
+      "id": "17905",
+      "field": "LMC",
+      "role": "holdout",
+      "target": "LMC-FIELD-1",
+      "source": "https://www.stsci.edu/hst-program-info/visits/?program=17905",
+      "max_visits": 1
+    }
+  ],
+  "selection": {
+    "date_start_utc": "2024-05-14",
+    "date_end_utc": "2026-12-16",
+    "instrument": "WFC3/UVIS",
+    "filters_priority": [
+      "F606W",
+      "F555W",
+      "F814W",
+      "F547M",
+      "F475W"
+    ],
+    "one_per_visit": true,
+    "sort": "filter priority then earliest t_min then exposure root; earliest visits by start MJD",
+    "require_public_products": [
+      "FLC",
+      "SPT",
+      "JIT",
+      "JIF"
+    ],
+    "max_bytes_per_product": 200000000,
+    "do_not_replace_after_residuals": true
+  },
+  "registration": {
+    "reference": "Gaia DR3; image centroids independent of FGS; published WCS seed and distortion only, not truth",
+    "gaia_ruwe_max": 1.4,
+    "gaia_match_radius_arcsec": 0.5,
+    "min_training_matches": 10,
+    "min_holdout_matches": 5,
+    "split": "SHA256(source_id) integer modulo 3 == 0 held out; other stars train; exclude FGS matched IDs before calibration evaluation",
+    "fit": "per exposure tangent-plane affine (six parameters), all admitted training matches, no residual clipping",
+    "holdout_metrics": "signed residuals, RMS, covariance, maximum, per chip, scale and skew; no absolute accuracy certification",
+    "admission": "fixed-star feasibility only; no FGS transfer until independent guide identification, telemetry frame/time, SIAF/TVS and observer corrections validated; no planetary groups"
+  },
+  "references": [
+    "https://hst-docs.stsci.edu/wfc3dhb/chapter-9-wfc3-data-analysis/9-2-astrometry",
+    "https://www.stsci.edu/contents/news/wfc3-stans/wfc3-stan-issue-48-january-2025.html"
+  ],
+  "excluded": [
+    {
+      "id": "18329",
+      "reason": "2027 visits not observed as of 2026-12-16",
+      "source": "https://www.stsci.edu/hst-program-info/visits/?program=18329"
+    }
+  ]
+}

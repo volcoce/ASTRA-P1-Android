@@ -1,0 +1,249 @@
+{
+  "schema_version": 1,
+  "recorded_date": "2026-12-16",
+  "status": "discovery_not_frozen_observational_corpus",
+  "protocol": "https://github.com/volcoce/Astra/blob/70462f399ed83b9af0a4a22aa69bea86860dd905/docs/jpl-position-matrix-comparison.md",
+  "fit_cutoff": "2024-05-13",
+  "cutoff_source": "https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de442_tech-comments.txt",
+  "primary_admitted_observations": 0,
+  "primary_admitted_groups": {
+    "7": 0,
+    "8": 0
+  },
+  "min_independent_groups_per_body": 20,
+  "min_apparitions_per_body": 2,
+  "scope": "Source discovery only; no model residuals; observation metadata or predicted pointings are not measured astrometry.",
+  "hst": {
+    "source": "https://archive.stsci.edu/hlsp/opal",
+    "doi": "10.17909/T9G593",
+    "api": "https://mast.stsci.edu/api/v0/invoke",
+    "programs": [
+      "17294",
+      "17843",
+      "17995",
+      "18456"
+    ],
+    "groups": [
+      {
+        "target": 7,
+        "program": "17843",
+        "start_ut_date": "2024-11-09",
+        "end_ut_date": "2024-11-10",
+        "visits": [
+          "01",
+          "02",
+          "03",
+          "04",
+          "05",
+          "06",
+          "07",
+          "08"
+        ],
+        "status": "archived_metadata_only",
+        "independence": "unknown",
+        "source": "https://www.stsci.edu/hst-program-info/visits/?program=17843",
+        "instrument": "WFC3/UVIS"
+      },
+      {
+        "target": 7,
+        "program": "17995",
+        "start_ut_date": "2025-10-23",
+        "end_ut_date": "2025-10-24",
+        "visits": [
+          "01",
+          "02",
+          "03",
+          "04",
+          "05",
+          "06",
+          "07",
+          "08"
+        ],
+        "status": "archived_metadata_only",
+        "independence": "unknown",
+        "source": "https://www.stsci.edu/hst-program-info/visits/?program=17995",
+        "instrument": "WFC3/UVIS"
+      },
+      {
+        "target": 7,
+        "program": "18456",
+        "start_ut_date": "2026-10-19",
+        "end_ut_date": "2026-10-20",
+        "visits": [
+          "01",
+          "02",
+          "03",
+          "04",
+          "05",
+          "06",
+          "07",
+          "08"
+        ],
+        "status": "archived_metadata_only",
+        "independence": "unknown",
+        "source": "https://www.stsci.edu/hst-program-info/visits/?program=18456",
+        "instrument": "WFC3/UVIS"
+      },
+      {
+        "target": 8,
+        "program": "17294",
+        "start_ut_date": "2024-08-24",
+        "end_ut_date": "2024-08-24",
+        "visits": [
+          "22",
+          "23",
+          "24",
+          "25"
+        ],
+        "status": "archived_metadata_only",
+        "independence": "unknown",
+        "source": "https://www.stsci.edu/hst-program-info/visits/?program=17294",
+        "instrument": "WFC3/UVIS"
+      },
+      {
+        "target": 8,
+        "program": "17294",
+        "start_ut_date": "2025-06-28",
+        "end_ut_date": "2025-06-28",
+        "visits": [
+          "56",
+          "57",
+          "58",
+          "59"
+        ],
+        "status": "archived_metadata_only",
+        "independence": "unknown",
+        "source": "https://www.stsci.edu/hst-program-info/visits/?program=17294",
+        "instrument": "WFC3/UVIS"
+      },
+      {
+        "target": 8,
+        "program": "17843",
+        "start_ut_date": "2025-08-24",
+        "end_ut_date": "2025-08-25",
+        "visits": [
+          "22",
+          "23",
+          "24",
+          "25",
+          "26",
+          "27",
+          "28",
+          "29"
+        ],
+        "status": "archived_metadata_only",
+        "independence": "unknown",
+        "source": "https://www.stsci.edu/hst-program-info/visits/?program=17843",
+        "instrument": "WFC3/UVIS"
+      },
+      {
+        "target": 8,
+        "program": "17995",
+        "start_ut_date": "2026-08-31",
+        "end_ut_date": "2026-09-01",
+        "visits": [
+          "22",
+          "23",
+          "24",
+          "25",
+          "26",
+          "27",
+          "28",
+          "29"
+        ],
+        "status": "archived_metadata_only",
+        "independence": "unknown",
+        "source": "https://www.stsci.edu/hst-program-info/visits/?program=17995",
+        "instrument": "WFC3/UVIS"
+      }
+    ],
+    "failed_visits": [
+      {
+        "program": "17294",
+        "visits": [
+          "26",
+          "27",
+          "28",
+          "29"
+        ],
+        "reason": "Failed and repeated as 56–59; retain in ledger, no primary admission."
+      }
+    ],
+    "notes": "48 archived visits; campaign counts 3 Uranus, 4 Neptune, not independent group counts. Calibrated exposure pixels and guide-star/spacecraft data needed; OPAL projected mosaics and s_ra/s_dec or commanded pointings must never be scored. Verify individual exposure time, raw product access, calibration, center and covariance, common guide-star and apparition dependence."
+  },
+  "other_sources": [
+    {
+      "id": "uranus-2024-occultation",
+      "target": 7,
+      "event_ut": "2024-11-12",
+      "type": "observed_event",
+      "url": "https://ntrs.nasa.gov/citations/20250005645",
+      "status": "measurements_not_retrieved",
+      "independence": "unknown",
+      "needed": "Measured light curves or joint chord/center solution, timing calibration, star covariance, site data and reduction priors."
+    },
+    {
+      "id": "uranus-2025-occultation",
+      "target": 7,
+      "event_ut": "2025-04-08",
+      "type": "observed_event",
+      "url": "https://science.larc.nasa.gov/uranus2025/",
+      "report": "https://meetingorganizer.copernicus.org/EPSC-DPS2025/EPSC-DPS2025-942.html",
+      "status": "measurements_not_retrieved",
+      "independence": "unknown",
+      "needed": "Same as 2024 event; group all chords from one event together."
+    },
+    {
+      "id": "neptune-triton-2020-2024",
+      "target": 8,
+      "type": "published_astrometry",
+      "doi": "10.1016/j.icarus.2025.116625",
+      "url": "https://www.sciencedirect.com/science/article/abs/pii/S0019103525001721",
+      "reported_rows": 3836,
+      "reported_nights": 34,
+      "reported_target_rows": {
+        "Neptune": 1918,
+        "Triton": 1918
+      },
+      "status": "row_table_not_retrieved",
+      "independence": "unknown",
+      "needed": "Machine-readable per-exposure table with exact reception times, observer code 286, coordinates, uncertainties/covariance and reduction provenance. Select chronological holdout only after reading epochs; 34 nights is total across 2020–2024, not holdout count."
+    },
+    {
+      "id": "neptune-refinement",
+      "target": 8,
+      "type": "published_reduction",
+      "doi": "10.1051/0004-6361/202554869",
+      "url": "https://doi.org/10.1051/0004-6361/202554869",
+      "status": "diagnostic_pending_nonuse_audit",
+      "independence": "unknown"
+    },
+    {
+      "id": "neptune-triton-nereid-2018-2020",
+      "target": 8,
+      "type": "published_astrometry",
+      "doi": "10.3847/1538-3881/aeae3b",
+      "url": "https://iopscience.iop.org/article/10.3847/1538-3881/aeae3b",
+      "status": "diagnostic_pre_cutoff",
+      "independence": "unknown"
+    },
+    {
+      "id": "nsdb",
+      "target": null,
+      "type": "source_repository",
+      "url": "https://nsdb.imcce.fr/nsdb/home.html",
+      "status": "discovery_only",
+      "independence": "unknown"
+    },
+    {
+      "id": "pds-predictions",
+      "target": null,
+      "type": "prediction",
+      "doi": "10.17189/m9sk-g963",
+      "url": "https://pds-rings.seti.org/rms-annex/french23_occult_pred/SOM/",
+      "status": "excluded_from_observational_scoring",
+      "independence": "predicted"
+    }
+  ],
+  "decision": "INCONCLUSIVE; retain DE440s, no primary observations or residuals."
+}

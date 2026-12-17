@@ -1,0 +1,41 @@
+name: JPL Lookup Origin Audit
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/audit-jpl-hst-lookup-origins.py'
+      - 'scripts/map-jpl-hst-pixel-v2v3.py'
+      - '.github/workflows/jpl-lookup-origin-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  lookup-origin-audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Restore exact verified source and calibration archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/volcoce/Astra/actions/artifacts/17037764259/zip > "$RUNNER_TEMP/pilot.zip"
+          gh api repos/volcoce/Astra/actions/artifacts/17051429752/zip > "$RUNNER_TEMP/geometry.zip"
+      - name: Install pinned FITS tools
+        run: |
+          python3 -m venv "$RUNNER_TEMP/lookup-venv"
+          "$RUNNER_TEMP/lookup-venv/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: numpy==2.2.6 astropy==7.1.1
+      - name: Verify raw CRDS arrays and test in-memory lookup origin correction
+        run: |
+          "$RUNNER_TEMP/lookup-venv/bin/python" -u scripts/audit-jpl-hst-lookup-origins.py "$RUNNER_TEMP/pilot.zip" "$RUNNER_TEMP/geometry.zip" "$RUNNER_TEMP/lookup-audit"
+      - name: Preserve audit evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ASTRA-JPL-HST-lookup-audit
+          path: ${{ runner.temp }}/lookup-audit
+          if-no-files-found: warn
+          retention-days: 90

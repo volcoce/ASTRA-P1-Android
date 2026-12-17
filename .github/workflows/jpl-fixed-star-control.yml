@@ -1,0 +1,54 @@
+name: JPL Fixed-Star Control
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'tests/fixtures/jpl-hst-fixed-control-v1.json'
+      - 'scripts/acquire-jpl-hst-fixed-control.py'
+      - 'scripts/register-jpl-hst-fixed-control.py'
+      - 'scripts/verify-jpl-hst-fixed-control.py'
+      - '.github/workflows/jpl-fixed-star-control.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  fixed-star-control:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Restore and verify frozen MAST corpus without reacquisition
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/volcoce/Astra/actions/artifacts/17053640218/zip > "$RUNNER_TEMP/control-source.zip"
+          gh api repos/volcoce/Astra/actions/artifacts/17051569496/zip > "$RUNNER_TEMP/control-selection.zip"
+          echo '8502eaab52a12edb8562b09764746aa3fbd1e7663e4b8374a913f83062d14535  '"$RUNNER_TEMP/control-source.zip" | sha256sum --check
+          echo '2bbb545a4705453e5e7a2c05232605678a635c739067d55c899da1e1fa77c465  '"$RUNNER_TEMP/control-selection.zip" | sha256sum --check
+          python3 scripts/verify-jpl-hst-fixed-control.py "$RUNNER_TEMP/control-source.zip" "$RUNNER_TEMP/control-selection.zip" "$RUNNER_TEMP/fixed-control" "$RUNNER_TEMP/fixed-verification"
+      - name: Preserve source verification and exact selection
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ASTRA-JPL-HST-fixed-control-verification
+          path: ${{ runner.temp }}/fixed-verification
+          if-no-files-found: warn
+          retention-days: 90
+      - name: Install research-only reduction tools
+        run: |
+          python3 -m venv "$RUNNER_TEMP/control-venv"
+          "$RUNNER_TEMP/control-venv/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: numpy==2.2.6 scipy==1.15.3 astropy==7.1.1 pyerfa==2.0.1.5 stwcs==1.7.7
+      - name: Register measured star centroids and score reserved stars
+        run: |
+          "$RUNNER_TEMP/control-venv/bin/python" -u scripts/register-jpl-hst-fixed-control.py "$RUNNER_TEMP/fixed-control" "$RUNNER_TEMP/fixed-registration"
+      - name: Preserve raw Gaia rows and held-out residuals
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ASTRA-JPL-HST-fixed-control-registration
+          path: ${{ runner.temp }}/fixed-registration
+          if-no-files-found: warn
+          retention-days: 90
