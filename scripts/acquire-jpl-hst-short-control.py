@@ -10,8 +10,6 @@ import pathlib
 import re
 import sys
 import tempfile
-import urllib.parse
-import urllib.request
 import zipfile
 from collections import Counter
 from datetime import datetime, timezone
@@ -68,116 +66,98 @@ def read_header(stream):
     raise ValueError("FITS header block ceiling")
 
 
-def probe(uri,path):
-    url=acq.API+"?"+urllib.parse.urlencode({"uri":uri})
-    cap=2880*CFG["discovery_amendment"]["max_header_blocks"]
-    req=urllib.request.Request(url,headers={"User-Agent":"ASTRA-research/1.0","Range":f"bytes=0-{cap-1}"})
-    with urllib.request.urlopen(req,timeout=120) as r:
-        raw=read_header(r)
-    path.write_bytes(raw)
-    return fits.Header.fromstring(raw.decode("ascii"),sep=""),sha(raw)
-
-
-def prior_metadata(archive,metadata):
-    expected=CFG["discovery_amendment"]["failed_selection_sha256"]
-    if sha(archive.read_bytes())!=expected:raise ValueError("wrong first-discovery archive")
-    rows={}
+def replay_members(archive,metadata):
+    expected=CFG["telemetry_amendment"]["failed_member_selection_sha256"]
+    if sha(archive.read_bytes())!=expected:raise ValueError("wrong member-discovery archive")
+    product_rows=[]
     with zipfile.ZipFile(archive) as z:
-        if z.testzip():raise ValueError("first-discovery ZIP CRC")
+        if z.testzip():raise ValueError("member-discovery ZIP CRC")
         failed=json.loads(z.read("selection.json"))
-        if failed["selected"]:raise ValueError("expected failed empty first selection")
-        for p in CFG["programs"]:
-            stem="metadata/observations-"+p["id"]
-            allrows=[]
-            names=sorted(n for n in z.namelist() if n.startswith(stem+"-") and n.endswith(".json") and not n.endswith(".meta.json"))
-            for name in names:
-                raw=z.read(name)
-                meta=z.read(name[:-5]+".meta.json")
-                if sha(raw)!=json.loads(meta)["response_sha256"]:
-                    raise ValueError("first-discovery metadata digest")
-                (metadata/pathlib.Path(name).name).write_bytes(raw)
-                (metadata/pathlib.Path(name[:-5]+".meta.json").name).write_bytes(meta)
-                allrows.extend(json.loads(raw)["data"])
-            if not names:raise ValueError("missing first-discovery page")
-            rows[p["id"]]=allrows
-    return rows
+        if failed["selected"] or not failed["discovery_complete"]:
+            raise ValueError("expected complete header audit with empty product selection")
+        for name in z.namelist():
+            p=pathlib.PurePosixPath(name)
+            if p.is_absolute() or ".." in p.parts:raise ValueError("unsafe archive member")
+            if not name.startswith("metadata/") or name.endswith("/"):continue
+            raw=z.read(name)
+            if name.endswith(".json") and not name.endswith(".meta.json"):
+                meta=json.loads(z.read(name[:-5]+".meta.json"))
+                if sha(raw)!=meta["response_sha256"]:
+                    raise ValueError("frozen metadata response mismatch")
+                if "member-products-" in name:product_rows.extend(json.loads(raw)["data"])
+            dest=metadata.joinpath(*p.parts[1:])
+            dest.parent.mkdir(parents=True,exist_ok=True)
+            dest.write_bytes(raw)
+        headers={}
+        for r in failed["ledger"]:
+            if "primary_header_sha256" not in r:continue
+            root=r["root"]
+            raw=z.read("metadata/headers/"+root+".header")
+            if sha(raw)!=r["primary_header_sha256"] or root in headers:
+                raise ValueError("frozen individual header mismatch")
+            headers[root]=(fits.Header.fromstring(raw.decode("ascii"),sep=""),sha(raw))
+        roots={m.group(1) for r in product_rows if (m:=re.search(r"/(i[a-z0-9]{8})_flc\.fits$",str(r.get("dataURI","")).lower()))}
+        if set(headers)!=roots:raise ValueError("member header coverage mismatch")
+    products={}
+    for r in product_rows:
+        uri=r.get("dataURI")
+        if not uri:continue
+        if uri in products and any(products[uri].get(k)!=r.get(k) for k in ("size","dataRights","proposal_id")):
+            raise ValueError("conflicting duplicate product identity")
+        products[uri]=r
+    return failed,headers,products
+
+
+def resolve(products,name):
+    options=[(uri,val) for uri,val in products.items()
+             if uri.lower().endswith("/"+name) and val.get("dataRights")=="PUBLIC"
+             and val.get("size") is not None and 0<int(val["size"])<=S["max_bytes_per_product"]]
+    if len(options)!=1:return None
+    uri,val=options[0]
+    return {"filename":name,"uri":uri,"size":int(val["size"])}
 
 
 def discover(out,archive):
     out.mkdir(parents=True,exist_ok=True)
     metadata=out/"metadata"
     metadata.mkdir(exist_ok=True)
-    headers=metadata/"headers"
-    headers.mkdir(exist_ok=True)
-    first=prior_metadata(archive,metadata)
-    ledger,selected=[],[]
-    incomplete=False
+    failed,headers,products=replay_members(archive,metadata)
+    ledger=[r for r in failed["ledger"] if "root" not in r]
+    selected=[]
     for p in CFG["programs"]:
-        parents=[]
-        for r in first[p["id"]]:
-            target=re.sub(r"[^A-Z0-9]","",str(r.get("target_name","")).upper())
-            reason=None
-            if target!=p["target"]:reason="target mismatch"
-            elif r.get("dataRights")!="PUBLIC":reason="not public"
-            elif r.get("filters")!=S["filter"]:reason="filter mismatch"
-            if reason:
-                ledger.append({"program":p["id"],"parent":r.get("obs_id"),"reason":reason})
-            else:
-                parents.append(r)
-        # Association durations are not individual exposure durations.
-        ids=sorted({str(r["obsid"]) for r in parents})
-        products={}
-        for i in range(0,len(ids),20):
-            rows=acq.mast.query(metadata,f"member-products-{p['id']}-{i//20:03d}","Mast.Caom.Products",{"obsid":",".join(ids[i:i+20])})
-            for r in rows:
-                if r.get("dataURI"):products[str(r["dataURI"])]=r
-        roots=sorted({m.group(1) for uri in products if (m:=re.search(r"/(i[a-z0-9]{8})_flc\.fits$",uri.lower()))})
-        if len(roots)>CFG["discovery_amendment"]["max_candidate_roots_per_program"]:
-            raise ValueError("member header probe budget exceeded")
-        if ids and not roots:
-            incomplete=True
-            ledger.append({"program":p["id"],"reason":"F606W parents have no individual FLC products"})
         visits={}
-        for root in roots:
-            fname=root+"_flc.fits"
-            flcs=[(uri,val) for uri,val in products.items() if uri.lower().endswith("/"+fname)]
-            if len(flcs)!=1:
-                incomplete=True
-                ledger.append({"program":p["id"],"root":root,"reason":"ambiguous FLC URI"})
+        for root,(head,hdigest) in sorted(headers.items()):
+            if str(head["PROPOSID"])!=p["id"]:continue
+            if str(head["ROOTNAME"]).lower()!=root or head["INSTRUME"]!="WFC3" or head["DETECTOR"]!="UVIS":
+                raise ValueError("header root/instrument mismatch")
+            row={"obs_id":root,"target_name":head["TARGNAME"],"dataRights":"PUBLIC","filters":head["FILTER"],
+                 "t_exptime":float(head["EXPTIME"]),"t_min":float(head["EXPSTART"]),"t_max":float(head["EXPEND"])}
+            reason=eligible(row,p)
+            if head.get("MTFLAG",False):reason="moving target"
+            summary={"program":p["id"],"root":root,"primary_header_sha256":hdigest,"metadata":row}
+            if reason:
+                ledger.append({**summary,"reason":reason})
                 continue
-            try:
-                head,hdigest=probe(flcs[0][0],headers/(root+".header"))
-                if str(head["ROOTNAME"]).lower()!=root or str(head["PROPOSID"])!=p["id"]:
-                    raise ValueError("header root/program identity mismatch")
-                if head["INSTRUME"]!="WFC3" or head["DETECTOR"]!="UVIS":
-                    raise ValueError("header instrument mismatch")
-                row={"obs_id":root,"target_name":head["TARGNAME"],"dataRights":"PUBLIC","filters":head["FILTER"],
-                     "t_exptime":float(head["EXPTIME"]),"t_min":float(head["EXPSTART"]),"t_max":float(head["EXPEND"])}
-                reason=eligible(row,p)
-                if head.get("MTFLAG",False):reason="moving target"
-                summary={"program":p["id"],"root":root,"primary_header_sha256":hdigest,"metadata":row}
-                if reason:
-                    ledger.append({**summary,"reason":reason})
+            asn=str(head.get("ASN_ID","")).strip().lower()
+            jit,jif=root[:-1]+"j_jit.fits",root[:-1]+"j_jif.fits"
+            scope="member"
+            if resolve(products,jit) is None or resolve(products,jif) is None:
+                if not re.fullmatch(S["root_regex"],asn) or asn[:6]!=root[:6]:
+                    ledger.append({**summary,"reason":"invalid association telemetry identity"})
                     continue
-            except Exception as e:
-                incomplete=True
-                ledger.append({"program":p["id"],"root":root,"reason":"header probe failed","error":str(e)})
-                continue
-            names=[fname,root+"_spt.fits",root[:-1]+"j_jit.fits",root[:-1]+"j_jif.fits"]
-            matched=[]
-            for name in names:
-                options=[(uri,val) for uri,val in products.items() if uri.lower().endswith("/"+name) and val.get("size") is not None and 0<int(val["size"])<=S["max_bytes_per_product"]]
-                if len(options)!=1:break
-                uri,val=options[0]
-                matched.append({"filename":name,"uri":uri,"size":int(val["size"])})
-            if len(matched)!=4:
+                jit,jif=asn+"_jit.fits",asn+"_jif.fits"
+                scope="association_member_extension"
+            names=[root+"_flc.fits",root+"_spt.fits",jit,jif]
+            matched=[resolve(products,n) for n in names]
+            if any(x is None for x in matched):
                 ledger.append({**summary,"reason":"missing/ambiguous/oversize product"})
                 continue
             visit=root[:6]
             visits.setdefault(visit,[]).append({"root":root,"visit":visit,"program":p["id"],"target":p["target"],
                 "filter":S["filter"],"exptime_s":row["t_exptime"],"start_mjd_utc":row["t_min"],
-                "end_mjd_utc":row["t_max"],"primary_header_sha256":hdigest,"products":matched})
-            ledger.append({**summary,"reason":"eligible individual member"})
+                "end_mjd_utc":row["t_max"],"primary_header_sha256":hdigest,"products":matched,
+                "telemetry":{"scope":scope,"association_id":asn,"jit":jit,"jif":jif}})
+            ledger.append({**summary,"reason":"eligible individual member","telemetry_scope":scope,"association_id":asn})
         groups=sorted(visits.items(),key=lambda g:(min(r["start_mjd_utc"] for r in g[1]),g[0]))
         for i,(_,group) in enumerate(groups):
             group.sort(key=lambda r:(abs(r["exptime_s"]-10),r["start_mjd_utc"],r["root"]))
@@ -185,14 +165,54 @@ def discover(out,archive):
                 selected.append(group[0]);group=group[1:]
             for r in group:
                 ledger.append({"program":p["id"],"root":r["root"],"reason":"not first ranked exposure or visit budget"})
-        print(json.dumps({"program":p["id"],"public_f606w_parents":len(parents),"member_roots":len(roots),
-            "eligible_visits":len(visits),"selected":sum(r["program"]==p["id"] for r in selected)}),flush=True)
+        print(json.dumps({"program":p["id"],"eligible_visits":len(visits),"selected":sum(r["program"]==p["id"] for r in selected)}),flush=True)
     size=sum(p["size"] for r in selected for p in r["products"])
     write(out/"selection.json",{"manifest_sha256":sha(P.read_bytes()),"selected":selected,"ledger":ledger,
-        "planned_bytes":size,"discovery_complete":not incomplete,"retrieved_utc":datetime.now(timezone.utc).isoformat()})
-    if incomplete or not selected or size>S["max_total_bytes"]:
-        raise ValueError("incomplete or empty selection or size budget exceeded; frozen selection retained")
+        "planned_bytes":size,"discovery_complete":True,"retrieved_utc":datetime.now(timezone.utc).isoformat()})
+    if not selected or size>S["max_total_bytes"]:
+        raise ValueError("empty selection or size budget exceeded; frozen selection retained")
     print(json.dumps({"selected":len(selected),"planned_bytes":size,"roots":[r["root"] for r in selected]}),flush=True)
+
+
+def member_extension(h,root,program):
+    if str(h[0].header.get("PROPOSID","")).strip()!=program:
+        raise ValueError("telemetry proposal mismatch")
+    accepted={root.lower(),root[:-1].lower()+"j"}
+    found=[(i,x.header) for i,x in enumerate(h) if i>0 and
+           (str(x.header.get("EXPNAME","")).strip().lower() in accepted or
+            str(x.header.get("ROOTNAME","")).strip().lower() in accepted)]
+    if len(found)!=1:raise ValueError("no unique member telemetry extension")
+    return found[0]
+
+
+def guide_telemetry(source,r):
+    root,program=r["root"],r["program"]
+    t=r["telemetry"]
+    record={"scope":t["scope"],"association_id":t["association_id"]}
+    for kind in ("jit","jif"):
+        with fits.open(source/"fits"/t[kind]) as h:
+            idx,ext=member_extension(h,root,program)
+            record[kind+"_extension"]=idx
+            record[kind+"_expname"]=str(ext.get("EXPNAME","")).strip()
+            if kind=="jit":continue
+            guides=[];guide_records=[]
+            for key in ("GSD","GSR"):
+                keys=[key+"_ID",key+"_RA",key+"_DEC"]
+                if all(k in ext for k in keys):
+                    header=ext;provenance="member_extension"
+                elif bool(ext.get("INHERIT",False)) and all(k in h[0].header for k in keys):
+                    header=h[0].header;provenance="inherited_association_header"
+                else:
+                    continue
+                if not str(header[keys[0]]).strip():continue
+                ra,dec=float(header[keys[1]]),float(header[keys[2]])
+                if not np.isfinite([ra,dec]).all() or not (0<=ra<360 and -90<=dec<=90):
+                    raise ValueError("invalid guide coordinates")
+                guides.append(v.fgs.unit(ra,dec))
+                guide_records.append({"kind":key,"id":str(header[keys[0]]).strip(),"provenance":provenance})
+            if not guides:raise ValueError("no identified guide star for exclusion")
+            record["guides"]=guide_records
+    return guides,record
 
 
 def selection(source):
@@ -308,6 +328,7 @@ def gaia(source,old,out):
         root=r["root"]
         entry={"root":root}
         try:
+            _,entry["telemetry"]=guide_telemetry(source,r)
             with tempfile.TemporaryDirectory() as tmp:
                 path,prov=prior(source,r,tmp)
                 entry["prior"]=prov
@@ -358,9 +379,9 @@ def audit(source,gaia_dir,psf,out):
             req=json.loads((gaia_dir/(root+"-gaia.request.json")).read_bytes())
             if sha(raw)!=req["response_sha256"] or sha(raw)!=entry["response_sha256"]:raise ValueError("Gaia hash mismatch")
             training=[q for q in csv.DictReader(io.StringIO(raw.decode())) if v.split(q["source_id"])=="train"]
-            with fits.open(source/"fits"/(root[:-1]+"j_jif.fits")) as h:
-                ph=h[0].header
-                guides=[v.fgs.unit(float(ph[k+"_RA"]),float(ph[k+"_DEC"])) for k in ("GSD","GSR") if str(ph.get(k+"_ID","")).strip()]
+            guides,telemetry=guide_telemetry(source,r)
+            if telemetry!=entry["telemetry"]:raise ValueError("telemetry provenance changed")
+            item["telemetry"]=telemetry
             with tempfile.TemporaryDirectory() as tmp:
                 path,prov=prior(source,r,tmp)
                 if path is None or prov!=entry["prior"]:raise ValueError("prior changed")
@@ -406,9 +427,14 @@ def selftest():
     assert eligible(sample,CFG["programs"][0]) is None
     sample["t_exptime"]=600
     assert eligible(sample,CFG["programs"][0]) is not None
-    header=fits.Header({"SIMPLE":True,"BITPIX":8,"NAXIS":0,"EXTEND":True}).tostring().encode("ascii")
+    header=fits.PrimaryHDU().header.tostring().encode("ascii")
     assert read_header(io.BytesIO(header+b"PIXELS"))==header
-    print("Short-exposure selection, primary header and prospective screen tests PASS",flush=True)
+    primary=fits.PrimaryHDU()
+    primary.header["PROPOSID"]=11688
+    ext=fits.ImageHDU()
+    ext.header["EXPNAME"]="ib2o01soj"
+    assert member_extension(fits.HDUList([primary,ext]),"ib2o01soq","11688")[0]==1
+    print("Short-exposure selection, primary header, telemetry member and prospective screen tests PASS",flush=True)
 
 
 if __name__=="__main__":
