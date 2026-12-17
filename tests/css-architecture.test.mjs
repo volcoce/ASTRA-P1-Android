@@ -240,7 +240,7 @@ test('Reference palettes are selectable without route-specific colours',()=>{
  }))assert.ok(tokens.includes('--astra-elements-classic-'+name+':'+color),name);
  assert.match(tokens,/:root\[data-astra-palette="classic"\]\{/);
  assert.match(tokens,/:root\[data-astra-theme="dark"\]\[data-astra-palette="classic"\]\{/);
- assert.match(app,/elementPalette:'vivid'/);
+ assert.match(read('local-state.js'),/elementPalette:'vivid'/);
  assert.match(app,/data-element-palette=/);
  assert.match(app,/applyElementPalette\(\);/);
  assert.match(bootstrap,/dataset\.astraPalette=/);

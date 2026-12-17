@@ -461,7 +461,8 @@ test('Advanced astrological tools are absent from natal navigation and renderer'
 
 test('Natal planet rows use a shared column layout and a saved degree preference',()=>{
  const app=read('app.js'),css=read('astra-natal.css');
- for(const token of ['showNatalDegrees:false','showNatalDegrees:raw.showNatalDegrees===true','data-natal-degrees','position-retrograde','chart.retrogrades','roman[houseNumber]'])assert.ok(app.includes(token),token);
+ for(const token of ['showNatalDegrees:false','showNatalDegrees:raw.showNatalDegrees===true'])assert.ok(read('local-state.js').includes(token),token);
+ for(const token of ['data-natal-degrees','position-retrograde','chart.retrogrades','roman[houseNumber]'])assert.ok(app.includes(token),token);
  assert.ok(css.includes('grid-template-columns:var(--position-columns)'));
  assert.ok(css.includes('.natal-position-table.has-degrees.has-houses'));
  for(const file of CSS_SOURCES.filter(file=>file!=='astra-natal.css'))assert.ok(!read(file).includes('.natal-position-table'),file);

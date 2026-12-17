@@ -2,7 +2,6 @@
   'use strict';
   // Interface locale; toutes les coordonnées, les transits et le journal sont propres à l'utilisateur.
   const E = window.ASTRA_ENGINE;
-  const STORAGE_KEY = 'astra-public-v1'; // Garder la clé pour migrer les journaux de la v0.4.
   const $ = id => document.getElementById(id);
   // The native Activity already reserves system-bar insets for the WebView.
   // Browsers continue using CSS safe areas, without double-padding Android.
@@ -11,7 +10,6 @@
   const pad = n => String(n).padStart(2, '0');
   const isoDay = date => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
   const detectedZone = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; } })();
-  const defaultState = () => ({profile:null, mode:'tropical', natalView:'essential', showNatalDegrees:false, natalZodiac:'tropical', natalAspectFilter:'all', houseSystem:'placidus',wheelLayout:'natal',natalZoom:1,transitDay:isoDay(new Date()),transitTime:'12:00', orb:'auto', filter:'all', appearance:'system', elementPalette:'vivid', journal:{},journalDrafts:{},calendarEvents:[]});
   const moodSymbols = ['','☹','◔','◯','◕','☺'];
   const themes = {relations:'Relations',travail:'Travail',sante:'Bien-être',creation:'Créativité',repos:'Repos',autre:'Autre'};
   const planets = E.BODY_FR;
@@ -41,68 +39,13 @@
   const filtersMap = {all:'Tous',exact:'Aspects exacts',slow:'Transits lents',fast:'Transits rapides',moon:'Phases lunaires',station:'Stations'};
   const slowPlanets = new Set(['Jupiter','Saturn','Uranus','Neptune','Pluto']);
 
-  function sanitizeJournal(raw) {
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
-    const journal = Object.create(null);
-    for (const [date, entry] of Object.entries(raw).slice(0, 5000)) {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
-      const mood = Number(entry.mood);
-      if (!Number.isInteger(mood) || mood < 1 || mood > 5) continue;
-      const energy = entry.energy == null ? null : Number(entry.energy);
-      journal[date] = {
-        mood,
-        energy: Number.isInteger(energy) && energy >= 1 && energy <= 5 ? energy : null,
-        tags: Array.isArray(entry.tags) ? [...new Set(entry.tags.filter(t => Object.hasOwn(themes, t)))].slice(0, 6) : [],
-        note: String(entry.note || '').slice(0, 10000),
-        updatedAt: typeof entry.updatedAt === 'string' ? entry.updatedAt : ''
-      };
-    }
-    return journal;
-  }
-  // Personal events share the existing local backup. End dates are inclusive.
-  const calendarColors=['blue','purple','green','orange','rose','slate'];
-  function sanitizeCalendarEvents(raw){
-    if(!Array.isArray(raw))return [];
-    const seen=new Set(),items=[];
-    for(const value of raw.slice(0,2000)){
-      if(!value||typeof value!=='object'||Array.isArray(value))continue;
-      const id=String(value.id||'');
-      if(!/^[a-zA-Z0-9_-]{1,90}$/.test(id)||seen.has(id))continue;
-      const title=String(value.title||'').trim().slice(0,120);
-      const start=String(value.start||''),end=String(value.end||'');
-      if(!title||!validRouteDay(start)||!validRouteDay(end)||end<start)continue;
-      const allDay=value.allDay!==false;
-      const startTime=typeof value.startTime==='string'?value.startTime:'09:00';
-      const endTime=typeof value.endTime==='string'?value.endTime:'10:00';
-      if(!allDay&&(!/^([01]\d|2[0-3]):[0-5]\d$/.test(startTime)||
-        !/^([01]\d|2[0-3]):[0-5]\d$/.test(endTime)||
-        (start===end&&endTime<=startTime)))continue;
-      seen.add(id);
-      items.push({id,title,start,end,allDay,
-        startTime:allDay?'':startTime,endTime:allDay?'':endTime,
-        color:calendarColors.includes(value.color)?value.color:'blue',
-        note:String(value.note||'').slice(0,3000)});
-    }
-    return items;
-  }
-  function cleanState(raw) {
-    const base = defaultState();
-    if (!raw || typeof raw !== 'object') return base;
-    const mode = ['tropical','sidereal'].includes(raw.mode) ? raw.mode : base.mode;
-    let profile = null;
-    if (raw.profile && E) {
-      try { E.validateProfile(raw.profile); profile = raw.profile; } catch { /* Les dates invalides ne doivent pas bloquer l'appli. */ }
-    }
-    return {profile,mode,showNatalDegrees:raw.showNatalDegrees===true,natalView:['essential','complete'].includes(raw.natalView)?raw.natalView:'essential',natalZodiac:['tropical','sidereal'].includes(raw.natalZodiac)?raw.natalZodiac:'tropical',natalAspectFilter:['all','Conjonction','Sextile','Carré','Trigone','Opposition'].includes(raw.natalAspectFilter)?raw.natalAspectFilter:'all',
-      houseSystem:['placidus','equal','whole'].includes(raw.houseSystem)?raw.houseSystem:'placidus',
-      wheelLayout:['natal','double'].includes(raw.wheelLayout)?raw.wheelLayout:'natal',
-      natalZoom:[1,1.25,1.5,1.75,2].includes(raw.natalZoom)?raw.natalZoom:1,
-      transitDay:typeof raw.transitDay==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(raw.transitDay)?raw.transitDay:isoDay(new Date()),
-      transitTime:typeof raw.transitTime==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(raw.transitTime)?raw.transitTime:'12:00',orb:'auto',
-      filter:Object.hasOwn(filtersMap,raw.filter)?raw.filter:'all',appearance:['system','light','dark'].includes(raw.appearance)?raw.appearance:'system',elementPalette:['classic','vivid'].includes(raw.elementPalette)?raw.elementPalette:'vivid',journal:sanitizeJournal(raw.journal),journalDrafts:sanitizeJournal(raw.journalDrafts),calendarEvents:sanitizeCalendarEvents(raw.calendarEvents)};
-  }
-  function loadState() { try { return cleanState(JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}')); } catch { return defaultState(); } }
-  let state = loadState();
+  const localState = createAstraLocalState({
+    today: () => isoDay(new Date()),
+    validateProfile: profile => E.validateProfile(profile),
+    validRouteDay, themes, filtersMap
+  });
+  const {calendarColors} = localState;
+  let state = localState.load();
   // Theme preference is a user setting; the resolved theme follows OS changes.
   const colorSchemeQuery=window.matchMedia?.('(prefers-color-scheme: dark)');
   function applyAppearance(){
@@ -445,7 +388,27 @@
   const cache = new Map();
   const natalCache = new Map(); // Four immutable natal charts at most.
   let renderedEvents = [];
-  const persist = () => localStorage.setItem(STORAGE_KEY,JSON.stringify(state));
+  const persist = () => localState.save(state);
+
+  // Neither import nor reset may leave UI state from the previous profile.
+  function replaceLocalState(nextState) {
+    state = nextState;
+    applyAppearance();
+    applyElementPalette();
+    diagnosticsEnabled = false;
+    performanceSamples.clear();
+    cache.clear();
+    natalCache.clear();
+    pendingMonthKey = null;
+    routeScrollPositions.clear();
+    pendingRouteScroll = null;
+    journalDraft = null;
+    personalDrafts.clear();
+    birthDraft = null;
+    placeSearch = {options:[],selected:null,loading:false,error:'',needFold:false,requestId:placeSearch.requestId+1,open:false,active:-1};
+    openDetail = null;
+  }
+
   const show = msg => { const t=$('toast');t.textContent=msg;t.hidden=false;setTimeout(()=>t.hidden=true,3500); };
   const dateTime = iso => new Intl.DateTimeFormat('fr-FR',{dateStyle:'short',timeStyle:'short',timeZone:state.profile?.timezone || detectedZone}).format(new Date(iso));
   const formatMoment=(iso,zone=detectedZone)=>new Intl.DateTimeFormat('fr-FR',
@@ -2538,9 +2501,12 @@
     if(a.tag){captureDraft();const index=journalDraft.tags.indexOf(a.tag);if(index<0)journalDraft.tags.push(a.tag);else journalDraft.tags.splice(index,1);persistJournalDraft();render();return;}
     if(a.save){captureDraft();state.journal[selected]={mood:journalDraft.mood,energy:journalDraft.energy,tags:[...journalDraft.tags],note:journalDraft.note.trim(),updatedAt:new Date().toISOString()};delete state.journalDrafts[selected];journalDraft=null;persist();show('Journal enregistré');render();return;}
     if(a['deleteNote'] && confirm('Supprimer cette journée du journal ?')){delete state.journal[selected];delete state.journalDrafts[selected];persist();journalDraft=null;render();show('Note supprimée');return;}
-    if(a.export){const data={format:'astra-public-v1',exportedAt:new Date().toISOString(),...state};const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='ASTRA-sauvegarde.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1500);return;}
+    if(a.export){const blob=new Blob([localState.exportBackup(state)],{type:'application/json'});const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='ASTRA-sauvegarde.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1500);return;}
     if(a.import){$('importFile')?.click();return;}
-    if(a.clear&&confirm('Effacer le thème natal, les notes locales et les brouillons ?')){localStorage.removeItem(STORAGE_KEY);state=defaultState();applyAppearance();applyElementPalette();diagnosticsEnabled=false;performanceSamples.clear();cache.clear();natalCache.clear();pendingMonthKey=null;routeScrollPositions.clear();pendingRouteScroll=null;journalDraft=null;personalDrafts.clear();birthDraft=null;placeSearch={options:[],selected:null,loading:false,error:'',needFold:false,requestId:placeSearch.requestId+1,open:false,active:-1};openDetail=null;refresh();updateGlobalSettings('[data-clear]');show('Données supprimées');}
+    if(a.clear&&confirm('Effacer le thème natal, les notes locales et les brouillons ?')){
+      replaceLocalState(localState.clear());
+      refresh();updateGlobalSettings('[data-clear]');show('Données supprimées');
+    }
   });
   $('app').addEventListener('cancel',event=>{
     if(event.target.id==='personalEventDialog'){
@@ -2678,10 +2644,10 @@
     if(event.target.id==='importFile'&&event.target.files?.[0]){
       try {
         const file=event.target.files[0];if(file.size>2000000)throw Error('Sauvegarde trop volumineuse');
-        const backup=JSON.parse(await file.text());if(backup.format!=='astra-public-v1')throw Error('Format non reconnu');
-        if(backup.profile)E.validateProfile(backup.profile);
+        const backup = localState.importBackup(await file.text());
         if(!confirm('Remplacer les données locales et les brouillons par la sauvegarde ?'))return;
-        state=cleanState(backup);applyAppearance();applyElementPalette();diagnosticsEnabled=false;performanceSamples.clear();journalDraft=null;personalDrafts.clear();birthDraft=null;placeSearch={options:[],selected:null,loading:false,error:'',needFold:false,requestId:placeSearch.requestId+1,open:false,active:-1};openDetail=null;cache.clear();natalCache.clear();pendingMonthKey=null;routeScrollPositions.clear();pendingRouteScroll=null;persist();refresh();updateGlobalSettings('[data-import]');show('Sauvegarde importée');
+        replaceLocalState(backup);
+        persist();refresh();updateGlobalSettings('[data-import]');show('Sauvegarde importée');
       } catch(err){show('Import impossible : '+(err?.message||'Erreur'));}
     }
   });

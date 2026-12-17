@@ -69,6 +69,7 @@ def setup_page(browser,theme):
     html=(ROOT/'index.html').read_text()
     for tag in ('<script src="runtime.bundle.js"></script><script src="app.js" defer></script>',
                 '<link rel="stylesheet" href="astra.bundle.css">',
+                '<script src="local-state.js" defer></script>',
                 '<script src="theme-bootstrap.js"></script>'):
         html=html.replace(tag,'')
     page.set_content(html)
@@ -79,6 +80,7 @@ def setup_page(browser,theme):
         profile:{date:'1994-05-12',time:'18:40',timeKnown:true,timezone:'Europe/Paris',
         latitude:48.8534,longitude:2.3488,place:{name:'Paris',label:'Paris · France',latitude:48.8534,longitude:2.3488,timezone:'Europe/Paris'}}
     }))""",theme)
+    page.add_script_tag(content=(ROOT/'local-state.js').read_text())
     page.add_script_tag(content=(ROOT/'app.js').read_text())
     page.add_script_tag(path=str(REPO/'node_modules/axe-core/axe.min.js'))
     return context,page,errors

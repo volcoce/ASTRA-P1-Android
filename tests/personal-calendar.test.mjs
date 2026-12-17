@@ -3,6 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 
+import vm from 'node:vm';
+const localState=readFileSync(new URL('../app/src/main/assets/local-state.js',import.meta.url),'utf8');
 const app=readFileSync(new URL('../app/src/main/assets/app.js',import.meta.url),'utf8');
 const css=readFileSync(new URL('../app/src/main/assets/personal-calendar.css',import.meta.url),'utf8');
 const html=readFileSync(new URL('../app/src/main/assets/index.html',import.meta.url),'utf8');
@@ -89,19 +91,17 @@ test('personal calendar: a timed appointment is represented inside its date cell
 });
 
 test('personal calendar: sanitize imported data, inclusive end dates and invalid inputs',()=>{
-  const from=app.indexOf('  const calendarColors=');
-  const until=app.indexOf('  function cleanState(raw) {',from);
-  assert.ok(from>0&&until>from);
   const validRouteDay=d=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&
     !Number.isNaN(Date.parse(d+'T12:00:00Z')) &&
     new Date(d+'T12:00:00Z').toISOString().slice(0,10)===d;
-  const sanitize=new Function('input','validRouteDay',app.slice(from,until)+'\nreturn sanitizeCalendarEvents(input);');
-  const list=sanitize([fixture,fixture,{...fixture,id:'invalid',end:'2026-11-20'},
+  const createState = vm.runInNewContext(localState+'\ncreateAstraLocalState');
+  const storage = createState({validRouteDay, today:()=>'2026-11-24', filtersMap:{}});
+  const list=storage.importBackup(JSON.stringify({format:'astra-public-v1',calendarEvents:[fixture,fixture,{...fixture,id:'invalid',end:'2026-11-20'},
     {...fixture,id:'timed',allDay:false,start:'2026-11-24',end:'2026-11-24',
       startTime:'15:00',endTime:'14:00'},
     {...fixture,id:'good',allDay:false,start:'2026-11-24',end:'2026-11-25',
       startTime:'15:00',endTime:'14:00'},
-    {...fixture,id:'unsafe',color:'not-approved',title:'<b>Nom</b>'}],validRouteDay);
+    {...fixture,id:'unsafe',color:'not-approved',title:'<b>Nom</b>'}]})).calendarEvents;
   assert.equal(list.length,3);
   assert.equal(list[1].allDay,false);
   assert.equal(list[1].end,'2026-11-25');
@@ -163,6 +163,6 @@ test('personal calendar: resources and interaction contracts are wired',()=>{
   assert.match(readFileSync(new URL('../app/src/main/assets/astra-components.css',import.meta.url),'utf8'),/\.astra-personal-dialog::backdrop/);
   assert.match(app,/if\(event\.target\.id==='personalEventForm'\)/);
   assert.match(app,/if\(a\.personalDelete\)/);
-  assert.match(app,/calendarEvents:sanitizeCalendarEvents\(raw\.calendarEvents\)/);
+  assert.match(localState,/calendarEvents:sanitizeCalendarEvents\(raw\.calendarEvents\)/);
   assert.match(app,/persist\(\);personalEditor=null;calendarSheet=false/);
 });

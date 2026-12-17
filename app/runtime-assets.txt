@@ -3,5 +3,6 @@ app.js
 astra.bundle.css
 icon.svg
 index.html
+local-state.js
 runtime.bundle.js
 theme-bootstrap.js
