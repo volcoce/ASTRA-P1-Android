@@ -113,3 +113,5 @@ To install an existing APK, see [Android preview](../README.md#android-preview).
 ### Encrypted storage adapter tests
 
 The Android JVM test gate also exercises `EncryptedStateVaultTest`: authenticated encryption with synthetic bytes and injected write/read/cleanup/key failures. The platform adapter uses Android Keystore and AtomicFile but is not yet activated. JVM fixtures do not certify Android Keystore, filesystem crash recovery, backup exclusion or the live WebView migration. Follow the [security audit activation gate](android-security-audit.md#encrypted-storage-implementation--inactive-platform-adapter); never use real user data in these tests.
+
+The staged transport adds `NativeStorageProtocolTest` to the Android JVM gate and native client tests to `tests/local-state.test.mjs` (run `node --test tests/local-state.test.mjs`). Actual WebView/Keystore integration is not certified by these tests; the live adapter remains disabled.

@@ -124,3 +124,77 @@ const createAstraLocalState = ({today, validateProfile, validRouteDay, themes, f
 
   return {calendarColors, load, save, clear, importBackup, exportBackup};
 };
+
+
+// Native transport only. Do not select it as the live writer before migration acceptance.
+const createAstraNativeStorageClient = (port, {timeoutMs=15000}={}) => {
+  if (!port || typeof port.postMessage !== 'function') throw Error('Native storage unavailable');
+  const maxBytes=16*1024*1024;
+  const revisionPattern=/^(?:-|[0-9a-f]{64})$/;
+  let pending=null, failed=false;
+  const finish=(error,result,uncertain=false)=>{
+    if(!pending)return;
+    const {resolve,reject,timer}=pending;
+    pending=null;
+    clearTimeout(timer);
+    if(uncertain)failed=true;
+    if(error)reject(Error(error));else resolve(result);
+  };
+  port.onmessage=event=>{
+    if(!pending||typeof event.data!=='string')return;
+    if(!event.data.startsWith('v1|'+pending.id+'|'))return; // Old/foreign reply.
+    const match=/^v1\|[0-9a-f]{32}\|(loaded|saved|error)\|([^|]*)\|([\s\S]*)$/.exec(event.data);
+    if(!match||event.data.length>maxBytes+128){finish('Native storage response invalid',null,true);return;}
+    const [,kind,revision,payload]=match;
+    if(kind==='error'){
+      if(!['busy','size','invalid','conflict','storage-failed'].includes(revision)||payload!==''){
+        finish('Native storage response invalid',null,true);return;
+      }
+      finish('Native storage '+revision,null,revision==='storage-failed');return;
+    }
+    if(!revisionPattern.test(revision)){finish('Native storage revision invalid',null,true);return;}
+    if(pending.op==='load'&&kind==='loaded'){
+      if(revision==='-'&&payload===''){finish(null,{revision:null,raw:null});return;}
+      try{
+        const value=JSON.parse(payload);
+        if(revision==='-'||!value||typeof value!=='object'||Array.isArray(value)||
+            new TextEncoder().encode(payload).length>maxBytes)throw Error();
+        finish(null,{revision,raw:payload});
+      }catch{finish('Native storage snapshot invalid',null,true);}
+      return;
+    }
+    if(pending.op==='replace'&&kind==='saved'&&revision!=='-'&&payload===''){
+      finish(null,{revision});return;
+    }
+    finish('Native storage response invalid',null,true);
+  };
+  function request(op, suffix=''){
+    if(failed)return Promise.reject(Error('Native storage recovery or reload required'));
+    if(pending)return Promise.reject(Error('Native storage busy'));
+    return new Promise((resolve,reject)=>{
+      const id=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+      const timer=setTimeout(()=>finish('Native storage outcome unknown',null,true),timeoutMs);
+      pending={id,op,resolve,reject,timer};
+      try{port.postMessage('v1|'+id+'|'+op+suffix);}
+      catch{finish('Native storage outcome unknown',null,true);}
+    });
+  }
+  return {
+    load:()=>request('load'),
+    replace:(expected,raw)=>{
+      if(expected!==null&&(typeof expected!=='string'||!/^[0-9a-f]{64}$/.test(expected)))
+        return Promise.reject(Error('Invalid native storage revision'));
+      try{
+        const value=JSON.parse(raw);
+        if(typeof raw!=='string'||!value||typeof value!=='object'||Array.isArray(value)||
+           new TextEncoder().encode(raw).length>maxBytes)throw Error();
+      }catch{return Promise.reject(Error('Invalid native storage snapshot'));}
+      return request('replace','|'+(expected??'-')+'|'+raw);
+    },
+    close:()=>{
+      failed=true;
+      port.onmessage=null;
+      finish('Native storage closed',null,true);
+    }
+  };
+};

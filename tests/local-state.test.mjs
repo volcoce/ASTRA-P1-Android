@@ -118,3 +118,77 @@ test('legacy drafts without a timestamp normalize once and survive another round
   assert.deepEqual(store.importBackup(legacy), loaded);
   assert.equal(JSON.stringify(store.importBackup(store.exportBackup(loaded))), JSON.stringify(loaded));
 });
+
+
+function nativeFixture(timeoutMs=1000){
+  let counter=0;
+  const port={sent:[],onmessage:null,postMessage(message){this.sent.push(message);}};
+  const create=vm.runInNewContext(script+'\ncreateAstraNativeStorageClient',{
+    TextEncoder,Uint8Array,setTimeout,clearTimeout,crypto:{getRandomValues:a=>{a.fill(++counter);return a;}}
+  });
+  const client=create(port,{timeoutMs});
+  const reply=(kind,revision,payload='',index=port.sent.length-1)=>{
+    const id=port.sent[index].split('|')[1];
+    port.onmessage({data:'v1|'+id+'|'+kind+'|'+revision+'|'+payload});
+  };
+  return {port,client,reply};
+}
+
+test('native transport preserves exact raw snapshots and revision acknowledgements',async()=>{
+  const {client,port,reply}=nativeFixture();
+  const raw='{"note":"étoile|fixture"}',rev='a'.repeat(64);
+  const initial=client.load();
+  reply('loaded','-');
+  assert.equal((await initial).raw,null);
+  const save=client.replace(null,raw);
+  assert.ok(port.sent[1].endsWith('|replace|-|'+raw));
+  reply('saved',rev);
+  assert.equal((await save).revision,rev);
+  const load=client.load();
+  reply('loaded',rev,raw);
+  assert.equal((await load).raw,raw);
+  client.close();
+});
+
+test('native client rejects concurrent writes and ignores stale replies',async()=>{
+  const {client,reply}=nativeFixture();
+  const first=client.load();
+  await assert.rejects(client.replace(null,'{}'),/busy/);
+  reply('loaded','-');
+  await first;
+  const second=client.replace(null,'{}');
+  reply('loaded','-','',0);
+  reply('saved','b'.repeat(64));
+  assert.equal((await second).revision,'b'.repeat(64));
+  client.close();
+});
+
+test('native failure and timeout never turn into defaults or retry writes',async()=>{
+  const {client,port,reply}=nativeFixture();
+  const first=client.load();
+  reply('error','storage-failed');
+  await assert.rejects(first,/storage-failed/);
+  await assert.rejects(client.replace(null,'{}'),/recovery/);
+  assert.equal(port.sent.length,1);
+  client.close();
+  const timed=nativeFixture(5);
+  await assert.rejects(timed.client.replace(null,'{}'),/outcome unknown/);
+  await assert.rejects(timed.client.load(),/recovery/);
+  assert.equal(timed.port.sent.length,1);
+  timed.client.close();
+});
+
+test('native conflict, malformed reply and invalid payload cannot be treated as saved',async()=>{
+  const {client,port,reply}=nativeFixture();
+  await assert.rejects(client.replace('bad','{}'),/revision/);
+  await assert.rejects(client.replace(null,'[]'),/snapshot/);
+  assert.equal(port.sent.length,0);
+  const save=client.replace(null,'{}');
+  reply('error','conflict');
+  await assert.rejects(save,/conflict/);
+  const load=client.load();
+  reply('loaded','a'.repeat(64),'not JSON');
+  await assert.rejects(load,/snapshot invalid/);
+  await assert.rejects(client.load(),/recovery/);
+  client.close();
+});

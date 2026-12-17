@@ -40,6 +40,9 @@ public final class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
     private static final String ORIGIN = "https://" + HOST;
     private static final String BASE = ORIGIN + "/assets/";
+    // Do not expose a second persistence writer before migration acceptance.
+    private static final boolean ENCRYPTED_STORAGE_ENABLED = false;
+    private NativeStorageChannel storageChannel;
     private WebView webView;
     private FrameLayout root;
     // Raw physical pixels from Android, converted to CSS pixels for the WebView.
@@ -226,6 +229,9 @@ public final class MainActivity extends Activity {
         });
 
         installNativeUiBridge();
+        if (ENCRYPTED_STORAGE_ENABLED) {
+            storageChannel = NativeStorageChannel.install(this, webView, ORIGIN, HOST, BASE + "index.html");
+        }
         root.addView(webView, new FrameLayout.LayoutParams(-1, -1));
         setContentView(root);
         root.requestApplyInsets();
@@ -256,8 +262,15 @@ public final class MainActivity extends Activity {
                 .build();
         webView.setWebViewClient(new WebViewClient() {
             @Override
+            public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                if (storageChannel != null) storageChannel.pageStarted();
+                super.onPageStarted(view, url, favicon);
+            }
+
+            @Override
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
+                if (storageChannel != null) storageChannel.pageFinished(url);
                 if ((BASE + "index.html").equals(url)) {
                     publishedSafeArea = null;
                     publishSafeArea();
@@ -323,6 +336,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (storageChannel != null) { storageChannel.close(); storageChannel = null; }
         if (webView != null) {
             webView.destroy();
             webView = null;
