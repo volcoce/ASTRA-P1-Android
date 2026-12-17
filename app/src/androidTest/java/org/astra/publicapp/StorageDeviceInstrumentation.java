@@ -37,6 +37,8 @@ public final class StorageDeviceInstrumentation extends Instrumentation {
     private static final byte[] NEXT = "{\"profile\":null,\"journal\":{},\"journalDrafts\":{},\"calendarEvents\":[]}".getBytes(StandardCharsets.UTF_8);
 
     private String phase;
+    // Only fixed classifications of synthetic fixture state, never data bytes.
+    private String observation = "";
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
         phase = args == null ? null : args.getString("storagePhase");
@@ -50,7 +52,7 @@ public final class StorageDeviceInstrumentation extends Instrumentation {
             check(TEST_PACKAGE.equals(context.getPackageName()), "isolated package required");
             if (phase != null) {
                 runCrashPhase(context, phase);
-                result.putString("stream","\nASTRA_STORAGE_DEVICE_PASS\n");
+                result.putString("stream","\n"+observation+"ASTRA_STORAGE_DEVICE_PASS\n");
                 finish(Activity.RESULT_OK,result);
                 return;
             }
@@ -118,7 +120,7 @@ public final class StorageDeviceInstrumentation extends Instrumentation {
             result.putString("stream","\nASTRA_STORAGE_DEVICE_PASS\n");
             finish(Activity.RESULT_OK,result);
         } catch(Throwable error) {
-            result.putString("stream","\nASTRA_STORAGE_DEVICE_FAIL: "+error.getClass().getSimpleName()
+            result.putString("stream","\n"+observation+"ASTRA_STORAGE_DEVICE_FAIL: "+error.getClass().getSimpleName()
                     +(error instanceof AssertionError ? ": "+error.getMessage() : "")+"\n");
             finish(Activity.RESULT_CANCELED,result);
         }
@@ -202,7 +204,9 @@ public final class StorageDeviceInstrumentation extends Instrumentation {
             }
             case "during-write": {
                 check(Arrays.equals(ORIGINAL,storage.load()),"cleanup survived death");
-                check(JSONObject.NULL.equals(legacyValue(context,false)),"no legacy resurrection");
+                Object legacy=legacyValue(context,false);
+                observation="ASTRA_STORAGE_OBSERVATION: baseline post-cleanup legacy="+classifyLegacy(legacy)+"\n";
+                check(JSONObject.NULL.equals(legacy),"no legacy resurrection");
                 // Exercise Android AtomicFile itself: a partial replacement is
                 // deliberately left open, not finished, when the process dies.
                 FileOutputStream partial=new AtomicFile(base).startWrite();
@@ -262,8 +266,12 @@ public final class StorageDeviceInstrumentation extends Instrumentation {
             // The independently completed seed run has already exited. Prove
             // that the marker and cleanup survived before deleting the key.
             check(Arrays.equals(ORIGINAL,storage.load()),"intact authenticated ciphertext before key deletion");
-            check(JSONObject.NULL.equals(legacyValue(context,false)),"durable legacy cleanup before key deletion");
-            check("1".equals(webStorageValue(context,false,"astra-native-storage-v1")),"durable ownership marker before key deletion");
+            Object legacy=legacyValue(context,false);
+            Object marker=webStorageValue(context,false,"astra-native-storage-v1");
+            observation="ASTRA_STORAGE_OBSERVATION: pre-key-loss legacy="+classifyLegacy(legacy)
+                    +" marker="+classifyMarker(marker)+"\n";
+            check(JSONObject.NULL.equals(legacy),"durable legacy cleanup before key deletion");
+            check("1".equals(marker),"durable ownership marker before key deletion");
             rememberHash(context,base);
             keys.load(null);
             check(keys.containsAlias(ALIAS) && keys.getKey(ALIAS,null).getEncoded()==null,"real non-exportable key");
@@ -375,11 +383,31 @@ public final class StorageDeviceInstrumentation extends Instrumentation {
         check(step.matches("recover-boundary-(native-commit|readback|marker|cleanup)"),"unknown recovery phase");
         check(Arrays.equals(ORIGINAL,storage.load()),"exact surviving authenticated migration bytes");
         checkHash(context,base);
+        if(step.equals("recover-boundary-cleanup")) {
+            Object legacy=legacyValue(context,false);
+            Object marker=webStorageValue(context,false,"astra-native-storage-v1");
+            observation="ASTRA_STORAGE_OBSERVATION: actual post-cleanup legacy="+classifyLegacy(legacy)
+                    +" marker="+classifyMarker(marker)+"\n";
+            // Measure any residue before the actual startup retry. Neither a
+            // different legacy state nor an unexpected marker may be ignored.
+            check(JSONObject.NULL.equals(legacy)||original.equals(legacy),"unexpected divergent legacy residue");
+            check(JSONObject.NULL.equals(marker)||"1".equals(marker),"unexpected ownership marker");
+        }
         Activity activity=launch(context);
         awaitMigrated(findWebView(activity),"dark");
         check(Arrays.equals(ORIGINAL,storage.load()),"exact recovered records");
         checkHash(context,base); // No rewrite or new encrypted snapshot on retry.
         finishActivity(activity);
+    }
+
+    private static String classifyLegacy(Object observed) {
+        if (JSONObject.NULL.equals(observed)) return "absent";
+        return new String(ORIGINAL,StandardCharsets.UTF_8).equals(observed) ? "identical" : "different";
+    }
+
+    private static String classifyMarker(Object observed) {
+        if (JSONObject.NULL.equals(observed)) return "absent";
+        return "1".equals(observed) ? "present" : "unexpected";
     }
 
     private static void assertReadWriteRefused(AndroidEncryptedStorage storage) throws Exception {

@@ -75,29 +75,59 @@ recover_phase() {
     timeout 90 "$adb_bin" -s "$ANDROID_SERIAL" shell am instrument -w -r -e storagePhase "$phase" "$component" | tee "$out/$report"
     python3 scripts/check-storage-device-report.py "$out/$report"
 }
-# Fail if stale results could be mistaken for this execution.
+# Run each group in a new shell, not a conditionally invoked function:
+# Bash suppresses errexit in functions used in if/|| contexts. The child
+# must still fail immediately on its own first invalid checkpoint/report.
+if [[ "${1:-}" == --case ]]; then
+    test "$#" -eq 2
+    case "$2" in
+      baseline)
+        reset_fixture baseline
+        for phase in before-migration after-commit after-cleanup during-write after-save; do
+            interrupt_at "$phase" checkpoints.txt
+        done
+        recover_phase recover recovery.txt
+        test "$(wc -l < "$out/checkpoints.txt")" -eq 5
+        echo 'PASS: five forced process stops and authenticated recovery'
+        ;;
+      boundary-first-write|boundary-native-commit|boundary-readback|boundary-marker|boundary-cleanup|key-loss)
+        phase="$2"
+        reset_fixture "$phase"
+        if [[ "$phase" == key-loss ]]; then
+            recover_phase key-loss-seed key-loss.seed.txt
+            adb_device shell am force-stop "$target"
+        fi
+        interrupt_at "$phase" boundary-checkpoints.txt
+        recover_phase "recover-$phase" "$phase.recovery.txt"
+        echo "PASS: $phase independent recovery verification"
+        ;;
+      *) echo 'Unknown storage test group' >&2; exit 2 ;;
+    esac
+    exit 0
+fi
+test "$#" -eq 0
+
+# Refuse stale ledgers. A failure remains a failed gate, but must not prevent
+# the independent, fresh synthetic fixtures from yielding their own evidence.
 test ! -e "$out/checkpoints.txt"
 test ! -e "$out/boundary-checkpoints.txt"
-reset_fixture baseline
-for phase in before-migration after-commit after-cleanup during-write after-save; do
-    interrupt_at "$phase" checkpoints.txt
-done
-recover_phase recover recovery.txt
-test "$(wc -l < "$out/checkpoints.txt")" -eq 5
-echo 'PASS: five forced process stops and authenticated recovery'
-
-# Independent migrations at real native and WebView boundaries, plus intact
-# ciphertext with a deliberately deleted real Keystore key. Reset only this
-# CI-only disposable package between cases to avoid state overlap.
-for phase in boundary-first-write boundary-native-commit boundary-readback boundary-marker boundary-cleanup key-loss; do
-    reset_fixture "$phase"
-    if [[ "$phase" == key-loss ]]; then
-        recover_phase key-loss-seed key-loss.seed.txt
-        adb_device shell am force-stop "$target"
+test ! -e "$out/case-results.txt"
+failed=0
+for group in baseline boundary-first-write boundary-native-commit boundary-readback boundary-marker boundary-cleanup key-loss; do
+    echo "GROUP $group"
+    if bash scripts/check-storage-process-death.sh --case "$group"; then
+        printf '%s PASS\n' "$group" | tee -a "$out/case-results.txt"
+    else
+        status=$?
+        printf '%s FAIL exit=%s\n' "$group" "$status" | tee -a "$out/case-results.txt"
+        failed=1
     fi
-    interrupt_at "$phase" boundary-checkpoints.txt
-    recover_phase "recover-$phase" "$phase.recovery.txt"
-    echo "PASS: $phase independent recovery verification"
 done
+test "$(wc -l < "$out/case-results.txt")" -eq 7
+if [[ "$failed" -ne 0 ]]; then
+    echo 'FAIL: one or more independent storage groups failed' >&2
+    exit 1
+fi
+test "$(wc -l < "$out/checkpoints.txt")" -eq 5
 test "$(wc -l < "$out/boundary-checkpoints.txt")" -eq 6
 echo 'PASS: five actual migration boundaries and intact-ciphertext key-loss checks'

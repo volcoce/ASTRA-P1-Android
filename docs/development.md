@@ -134,3 +134,5 @@ The CI-only process-death harness retains its original five stops and then runs 
 The build also checks DEX marker presence only in the isolated APK and absence from the ordinary Preview and unsigned release; all three must package an uninstrumented local-state.js.
 
 For key loss, the synthetic migration seed completes in a separate process, which is stopped before key deletion. Read-only WebView probes must confirm durable legacy cleanup and ownership before the deletion; the final restart uses separate recovery UI and marker assertions, and any timeout logs only boolean state diagnostics.
+
+The host now executes baseline and each independent new scenario in a separate fail-fast shell and records one PASS/FAIL per group in case-results.txt. A failed baseline does not suppress independent coverage; every group must pass for CI success. The original no-resurrection assertion remains strict. The new synthetic observations are limited to absent/identical/different legacy data and ownership-marker presence, not plaintext. #1077 demonstrated a cleanup durability gap; do not activate encryption from a later green run alone.
