@@ -123,3 +123,5 @@ After the normal SDK, assets and signing setup, run `bash scripts/validate.sh an
 The Android CI job now also runs `bash scripts/validate.sh android-storage-emulator` on a fresh GitHub-hosted Android 35 KVM emulator; it retains `ASTRA-encrypted-storage-device` evidence. This stage requires the hosted CI environment and cannot target a connected physical phone. Local `android-storage-device` still requires an explicitly selected fresh test device. Until the run succeeds, Android execution remains unverified.
 
 The first emulator run on `a0d9388` failed before instrumentation because `adb` was absent from PATH despite the SDK installation. The validation script now checks and uses the SDK's explicit `platform-tools/adb` executable; a passing device report is still mandatory.
+
+The storage device stage invokes `am instrument -w -r` and validates both the unique success marker and the exact Android final result code via `scripts/check-storage-device-report.py`. Its synthetic report fixtures run when compiling the isolated test package.

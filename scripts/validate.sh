@@ -171,6 +171,7 @@ case "$stage" in
       app/build/reports/security/release-manifest.json
     ;;
   android-storage-test-build)
+    python3 tests/test_storage_device_report.py
     gradle --no-daemon -PastraEncryptedStorageTest=true :app:assembleDebug :app:assembleDebugAndroidTest
     ;;
   android-storage-emulator)
@@ -233,9 +234,9 @@ case "$stage" in
     "$adb_bin" -s "$ANDROID_SERIAL" install "$app_apk"
     "$adb_bin" -s "$ANDROID_SERIAL" install "$test_apk"
     report=app/build/storage-test/device-report.txt
-    "$adb_bin" -s "$ANDROID_SERIAL" shell am instrument -w "$target.test/org.astra.publicapp.StorageDeviceInstrumentation" | tee "$report"
-    grep -q '^ASTRA_STORAGE_DEVICE_PASS' "$report"
-    grep -q 'INSTRUMENTATION_CODE: -1' "$report"
+    # Raw output exposes the Activity result code hidden by the default stream reporter.
+    "$adb_bin" -s "$ANDROID_SERIAL" shell am instrument -w -r "$target.test/org.astra.publicapp.StorageDeviceInstrumentation" | tee "$report"
+    python3 scripts/check-storage-device-report.py "$report"
     ;;
   android-supply-chain)
     : "${ANDROID_HOME:?Set ANDROID_HOME to the Android SDK directory}"
