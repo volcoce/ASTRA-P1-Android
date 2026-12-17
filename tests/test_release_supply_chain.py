@@ -53,6 +53,22 @@ class SupplyChainTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             signature['check_output'](OUTPUT + 'Signer #2 certificate SHA-256 digest: ' + OTHER + '\n', CERT)
 
+    def test_scheme_specific_signer_format(self):
+        modern = OUTPUT.replace('Signer #1 certificate', 'V2 Signer: certificate')
+        self.assertEqual(signature['check_output'](modern, CERT, OTHER), CERT)
+        both = modern + 'V3.0 Signer: certificate SHA-256 digest: ' + CERT + '\n'
+        self.assertEqual(signature['check_output'](both, CERT, OTHER), CERT)
+        with self.assertRaises(ValueError):
+            signature['check_output'](both.replace('V3.0 Signer: certificate SHA-256 digest: ' + CERT,
+                                                   'V3.0 Signer: certificate SHA-256 digest: ' + OTHER),
+                                      CERT)
+        with self.assertRaises(ValueError):
+            signature['check_output'](modern + 'V2 Signer #2: certificate SHA-256 digest: ' + CERT, CERT)
+
+    def test_unknown_signer_label_rejected(self):
+        with self.assertRaises(ValueError):
+            signature['check_output'](OUTPUT + 'Unknown Signer: certificate SHA-256 digest: ' + CERT, CERT)
+
     def test_signature_requires_v2(self):
         with self.assertRaises(ValueError):
             signature['check_output'](OUTPUT.replace(': true', ': false'), CERT)
