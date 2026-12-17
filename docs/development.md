@@ -108,3 +108,8 @@ Production signing is not performed by CI. For an explicitly authorized producti
 Gradle synchronizes the manifest-listed assets into its generated build directory for all Android variants. The 16 CSS sources remain in the repository and browser development directory; Android receives only `astra.bundle.css`. The unlinked `manifest.webmanifest` is retained for browser consumers but is not part of the Android runtime. Preserve notices and icons. Re-run `npm run bundle` after source edits; do not edit the staged assets. Any new Android runtime asset requires updating the manifest.
 
 To install an existing APK, see [Android preview](../README.md#android-preview). Before public distribution, review provenance, licenses, signing, accessibility and device evidence. The repository is private and has no declared open-source license.
+
+
+### Encrypted storage adapter tests
+
+The Android JVM test gate also exercises `EncryptedStateVaultTest`: authenticated encryption with synthetic bytes and injected write/read/cleanup/key failures. The platform adapter uses Android Keystore and AtomicFile but is not yet activated. JVM fixtures do not certify Android Keystore, filesystem crash recovery, backup exclusion or the live WebView migration. Follow the [security audit activation gate](android-security-audit.md#encrypted-storage-implementation--inactive-platform-adapter); never use real user data in these tests.
