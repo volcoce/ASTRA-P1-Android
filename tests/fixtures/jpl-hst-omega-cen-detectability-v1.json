@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "recorded_utc_date": "2026-12-17",
+  "parent_head": "7c65144481504efb372ef280ce6bb1c679f8d50d",
+  "scope": {
+    "roots": [
+      "ifi402ncq",
+      "ifi401dxq",
+      "ifi403n2q",
+      "ifmh01hiq",
+      "ifmh02qiq",
+      "ifmh03qtq"
+    ],
+    "excluded_field": "LMC ifk901urq",
+    "gaia_archive_sha256": "22451716032c8aa56f40415d0952501e807715d514787382238490678de3d3ae",
+    "psf_sha256": "131e6bd5ef1eef5305761fb27de6789a201825d8fb415175694085bb3351c28a"
+  },
+  "procedure": {
+    "split": "Discard all SHA256(source_id) integer mod 3 == 0 rows before coordinate or photometry access. No reserved positions or matches, no LMC.",
+    "projection": "Use restored v1 IDC prior and zero-based pixel inverse WCS; keep only converged solutions within detector bounds; use propagated proper motion for v1-quality sources, reference epoch positions for raw training comparison, explicitly distinguish cohorts. No shift, recentering, WCS fit, offset search or source association.",
+    "quality": "Reuse v1 catalogue filter unchanged, report nonexclusive quality rejection reasons: solution type, RUWE, duplicate, covariance/propagation/guide or other. Raw projected sample includes sources failing quality; do not promote them.",
+    "photometry": "7x7 stamp at nearest integer pixel of predicted position; fixed spatial ePSF x_0,y_0, unit flux, ERR-weighted linear least squares for signed flux and constant background, no position fitting; report formal flux error from inverse normal matrix, SNR, reduced chi-square; no clipping or sky-plane correction. Full valid stamp only for strict diagnostic; second masked diagnostic uses DQ==0 finite positive ERR pixels, at least 12 and full rank, never admits previously masked sources. Report edge failures and all DQ bit counts, saturation bits 256 and 2048.",
+    "confusion": "Nearest other raw training source at reference-epoch projected pixel positions (exclude identical ID) and nearest image-only local peak distance; local peak list from v1 smoothed 8-sigma peak rule before DQ/shape cuts, no source matching or centroid movement. Report count within 3 px and 7 px of target, and v1 detection proximity <= 0.5 arcsec converted via 0.03962 arcsec/px only as diagnostic. No use of reserved catalogue coordinates; image peaks anonymous.",
+    "summary": "Report raw and quality cohorts separately by chip/exposure, edge/DQ/saturation/nonfinite counts, strict and masked flux/SNR bins (<0,0–3,3–5,5–8,>=8), magnitude bins (<16,16–18,18–20,>=20,unknown), confusion bins (<3,3–7,>=7 px), and image detection proximity. Report overlap, not causal attribution or true counterpart identity; no new gates. Same-source cross-exposure counts are not independent."
+  },
+  "constants": {
+    "stamp_radius_px": 3,
+    "masked_min_pixels": 12,
+    "saturation_bits": [
+      256,
+      2048
+    ],
+    "snr_bins": [
+      0,
+      3,
+      5,
+      8
+    ],
+    "mag_bins": [
+      16,
+      18,
+      20
+    ],
+    "confusion_px": [
+      3,
+      7
+    ],
+    "diagnostic_proximity_px": 12.619888944977284
+  },
+  "limits": "Formal ERR SNR ignores correlated errors, blends, mismatched focus and centroid uncertainty; fixed-position nondetection may be caused by nominal pointing offsets or misidentification. Neither positive SNR nor nearby peak establishes source identity. Preserve v1/v2 and all admission thresholds.",
+  "references": [
+    "https://hst-docs.stsci.edu/wfc3dhb/chapter-2-wfc3-data-structure/2-2-wfc3-file-structure",
+    "https://photutils.readthedocs.io/en/2.3.0/api/photutils.psf.GriddedPSFModel.html"
+  ]
+}
