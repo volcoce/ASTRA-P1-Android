@@ -1,0 +1,66 @@
+name: JPL Omega Cen PSF Pattern
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'tests/fixtures/jpl-hst-fixed-control-v2.json'
+      - 'scripts/register-jpl-hst-fixed-control-v2.py'
+      - 'scripts/register-jpl-hst-fixed-control.py'
+      - 'scripts/verify-jpl-hst-fixed-control.py'
+      - 'scripts/reconstruct-jpl-hst-fgs.py'
+      - '.github/workflows/jpl-omega-cen-pattern.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  omega-cen-pattern:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Install research-only tools and run synthetic tests
+        run: |
+          python3 -m venv "$RUNNER_TEMP/control-venv"
+          "$RUNNER_TEMP/control-venv/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: numpy==2.2.6 scipy==1.15.3 astropy==7.1.1 pyerfa==2.0.1.5 stwcs==1.7.7 photutils==2.3.0
+          "$RUNNER_TEMP/control-venv/bin/python" scripts/register-jpl-hst-fixed-control-v2.py --self-test
+      - name: Acquire and fingerprint external PSF before reduction
+        run: |
+          mkdir -p "$RUNNER_TEMP/psf"
+          curl --fail --location --retry 2 --max-time 120 'https://www.stsci.edu/~jayander/HST1PASS/LIB/PSFs/STDPSFs/WFC3UV/STDPSF_WFC3UV_F606W.fits' -o "$RUNNER_TEMP/psf/STDPSF_WFC3UV_F606W.fits"
+          cd "$RUNNER_TEMP/psf"
+          sha256sum STDPSF_WFC3UV_F606W.fits > psf.sha256
+          cat psf.sha256
+      - name: Freeze external PSF bytes
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ASTRA-JPL-Omega-Cen-v2-PSF
+          path: ${{ runner.temp }}/psf
+          if-no-files-found: error
+          retention-days: 90
+      - name: Restore frozen MAST and Gaia archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/volcoce/Astra/actions/artifacts/17053640218/zip > "$RUNNER_TEMP/control-source.zip"
+          gh api repos/volcoce/Astra/actions/artifacts/17051569496/zip > "$RUNNER_TEMP/control-selection.zip"
+          gh api repos/volcoce/Astra/actions/artifacts/17054390545/zip > "$RUNNER_TEMP/control-gaia.zip"
+          echo '8502eaab52a12edb8562b09764746aa3fbd1e7663e4b8374a913f83062d14535  '"$RUNNER_TEMP/control-source.zip" | sha256sum --check
+          echo '2bbb545a4705453e5e7a2c05232605678a635c739067d55c899da1e1fa77c465  '"$RUNNER_TEMP/control-selection.zip" | sha256sum --check
+          echo '22451716032c8aa56f40415d0952501e807715d514787382238490678de3d3ae  '"$RUNNER_TEMP/control-gaia.zip" | sha256sum --check
+          python3 scripts/verify-jpl-hst-fixed-control.py "$RUNNER_TEMP/control-source.zip" "$RUNNER_TEMP/control-selection.zip" "$RUNNER_TEMP/fixed-control" "$RUNNER_TEMP/fixed-verification"
+      - name: Run preregistered Omega Cen experiment
+        run: |
+          "$RUNNER_TEMP/control-venv/bin/python" -u scripts/register-jpl-hst-fixed-control-v2.py "$RUNNER_TEMP/fixed-control" "$RUNNER_TEMP/control-gaia.zip" "$RUNNER_TEMP/psf/STDPSF_WFC3UV_F606W.fits" "$RUNNER_TEMP/omega-cen-v2"
+      - name: Preserve verification and all experimental results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ASTRA-JPL-Omega-Cen-v2-results
+          path: |
+            ${{ runner.temp }}/omega-cen-v2
+            ${{ runner.temp }}/fixed-verification
+          if-no-files-found: warn
+          retention-days: 90
