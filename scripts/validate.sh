@@ -19,6 +19,7 @@ Usage: bash scripts/validate.sh [all|stage] [--with-deps]
                             Rust toolchain and individual validation gates
   android-sdk, signing, android-build, android-evidence
                             Android SDK, preview key, build/lint/test, XML and APK asset gates
+  android-release-security  Build an unsigned release APK and check its manifest
   --with-deps               Install Chromium OS dependencies (Ubuntu; only
                             for all or browser-install)
 Historical B6 and physical device validation are separate protocols.
@@ -49,7 +50,7 @@ case "$stage" in
     bash scripts/validate.sh browser-install "${browser_flags[@]}"
     for part in smoke referential catalog responsive matrix visual \
       rust-toolchain rust-format rust-lint rust-tests rust-wasm rust-parity \
-      android-sdk signing android-build android-evidence; do
+      android-sdk signing android-build android-evidence android-release-security; do
       bash scripts/validate.sh "$part"
     done
     ;;
@@ -153,6 +154,17 @@ case "$stage" in
     python3 tests/test_apk_assets.py
     python3 scripts/check-apk-assets.py app/build/outputs/apk/debug/app-debug.apk \
       app/runtime-assets.txt app/src/main/assets
+    ;;
+  android-release-security)
+    : "${ANDROID_HOME:?Set ANDROID_HOME to the Android SDK directory}"
+    python3 tests/test_release_manifest.py
+    apkanalyzer="$(find "$ANDROID_HOME/cmdline-tools" -type f -path '*/bin/apkanalyzer' | sort -V | tail -n 1)"
+    test -x "$apkanalyzer"
+    # Always inspect an unsigned artifact; production signing is a separate gate.
+    env -u ASTRA_RELEASE_KEYSTORE gradle --no-daemon :app:assembleRelease
+    python3 scripts/check-release-manifest.py "$apkanalyzer" \
+      app/build/outputs/apk/release/app-release-unsigned.apk \
+      app/build/reports/security/release-manifest.json
     ;;
   *)
     usage >&2

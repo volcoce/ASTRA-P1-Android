@@ -85,9 +85,16 @@ bash scripts/validate.sh android-sdk
 bash scripts/validate.sh signing
 bash scripts/validate.sh android-build
 bash scripts/validate.sh android-evidence
+bash scripts/validate.sh android-release-security
 ```
 
 The build assembles `org.astra.publicapp.preview`, runs lint and JVM tests, then checks the XML results and APK runtime assets. The asset gate runs synthetic ZIP tests and requires the actual APK to contain exactly the files in [the Android runtime manifest](../app/runtime-assets.txt), with bytes identical to the built web inputs. Use the preview key only for local and CI tests. Never use it to sign a release.
+
+### Release manifest security baseline
+
+The Android job also runs the synthetic manifest regression suite and builds an unsigned release APK without production credentials. The SDK's `apkanalyzer manifest print` decodes the final packaged manifest (not just the source manifest). The gate checks the release package, backup and cleartext flags, data extraction rules reference, debug/test-only flags, requested and declared permissions, and exported components against the current minimal application boundary. New permissions or exported components require explicit review of this policy. The report at `app/build/reports/security/release-manifest.json` includes the APK SHA-256, observed values and pass/fail/not tested results; CI retains it as `ASTRA-release-manifest-security`. The unsigned APK is not uploaded or distributed.
+
+This is a static baseline for [#49](https://github.com/volcoce/Astra/issues/49), not a MASVS/MASTG assessment or signed release attestation. Backup domain coverage and actual device transfer, network behavior and redirects, WebView origin/frame isolation, imported data, production signing and the remaining applicable controls require separate evidence and remain untested here. Record their evidence, severity, remediation and retest during the full audit; never count a skipped check as a pass.
 
 Gradle synchronizes the manifest-listed assets into its generated build directory for all Android variants. The 16 CSS sources remain in the repository and browser development directory; Android receives only `astra.bundle.css`. The unlinked `manifest.webmanifest` is retained for browser consumers but is not part of the Android runtime. Preserve notices and icons. Re-run `npm run bundle` after source edits; do not edit the staged assets. Any new Android runtime asset requires updating the manifest.
 
