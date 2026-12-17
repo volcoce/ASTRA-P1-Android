@@ -2,6 +2,7 @@
 """P2 browser smoke tests using a synthetic astronomical engine.
 Astronomical truth is tested by runtime.test.mjs in CI, not this mock.
 """
+import json
 import os
 from datetime import date, timedelta
 from pathlib import Path
@@ -284,6 +285,7 @@ if __name__ == '__main__':
             html=(ROOT/'index.html').read_text(encoding='utf-8')
             html=html.replace('<script src="runtime.bundle.js"></script><script src="app.js" defer></script>','')
             html=html.replace('<link rel="stylesheet" href="astra.bundle.css">','')
+            html=html.replace('<script src="local-state.js" defer></script>','')
             html=html.replace('<script src="theme-bootstrap.js"></script>','')
             page.goto('about:blank')
             page.add_script_tag(content=JS)
@@ -324,6 +326,7 @@ if __name__ == '__main__':
             assert cascade['dark']['phaseFull']=='#EEC983',cascade
             assert cascade['light']['phaseNew']=='#DDD6F4',cascade
             assert cascade['dark']['phaseNew']=='#C7B9E5',cascade
+            page.add_script_tag(content=(ROOT/'local-state.js').read_text(encoding='utf-8'))
             page.add_script_tag(content=(ROOT/'app.js').read_text(encoding='utf-8'))
             # P0 design regression: verify computed font sizes and flat surfaces.
             px=lambda selector: page.locator(selector).first.evaluate(
@@ -2120,6 +2123,27 @@ if __name__ == '__main__':
             page.evaluate("document.querySelector('[data-tab=calendar]').click()")
             page.locator('.astra-calendar-board').wait_for()
             assert abs(page.evaluate('scrollY')-pos)<=1
+            # Exercise the actual v1 download, reset and import on synthetic data.
+            page.set_viewport_size({'width':393,'height':844})
+            page.locator('#settingsButton').click()
+            page.locator('[data-settings-section="data"]').click()
+            with page.expect_download() as downloaded:
+                page.locator('[data-export]').click()
+            payload=downloaded.value.path().read_bytes()
+            backup=json.loads(payload)
+            assert backup['format']=='astra-public-v1'
+            assert backup['profile']['timeKnown'] is False
+            assert backup['journal']==saved['journal']
+            page.once('dialog', lambda dialog: dialog.accept())
+            page.locator('[data-clear]').click()
+            assert page.evaluate("localStorage.getItem('astra-public-v1')") is None
+            page.once('dialog', lambda dialog: dialog.accept())
+            page.locator('#importFile').set_input_files({
+                'name':'fixture.json','mimeType':'application/json','buffer':payload})
+            page.wait_for_function("() => localStorage.getItem('astra-public-v1') !== null")
+            restored=page.evaluate("JSON.parse(localStorage.getItem('astra-public-v1'))")
+            for key in ('profile','journal','journalDrafts','calendarEvents','appearance','elementPalette'):
+                assert restored[key]==backup[key],key
             assert not errors, errors
             print('UI Android adaptive: 320–1280 px, Galaxy A15, IME, Android Back, natal and journal: OK')
     finally:

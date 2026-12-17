@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 
+const localState=readFileSync(new URL('../app/src/main/assets/local-state.js',import.meta.url),'utf8');
 const app=readFileSync(new URL('../app/src/main/assets/app.js',import.meta.url),'utf8');
 const css=readFileSync(new URL('../app/src/main/assets/theme.css',import.meta.url),'utf8');
 const tokens=readFileSync(new URL('../app/src/main/assets/astra-tokens.css',import.meta.url),'utf8');
@@ -34,10 +35,12 @@ test('P2: saved light/dark/system themes apply before the main stylesheet',()=>{
 });
 
 test('P2: theme preference is validated, saved and re-applied after import',()=>{
-  assert.match(app,/appearance:'system'/);
-  assert.match(app,/\['system','light','dark'\]\.includes\(raw\.appearance\)/);
+  assert.match(localState,/appearance:'system'/);
+  assert.match(localState,/\['system','light','dark'\]\.includes\(raw\.appearance\)/);
   assert.match(app,/state\.appearance=a\.appearance;persist\(\);applyAppearance\(\);render\(\)/);
-  assert.match(app,/state=cleanState\(backup\);applyAppearance\(\)/);
+  assert.match(app,/const backup = localState\.importBackup\(await file\.text\(\)\);[\s\S]*?replaceLocalState\(backup\)/);
+  assert.match(localState,/return cleanState\(backup, \{strictProfile:true\}\)/);
+  assert.match(app,/function replaceLocalState\(nextState\) \{\s*state = nextState;\s*applyAppearance\(\)/);
   assert.match(app,/colorSchemeQuery\?\.addEventListener\?\.\('change'/);
   assert.match(tokens,/:root\[data-astra-theme="dark"\]\{/);
   assert.match(css,/\.astra-appearance-options button\[aria-pressed="true"\]/);
