@@ -255,6 +255,7 @@ jobs:
             app/build/storage-test/device-report.txt
             app/build/storage-test/device-info.txt
             app/build/storage-test/emulator.log
+            app/build/storage-test/crash-reports/
           if-no-files-found: warn
       - name: Upload supply-chain evidence
         if: always()

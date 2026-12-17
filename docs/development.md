@@ -125,3 +125,5 @@ The Android CI job now also runs `bash scripts/validate.sh android-storage-emula
 The first emulator run on `a0d9388` failed before instrumentation because `adb` was absent from PATH despite the SDK installation. The validation script now checks and uses the SDK's explicit `platform-tools/adb` executable; a passing device report is still mandatory.
 
 The storage device stage invokes `am instrument -w -r` and validates both the unique success marker and the exact Android final result code via `scripts/check-storage-device-report.py`. Its synthetic report fixtures run when compiling the isolated test package.
+
+The hosted emulator stage additionally invokes `scripts/check-storage-process-death.sh` after a successful ordinary instrumented run. This CI-only harness requires the dedicated AVD and serial, resets only the synthetic isolated package, verifies five live-PID checkpoints before force-stop, and requires a separate successful recovery report. It must not be used on a personal device. Evidence is retained in `ASTRA-encrypted-storage-device/crash-reports/`.

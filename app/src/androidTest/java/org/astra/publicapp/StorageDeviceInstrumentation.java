@@ -21,6 +21,9 @@ import android.os.Bundle;
 import java.io.File;
 import java.io.IOException;
 import java.io.RandomAccessFile;
+import java.io.FileOutputStream;
+import android.util.AtomicFile;
+import java.security.MessageDigest;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
@@ -33,13 +36,24 @@ public final class StorageDeviceInstrumentation extends Instrumentation {
     private static final byte[] ORIGINAL = "{\"profile\":null,\"appearance\":\"dark\",\"journal\":{\"2000-01-02\":{\"mood\":3,\"energy\":4,\"tags\":[],\"note\":\"SYNTHETIC-DEVICE-FIXTURE\",\"updatedAt\":\"\"}},\"journalDrafts\":{\"2000-01-03\":{\"mood\":2,\"energy\":null,\"tags\":[],\"note\":\"Draft\",\"updatedAt\":\"\"}},\"calendarEvents\":[{\"id\":\"fixture\",\"title\":\"Event\",\"start\":\"2000-01-04\",\"end\":\"2000-01-04\",\"allDay\":true,\"startTime\":\"\",\"endTime\":\"\",\"color\":\"blue\",\"note\":\"\"}]}".getBytes(StandardCharsets.UTF_8);
     private static final byte[] NEXT = "{\"profile\":null,\"journal\":{},\"journalDrafts\":{},\"calendarEvents\":[]}".getBytes(StandardCharsets.UTF_8);
 
-    @Override public void onCreate(Bundle args) { super.onCreate(args); start(); }
+    private String phase;
+    @Override public void onCreate(Bundle args) {
+        super.onCreate(args);
+        phase = args == null ? null : args.getString("storagePhase");
+        start();
+    }
 
     @Override public void onStart() {
         Bundle result = new Bundle();
         try {
             Context context = getTargetContext();
             check(TEST_PACKAGE.equals(context.getPackageName()), "isolated package required");
+            if (phase != null) {
+                runCrashPhase(context, phase);
+                result.putString("stream","\nASTRA_STORAGE_DEVICE_PASS\n");
+                finish(Activity.RESULT_OK,result);
+                return;
+            }
             File vaultFile = new File(context.getNoBackupFilesDir(), "astra-state.vault");
             check(!vaultFile.exists() && !new File(vaultFile.getPath()+".new").exists()
                     && !new File(vaultFile.getPath()+".bak").exists(), "fresh test install required");
@@ -111,6 +125,10 @@ public final class StorageDeviceInstrumentation extends Instrumentation {
     }
 
     private void seedLegacy(Context context) throws Exception {
+        check(new String(ORIGINAL,StandardCharsets.UTF_8).equals(legacyValue(context,true)), "legacy fixture seed");
+    }
+
+    private Object legacyValue(Context context, boolean seedFixture) throws Exception {
         final String url="https://appassets.androidplatform.net/assets/seed.html";
         AtomicReference<WebView> seed=new AtomicReference<>();
         AtomicReference<String> result=new AtomicReference<>();
@@ -127,17 +145,115 @@ public final class StorageDeviceInstrumentation extends Instrumentation {
                 }
                 @Override public void onPageFinished(WebView v,String finished){
                     if(!url.equals(finished))return;
-                    v.evaluateJavascript("localStorage.setItem('astra-public-v1',"+
-                            JSONObject.quote(new String(ORIGINAL,StandardCharsets.UTF_8))+
-                            ");localStorage.getItem('astra-public-v1')",value->{result.set(value);latch.countDown();});
+                    String script=(seedFixture?"localStorage.setItem('astra-public-v1',"+
+                            JSONObject.quote(new String(ORIGINAL,StandardCharsets.UTF_8))+");":"")+
+                            "localStorage.getItem('astra-public-v1')";
+                    v.evaluateJavascript(script,value->{result.set(value);latch.countDown();});
                 }
             });
             view.loadUrl(url);
         });
         try{
             check(latch.await(30,TimeUnit.SECONDS),"legacy fixture seed timeout");
-            check(new String(ORIGINAL,StandardCharsets.UTF_8).equals(new JSONTokener(result.get()).nextValue()),"legacy fixture seed");
+            return new JSONTokener(result.get()).nextValue();
         }finally{runOnMainSync(()->{if(seed.get()!=null)seed.get().destroy();});}
+    }
+
+    // Each phase runs in a newly started target process. The host observes a
+    // synced checkpoint and force-stops this exact isolated package while the
+    // instrumentation is still parked. No production fault-injection hooks.
+    private void runCrashPhase(Context context,String step) throws Exception {
+        File base=new File(context.getNoBackupFilesDir(),"astra-state.vault");
+        AndroidEncryptedStorage storage=new AndroidEncryptedStorage(context);
+        String original=new String(ORIGINAL,StandardCharsets.UTF_8);
+        switch(step) {
+            case "before-migration":
+                check(storage.load()==null,"fresh crash fixture");
+                seedLegacy(context);
+                check(original.equals(legacyValue(context,false)),"seed read-back");
+                checkpoint(context,step);
+                break;
+            case "after-commit":
+                check(original.equals(legacyValue(context,false)),"legacy survived process death");
+                check(storage.load()==null,"no premature vault");
+                storage.replace(null,ORIGINAL);
+                check(Arrays.equals(ORIGINAL,storage.load()),"authenticated commit");
+                check(original.equals(legacyValue(context,false)),"legacy still present");
+                checkpoint(context,step);
+                break;
+            case "after-cleanup": {
+                check(Arrays.equals(ORIGINAL,storage.load()),"committed bytes survived death");
+                check(original.equals(legacyValue(context,false)),"both copies survived");
+                WebView web=findWebView(launch(context));
+                awaitMigrated(web,"dark");
+                check(Arrays.equals(ORIGINAL,storage.load()),"resumed migration exact bytes");
+                checkpoint(context,step);
+                break;
+            }
+            case "during-write": {
+                check(Arrays.equals(ORIGINAL,storage.load()),"cleanup survived death");
+                check(JSONObject.NULL.equals(legacyValue(context,false)),"no legacy resurrection");
+                // Exercise Android AtomicFile itself: a partial replacement is
+                // deliberately left open, not finished, when the process dies.
+                FileOutputStream partial=new AtomicFile(base).startWrite();
+                partial.write(new byte[]{1,2,3,4});
+                partial.getFD().sync();
+                check(new File(base.getPath()+".new").exists(),"incomplete atomic replacement exists");
+                checkpoint(context,step);
+                break;
+            }
+            case "after-save": {
+                check(Arrays.equals(ORIGINAL,storage.load()),"previous commit survived partial replacement");
+                WebView web=findWebView(launch(context));
+                awaitMigrated(web,"dark");
+                check("true".equals(evaluate(web,"(()=>{const b=document.getElementById('settingsButton');if(!b)return false;b.click();return true})()")),"open settings");
+                check("true".equals(evaluate(web,"(()=>{const b=document.querySelector('[data-settings-section=appearance]');if(!b)return false;b.click();return true})()")),"appearance settings");
+                check("true".equals(evaluate(web,"(()=>{const b=document.querySelector('[data-appearance=light]');if(!b)return false;b.click();return true})()")),"save appearance");
+                byte[] saved=awaitAppearance(storage,"light");
+                awaitTrue(web,"document.documentElement.dataset.astraTheme==='light'");
+                // Store only the hash of the synthetic committed snapshot.
+                try(FileOutputStream output=new FileOutputStream(new File(context.getFilesDir(),"crash-save.sha256"))){
+                    output.write(MessageDigest.getInstance("SHA-256").digest(saved));
+                    output.getFD().sync();
+                }
+                checkpoint(context,step);
+                break;
+            }
+            case "recover": {
+                byte[] saved=storage.load();
+                check(saved!=null,"committed state after death");
+                byte[] expected=java.nio.file.Files.readAllBytes(new File(context.getFilesDir(),"crash-save.sha256").toPath());
+                check(Arrays.equals(expected,MessageDigest.getInstance("SHA-256").digest(saved)),"exact last committed bytes");
+                JSONObject before=new JSONObject(original);
+                JSONObject after=new JSONObject(new String(saved,StandardCharsets.UTF_8));
+                for(String field:new String[]{"journal","journalDrafts","calendarEvents"}){
+                    check(before.get(field).toString().equals(after.get(field).toString()),"preserved "+field);
+                }
+                Activity activity=launch(context);
+                awaitMigrated(findWebView(activity),"light");
+                check(Arrays.equals(saved,storage.load()),"startup did not rewrite saved bytes");
+                finishActivity(activity);
+                return;
+            }
+            default: throw new AssertionError("unknown crash phase");
+        }
+        throw new AssertionError("checkpoint returned without process death");
+    }
+
+    private void awaitMigrated(WebView web,String theme) throws Exception {
+        awaitTrue(web,"window.ASTRA_ENCRYPTED_REQUIRED===true && localStorage.getItem('astra-native-storage-v1')==='1' && localStorage.getItem('astra-public-v1')===null && document.querySelector('#app').childElementCount>0 && document.documentElement.dataset.astraTheme==="+JSONObject.quote(theme));
+    }
+
+    private static void checkpoint(Context context,String step) throws Exception {
+        File marker=new File(context.getFilesDir(),"crash-"+step+".ready");
+        check(!marker.exists(),"stale checkpoint");
+        try(FileOutputStream output=new FileOutputStream(marker)){
+            output.write((step+":"+android.os.Process.myPid()).getBytes(StandardCharsets.US_ASCII));
+            output.getFD().sync();
+        }
+        // Do not call finish(), close the Activity or complete the AtomicFile.
+        Thread.sleep(120000);
+        throw new AssertionError("host did not stop process");
     }
 
     private Activity launch(Context context) {

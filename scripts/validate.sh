@@ -208,6 +208,7 @@ case "$stage" in
     "$adb_bin" -s "$ANDROID_SERIAL" shell getprop ro.build.fingerprint > app/build/storage-test/device-info.txt
     "$adb_bin" -s "$ANDROID_SERIAL" shell dumpsys webviewupdate >> app/build/storage-test/device-info.txt
     timeout 360 bash scripts/validate.sh android-storage-device
+    timeout 600 bash scripts/check-storage-process-death.sh
     ;;
   android-storage-device)
     : "${ANDROID_SERIAL:?Select an explicit disposable Android device}"
