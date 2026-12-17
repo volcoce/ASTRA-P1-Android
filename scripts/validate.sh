@@ -21,6 +21,8 @@ Usage: bash scripts/validate.sh [all|stage] [--with-deps]
                             Android SDK, preview key, build/lint/test, XML and APK asset gates
   android-release-security  Build an unsigned release APK and check its manifest
   android-supply-chain      Inventory release dependencies, query advisories, verify preview signature
+  android-storage-test-build  Compile isolated device APK and instrumentation
+  android-storage-device      Run instrumentation on an explicit disposable ANDROID_SERIAL
   --with-deps               Install Chromium OS dependencies (Ubuntu; only
                             for all or browser-install)
 Historical B6 and physical device validation are separate protocols.
@@ -166,6 +168,25 @@ case "$stage" in
     python3 scripts/check-release-manifest.py "$apkanalyzer" \
       app/build/outputs/apk/release/app-release-unsigned.apk \
       app/build/reports/security/release-manifest.json
+    ;;
+  android-storage-test-build)
+    gradle --no-daemon -PastraEncryptedStorageTest=true :app:assembleDebug :app:assembleDebugAndroidTest
+    ;;
+  android-storage-device)
+    : "${ANDROID_SERIAL:?Select an explicit disposable Android device}"
+    adb -s "$ANDROID_SERIAL" get-state
+    bash scripts/validate.sh android-storage-test-build
+    target=org.astra.publicapp.preview.storagetest
+    if adb -s "$ANDROID_SERIAL" shell pm path "$target" | grep -q '^package:'; then
+      echo 'Storage test package already installed; use a fresh disposable instance.' >&2
+      exit 1
+    fi
+    adb -s "$ANDROID_SERIAL" install app/build/storage-test/outputs/apk/debug/app-debug.apk
+    adb -s "$ANDROID_SERIAL" install app/build/storage-test/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+    report=app/build/storage-test/device-report.txt
+    adb -s "$ANDROID_SERIAL" shell am instrument -w "$target.test/org.astra.publicapp.StorageDeviceInstrumentation" | tee "$report"
+    grep -q '^ASTRA_STORAGE_DEVICE_PASS' "$report"
+    grep -q 'INSTRUMENTATION_CODE: -1' "$report"
     ;;
   android-supply-chain)
     : "${ANDROID_HOME:?Set ANDROID_HOME to the Android SDK directory}"

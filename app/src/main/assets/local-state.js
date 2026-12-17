@@ -4,6 +4,9 @@
 // Resolve localStorage only inside operations: even reading it can throw.
 const createAstraLocalState = ({today, validateProfile, validRouteDay, themes, filtersMap}) => {
   const format = 'astra-public-v1';
+  const migrationMarker = 'astra-native-storage-v1';
+  let native = null, opening = false, revision = null, pending = 0, failure = null;
+  let tail = Promise.resolve();
   const defaultState = () => ({
     profile:null, mode:'tropical', natalView:'essential', showNatalDegrees:false,
     natalZodiac:'tropical', natalAspectFilter:'all', houseSystem:'placidus',
@@ -96,6 +99,10 @@ const createAstraLocalState = ({today, validateProfile, validRouteDay, themes, f
   }
 
   function load() {
+    if(native || opening || failure) throw Error('Native storage owns the state');
+    let marker;
+    try { marker=localStorage.getItem(migrationMarker); } catch { return defaultState(); }
+    if(marker!=null) throw Error('Native storage required');
     try {
       return cleanState(JSON.parse(localStorage.getItem(format) || '{}'));
     } catch {
@@ -113,16 +120,87 @@ const createAstraLocalState = ({today, validateProfile, validRouteDay, themes, f
     return JSON.stringify({format, exportedAt:new Date().toISOString(), ...state}, null, 2);
   }
 
+  // Missing legacy fields may acquire defaults, but populated values and
+  // unknown fields must never disappear through automatic normalization.
+  function preserved(before, after) {
+    if(before===null || typeof before!=='object')return Object.is(before,after);
+    if(!after || typeof after!=='object'||Array.isArray(before)!==Array.isArray(after))return false;
+    if(Array.isArray(before)&&before.length!==after.length)return false;
+    return Object.keys(before).every(key=>Object.hasOwn(after,key)&&preserved(before[key],after[key]));
+  }
+  function checkedSnapshot(raw) {
+    const value=JSON.parse(raw);
+    if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Invalid v1 state');
+    const clean=cleanState(value,{strictProfile:true});
+    if(!preserved(value,clean))throw Error('Legacy state requires explicit recovery');
+    return clean;
+  }
+  async function openEncrypted(client) {
+    if(native||opening||failure)throw Error('Native storage already selected');
+    opening=true;
+    try {
+      const legacy=localStorage.getItem(format)??null;
+      const marker=localStorage.getItem(migrationMarker)??null;
+      const oldState=legacy===null?null:checkedSnapshot(legacy);
+      let stored=await client.load();
+      if(stored.raw===null && (stored.revision!==null||marker!==null))throw Error('Encrypted state missing');
+      if(stored.raw!==null)checkedSnapshot(stored.raw);
+      if(legacy!==null&&stored.raw!==null&&legacy!==stored.raw)throw Error('Conflicting state copies');
+      if(stored.raw===null){
+        const raw=legacy??JSON.stringify(defaultState());
+        const saved=await client.replace(null,raw);
+        stored=await client.load();
+        if(stored.raw!==raw||stored.revision!==saved.revision||stored.revision===null)
+          throw Error('Migration read-back failed');
+      }
+      const state=oldState??checkedSnapshot(stored.raw);
+      if((localStorage.getItem(format)??null)!==legacy)throw Error('Legacy state changed');
+      localStorage.setItem(migrationMarker,'1');
+      if(localStorage.getItem(migrationMarker)!=='1')throw Error('Ownership marker unavailable');
+      if(legacy!==null){
+        localStorage.removeItem(format);
+        if(localStorage.getItem(format)!=null)throw Error('Legacy cleanup incomplete');
+      }
+      revision=stored.revision;
+      native=client;
+      return state;
+    } catch(error) {
+      failure=error;
+      client.close();
+      throw error;
+    } finally { opening=false; }
+  }
+
   function save(state) {
-    localStorage.setItem(format, JSON.stringify(state));
+    if(failure||opening)throw Error('Storage recovery required');
+    const raw=JSON.stringify(state);
+    if(!native){localStorage.setItem(format,raw);return;}
+    // Bounded FIFO: immutable bytes, durable acknowledgement, stop on failure.
+    if(pending>=32){
+      failure=Error('Storage queue full; recovery required');
+      return Promise.reject(failure);
+    }
+    pending++;
+    const job=tail.then(async()=>{
+      if(failure)throw failure;
+      checkedSnapshot(raw);
+      const result=await native.replace(revision,raw);
+      revision=result.revision;
+    }).catch(error=>{failure=error;throw error;}).finally(()=>{pending--;});
+    tail=job.catch(()=>{});
+    return job;
   }
 
   function clear() {
+    if(failure||opening)throw Error('Storage recovery required');
+    const next=defaultState();
+    if(native)return save(next).then(()=>next);
     localStorage.removeItem(format);
-    return defaultState();
+    return next;
   }
 
-  return {calendarColors, load, save, clear, importBackup, exportBackup};
+  return {calendarColors, load, save, clear, importBackup, exportBackup, openEncrypted,
+    hasPending:()=>pending>0, encrypted:()=>native!==null};
 };
 
 

@@ -47,7 +47,10 @@ final class NativeStorageChannel {
     }
 
     void pageStarted() { generation++; ready = false; }
-    void pageFinished(String url) { ready = !closed && page.equals(url) && page.equals(view.getUrl()); }
+    void pageFinished(String url) {
+        ready = !closed && page.equals(url) && page.equals(view.getUrl());
+        if (ready) view.evaluateJavascript("window.ASTRA_STORAGE_READY=true;window.dispatchEvent(new Event('astra-storage-ready'));", null);
+    }
     void close() {
         closed = true;
         generation++;

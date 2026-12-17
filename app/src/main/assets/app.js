@@ -1,4 +1,4 @@
-(() => {
+(async () => {
   'use strict';
   // Interface locale; toutes les coordonnées, les transits et le journal sont propres à l'utilisateur.
   const E = window.ASTRA_ENGINE;
@@ -46,7 +46,49 @@
     validRouteDay, themes, filtersMap
   });
   const {calendarColors} = localState;
-  let state = localState.load();
+  let state, storageStopped=false;
+  const nativePort=window.ASTRA_NATIVE_STORAGE;
+  function storageError(current) {
+    if(storageStopped)return;
+    storageStopped=true;
+    const dialog=document.createElement('dialog');
+    dialog.setAttribute('aria-label','Récupération du stockage');
+    const heading=document.createElement('h2');
+    heading.textContent='Stockage indisponible';
+    const message=document.createElement('p');
+    message.textContent='ASTRA a arrêté les écritures. Les données non confirmées peuvent ne pas être enregistrées. Aucun retour automatique au stockage en clair.';
+    dialog.append(heading,message);
+    let recovery=null;
+    try{recovery=current?localState.exportBackup(current):localStorage.getItem('astra-public-v1');}catch{}
+    if(recovery!==null){
+      const backup=document.createElement('button');
+      backup.type='button';backup.textContent='Exporter une copie de récupération (JSON non chiffré)';
+      backup.addEventListener('click',()=>{
+        const url=URL.createObjectURL(new Blob([recovery],{type:'application/json'}));
+        const link=document.createElement('a');link.href=url;link.download='ASTRA-recuperation.json';link.click();
+        setTimeout(()=>URL.revokeObjectURL(url),1500);
+      });
+      dialog.append(backup);
+    }
+    const reload=document.createElement('button');reload.type='button';reload.textContent='Relire le stockage';
+    reload.addEventListener('click',()=>{if(confirm('Les modifications non confirmées pourraient être perdues. Relire le stockage ?'))window.location.reload();});
+    dialog.append(reload);
+    dialog.addEventListener('cancel',event=>event.preventDefault());
+    document.body.append(dialog);
+    dialog.showModal();
+    window.ASTRA_HANDLE_BACK=()=>true;
+  }
+  try{
+    if(window.ASTRA_ENCRYPTED_REQUIRED===true||nativePort){
+      if(!nativePort)throw Error('Native storage unavailable');
+      if(window.ASTRA_STORAGE_READY!==true)await new Promise((resolve,reject)=>{
+        const ready=()=>{clearTimeout(timer);resolve();};
+        const timer=setTimeout(()=>{window.removeEventListener('astra-storage-ready',ready);reject(Error('Native storage unavailable'));},15000);
+        window.addEventListener('astra-storage-ready',ready,{once:true});
+      });
+      state=await localState.openEncrypted(createAstraNativeStorageClient(nativePort));
+    }else state=localState.load();
+  }catch{storageError(null);return;}
   // Theme preference is a user setting; the resolved theme follows OS changes.
   const colorSchemeQuery=window.matchMedia?.('(prefers-color-scheme: dark)');
   function applyAppearance(){
@@ -389,7 +431,35 @@
   const cache = new Map();
   const natalCache = new Map(); // Four immutable natal charts at most.
   let renderedEvents = [];
-  const persist = () => localState.save(state);
+  const persist = (message) => {
+    try{
+      const result=localState.save(state);
+      if(result&&typeof result.then==='function'){
+        return result.then(()=>{if(message&&!storageStopped)show(message);return true;},()=>{storageError(state);return false;});
+      }
+      if(message)show(message);
+      return true;
+    }catch(error){
+      if(!localState.encrypted())throw error;
+      storageError(state);return false;
+    }
+  };
+  async function replacePersistedState(next, clear=false){
+    if(!localState.encrypted()){
+      if(clear)replaceLocalState(localState.clear());
+      else{replaceLocalState(next);persist();}
+      return true;
+    }
+    const shell=document.querySelector('.app-shell'), settings=$('astraSettingsDialog');
+    if(shell)shell.inert=true;
+    if(settings)settings.inert=true;
+    try{
+      const saved=clear?await localState.clear():(await localState.save(next),next);
+      replaceLocalState(saved);
+      return true;
+    }catch{storageError(state);return false;}
+    finally{if(shell)shell.inert=false;if(settings)settings.inert=false;}
+  }
 
   // Neither import nor reset may leave UI state from the previous profile.
   function replaceLocalState(nextState) {
@@ -2047,6 +2117,7 @@
   // Samsung system back / Android gesture back should navigate ASTRA, not
   // close the app while a sheet or subpage is still open.
   window.ASTRA_HANDLE_BACK=()=>{
+    if(storageStopped||localState.hasPending())return true;
     if($('astraSettingsDialog')?.open){$('astraSettingsDialog').close();return true;}
     if(activeTab==='profile'&&natalSelection){
       $('app').querySelector('[data-close-natal-detail]')?.click();
@@ -2284,7 +2355,7 @@
     const start=perfClock();
     window.requestAnimationFrame(()=>recordPerformance('Interaction · prochaine frame',perfClock()-start));
   },true);
-  document.addEventListener('click',event=>{
+  document.addEventListener('click',async event=>{
     const matrixSummary=event.target.closest('.natal-matrix-disclosure > summary');
     if(matrixSummary){aspectMatrixOpen=!matrixSummary.parentElement.open;return;}
     const previewSummary=event.target.closest('.natal-preview-disclosure > summary');
@@ -2463,7 +2534,7 @@
       const item=state.calendarEvents.find(e=>e.id===a.personalDelete);
       if(!item||!confirm('Supprimer « '+item.title+' » ?'))return;
       state.calendarEvents=state.calendarEvents.filter(e=>e.id!==item.id);
-      personalDrafts.delete(personalDraftKey());persist();personalEditor=null;render();show('Événement supprimé');return;
+      personalDrafts.delete(personalDraftKey());persist('Événement supprimé');personalEditor=null;render();return;
     }
     if(a.calendarSheetClose){calendarSheet=false;calendarInterval=null;pendingDayFocus=selected;render();return;}
     if(a.journalReturn){returnFromJournal();return;}
@@ -2501,12 +2572,12 @@
     if(a.prompt){initDraft();journalDraft.note=[journalDraft.note,a.prompt+'\n'].filter(Boolean).join('\n').trimStart().slice(0,10000);persistJournalDraft();go('journal');return;}
     if(a.mood){captureDraft();journalDraft.mood=Number(a.mood);persistJournalDraft();render();return;}
     if(a.tag){captureDraft();const index=journalDraft.tags.indexOf(a.tag);if(index<0)journalDraft.tags.push(a.tag);else journalDraft.tags.splice(index,1);persistJournalDraft();render();return;}
-    if(a.save){captureDraft();state.journal[selected]={mood:journalDraft.mood,energy:journalDraft.energy,tags:[...journalDraft.tags],note:journalDraft.note.trim(),updatedAt:new Date().toISOString()};delete state.journalDrafts[selected];journalDraft=null;persist();show('Journal enregistré');render();return;}
-    if(a['deleteNote'] && confirm('Supprimer cette journée du journal ?')){delete state.journal[selected];delete state.journalDrafts[selected];persist();journalDraft=null;render();show('Note supprimée');return;}
+    if(a.save){captureDraft();state.journal[selected]={mood:journalDraft.mood,energy:journalDraft.energy,tags:[...journalDraft.tags],note:journalDraft.note.trim(),updatedAt:new Date().toISOString()};delete state.journalDrafts[selected];journalDraft=null;persist('Journal enregistré');render();return;}
+    if(a['deleteNote'] && confirm('Supprimer cette journée du journal ?')){delete state.journal[selected];delete state.journalDrafts[selected];persist('Note supprimée');journalDraft=null;render();return;}
     if(a.export){const blob=new Blob([localState.exportBackup(state)],{type:'application/json'});const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='ASTRA-sauvegarde.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1500);return;}
     if(a.import){$('importFile')?.click();return;}
     if(a.clear&&confirm('Effacer le thème natal, les notes locales et les brouillons ?')){
-      replaceLocalState(localState.clear());
+      if(!await replacePersistedState(null,true))return;
       refresh();updateGlobalSettings('[data-clear]');show('Données supprimées');
     }
   });
@@ -2648,8 +2719,8 @@
         const file=event.target.files[0];if(file.size>2000000)throw Error('Sauvegarde trop volumineuse');
         const backup = localState.importBackup(await file.text());
         if(!confirm('Remplacer les données locales et les brouillons par la sauvegarde ?'))return;
-        replaceLocalState(backup);
-        persist();refresh();updateGlobalSettings('[data-import]');show('Sauvegarde importée');
+        if(!await replacePersistedState(backup))return;
+        refresh();updateGlobalSettings('[data-import]');show('Sauvegarde importée');
       } catch(err){show('Import impossible : '+(err?.message||'Erreur'));}
     }
   });
@@ -2684,14 +2755,13 @@
         endTime:allDay?'':endTime,color,note:note.slice(0,3000)};
       if(existing)state.calendarEvents=state.calendarEvents.map(item=>item.id===id?entry:item);
       else state.calendarEvents.push(entry);
-      personalDrafts.delete(personalDraftKey());persist();personalEditor=null;calendarSheet=false;
+      personalDrafts.delete(personalDraftKey());persist(existing?'Événement modifié':'Événement créé');personalEditor=null;calendarSheet=false;
       const [y,m]=start.split('-').map(Number);
       selected=start;
       if(month.getFullYear()!==y||month.getMonth()!==m-1){
         month=new Date(y,m-1,1);refresh();
       }else render();
       writeBrowserRoute('replace');
-      show(existing?'Événement modifié':'Événement créé');
       return;
     }
     if(event.target.id!=='birthForm')return;
@@ -2716,8 +2786,8 @@
         }
         throw err;
       }
-      state.profile=profile;state.orb='auto';cache.clear();natalCache.clear();pendingMonthKey=null;persist();birthDraft=null;birthValidation=null;placeSearch.needFold=false;
-      profileScreen='overview';show('Thème natal enregistré');refresh();
+      state.profile=profile;state.orb='auto';cache.clear();natalCache.clear();pendingMonthKey=null;persist('Thème natal enregistré');birthDraft=null;birthValidation=null;placeSearch.needFold=false;
+      profileScreen='overview';refresh();
     } catch(err){
       const message=err?.message||'Impossible de calculer le thème natal.';
       const field=/date|période natale/i.test(message)?'birthDate':

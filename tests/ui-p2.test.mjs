@@ -38,7 +38,8 @@ test('P2: theme preference is validated, saved and re-applied after import',()=>
   assert.match(localState,/appearance:'system'/);
   assert.match(localState,/\['system','light','dark'\]\.includes\(raw\.appearance\)/);
   assert.match(app,/state\.appearance=a\.appearance;persist\(\);applyAppearance\(\);render\(\)/);
-  assert.match(app,/const backup = localState\.importBackup\(await file\.text\(\)\);[\s\S]*?replaceLocalState\(backup\)/);
+  assert.match(app,/const backup = localState\.importBackup\(await file\.text\(\)\);[\s\S]*?await replacePersistedState\(backup\)/);
+  assert.match(app,/await localState\.save\(next\),next/);
   assert.match(localState,/return cleanState\(backup, \{strictProfile:true\}\)/);
   assert.match(app,/function replaceLocalState\(nextState\) \{\s*state = nextState;\s*applyAppearance\(\)/);
   assert.match(app,/colorSchemeQuery\?\.addEventListener\?\.\('change'/);

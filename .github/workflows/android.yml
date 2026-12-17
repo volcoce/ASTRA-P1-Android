@@ -229,6 +229,8 @@ jobs:
         id: android
         if: ${{ !cancelled() && steps.signing.outcome == 'success' }}
         run: bash scripts/validate.sh android-build
+      - name: Compile isolated encrypted storage device tests
+        run: bash scripts/validate.sh android-storage-test-build
       - name: Verify native unit tests actually ran
         run: bash scripts/validate.sh android-evidence
       - name: Check packaged release manifest

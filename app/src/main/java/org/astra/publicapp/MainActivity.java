@@ -41,7 +41,7 @@ public final class MainActivity extends Activity {
     private static final String ORIGIN = "https://" + HOST;
     private static final String BASE = ORIGIN + "/assets/";
     // Do not expose a second persistence writer before migration acceptance.
-    private static final boolean ENCRYPTED_STORAGE_ENABLED = false;
+    private static final boolean ENCRYPTED_STORAGE_ENABLED = BuildConfig.ENCRYPTED_STORAGE_TEST;
     private NativeStorageChannel storageChannel;
     private WebView webView;
     private FrameLayout root;
@@ -230,7 +230,19 @@ public final class MainActivity extends Activity {
 
         installNativeUiBridge();
         if (ENCRYPTED_STORAGE_ENABLED) {
-            storageChannel = NativeStorageChannel.install(this, webView, ORIGIN, HOST, BASE + "index.html");
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                storageChannel = NativeStorageChannel.install(this, webView, ORIGIN, HOST, BASE + "index.html");
+                if (storageChannel != null) {
+                    WebViewCompat.addDocumentStartJavaScript(webView,
+                            "window.ASTRA_ENCRYPTED_REQUIRED=true;", Collections.singleton(ORIGIN));
+                }
+            }
+            if (storageChannel == null) {
+                android.widget.TextView unavailable = new android.widget.TextView(this);
+                unavailable.setText("Stockage sécurisé indisponible. Mets Android System WebView à jour.");
+                setContentView(unavailable);
+                return; // No plaintext fallback in the isolated migration build.
+            }
         }
         root.addView(webView, new FrameLayout.LayoutParams(-1, -1));
         setContentView(root);

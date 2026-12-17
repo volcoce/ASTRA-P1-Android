@@ -4,6 +4,9 @@ plugins {
 
 // The browser and CSS builder keep the original sources. Android packages
 // only the synchronized runtime files, never the source stylesheets.
+// Opt-in only: separate app identity and build directory for disposable tests.
+val encryptedStorageTest = providers.gradleProperty("astraEncryptedStorageTest").orNull == "true"
+if (encryptedStorageTest) layout.buildDirectory.set(layout.projectDirectory.dir("build/storage-test"))
 val runtimeAssetManifest = layout.projectDirectory.file("runtime-assets.txt")
 val runtimeAssetNames = runtimeAssetManifest.asFile.readLines()
 require(runtimeAssetNames.isNotEmpty() &&
@@ -40,6 +43,8 @@ android {
         versionCode = 817
         versionName = "0.8.17"
         manifestPlaceholders["appDisplayName"] = "ASTRA"
+        buildConfigField("boolean", "ENCRYPTED_STORAGE_TEST", "false")
+        testInstrumentationRunner = "org.astra.publicapp.StorageDeviceInstrumentation"
     }
 
     val keystorePath = System.getenv("ASTRA_RELEASE_KEYSTORE")
@@ -76,9 +81,10 @@ android {
         }
         debug {
             isDebuggable = true
-            applicationIdSuffix = ".preview"
+            applicationIdSuffix = if (encryptedStorageTest) ".preview.storagetest" else ".preview"
+            buildConfigField("boolean", "ENCRYPTED_STORAGE_TEST", encryptedStorageTest.toString())
             versionNameSuffix = "-preview"
-            manifestPlaceholders["appDisplayName"] = "ASTRA Preview"
+            manifestPlaceholders["appDisplayName"] = if (encryptedStorageTest) "ASTRA Storage Test" else "ASTRA Preview"
         }
     }
 

@@ -164,5 +164,5 @@ test('personal calendar: resources and interaction contracts are wired',()=>{
   assert.match(app,/if\(event\.target\.id==='personalEventForm'\)/);
   assert.match(app,/if\(a\.personalDelete\)/);
   assert.match(localState,/calendarEvents:sanitizeCalendarEvents\(raw\.calendarEvents\)/);
-  assert.match(app,/persist\(\);personalEditor=null;calendarSheet=false/);
+  assert.match(app,/persist\(existing\?'Événement modifié':'Événement créé'\);personalEditor=null;calendarSheet=false/);
 });

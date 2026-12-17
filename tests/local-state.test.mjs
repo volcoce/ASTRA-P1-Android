@@ -192,3 +192,114 @@ test('native conflict, malformed reply and invalid payload cannot be treated as 
   await assert.rejects(client.load(),/recovery/);
   client.close();
 });
+
+
+function migrationFixture(initial, existing=null){
+  const legacy=fixture(initial);
+  if(initial==null)legacy.values.delete(format);
+  let raw=existing,revision=existing===null?null:'a'.repeat(64),count=0;
+  const calls=[];
+  const client={
+    async load(){calls.push('load');return {raw,revision};},
+    async replace(expected,next){
+      calls.push('replace');
+      if(expected!==revision)throw Error('conflict');
+      raw=next;revision=(++count).toString(16).padStart(64,'0');
+      return {revision};
+    },
+    close(){calls.push('close');}
+  };
+  return {...legacy,client,calls,current:()=>raw};
+}
+
+test('encrypted startup preserves exact bytes and migrates once before selecting sole writer',async()=>{
+  const seed=fixture();
+  const raw=JSON.stringify(seed.store.load());
+  const m=migrationFixture(raw);
+  const state=await m.store.openEncrypted(m.client);
+  assert.equal(m.current(),raw);
+  assert.equal(m.values.has(format),false);
+  assert.equal(m.values.get('astra-native-storage-v1'),'1');
+  assert.deepEqual(m.calls,['load','replace','load']);
+  state.appearance='dark';
+  await m.store.save(state);
+  assert.equal(JSON.parse(m.current()).appearance,'dark');
+  assert.equal(m.values.has(format),false);
+  const restarted=migrationFixture(null,m.current());
+  restarted.values.set('astra-native-storage-v1','1');
+  assert.equal((await restarted.store.openEncrypted(restarted.client)).appearance,'dark');
+  assert.deepEqual(restarted.calls,['load']);
+});
+
+test('legacy mismatch and invalid data stop without removal or replacement',async()=>{
+  const raw=JSON.stringify(fixture().store.load());
+  const conflict=migrationFixture(raw,'{}');
+  await assert.rejects(conflict.store.openEncrypted(conflict.client),/Conflicting/);
+  assert.equal(conflict.values.get(format),raw);
+  assert.equal(conflict.current(),'{}');
+  assert.throws(()=>conflict.store.save({}),/recovery/);
+  const invalid=migrationFixture('{"journal":{"bad":{"note":"keep"}}}');
+  await assert.rejects(invalid.store.openEncrypted(invalid.client),/recovery/);
+  assert.equal(invalid.values.get(format),'{"journal":{"bad":{"note":"keep"}}}');
+  assert.equal(invalid.current(),null);
+});
+
+test('interrupted cleanup resumes without rewriting and changed legacy is retained',async()=>{
+  const raw=JSON.stringify(fixture().store.load());
+  const interrupted=migrationFixture(raw,raw);
+  interrupted.localStorage.removeItem=()=>{throw Error('interrupted');};
+  await assert.rejects(interrupted.store.openEncrypted(interrupted.client),/interrupted/);
+  assert.equal(interrupted.values.get(format),raw);
+  const restarted=migrationFixture(raw,raw);
+  restarted.values.set('astra-native-storage-v1','1');
+  await restarted.store.openEncrypted(restarted.client);
+  assert.deepEqual(restarted.calls,['load']);
+  assert.equal(restarted.values.has(format),false);
+  const changed=migrationFixture(raw);
+  const save=changed.client.replace;
+  changed.client.replace=async(...args)=>{const result=await save(...args);changed.values.set(format,'{}');return result;};
+  await assert.rejects(changed.store.openEncrypted(changed.client),/Legacy state changed/);
+  assert.equal(changed.values.get(format),'{}');
+  assert.equal(changed.current(),raw);
+});
+
+test('failed read-back cannot remove legacy, and a missing vault cannot reset migrated state',async()=>{
+  const raw=JSON.stringify(fixture().store.load());
+  const m=migrationFixture(raw);
+  m.client.replace=async()=>({revision:'a'.repeat(64)});
+  await assert.rejects(m.store.openEncrypted(m.client),/read-back/);
+  assert.equal(m.values.get(format),raw);
+  const missing=migrationFixture(null);
+  missing.values.set('astra-native-storage-v1','1');
+  assert.throws(()=>missing.store.load(),/Native storage required/);
+  await assert.rejects(missing.store.openEncrypted(missing.client),/missing/);
+  assert.equal(missing.current(),null);
+});
+
+test('writes acknowledge in order, failed saves stop queued operations and preserve prior snapshot',async()=>{
+  const m=migrationFixture(null);
+  const state=await m.store.openEncrypted(m.client);
+  state.appearance='dark';const first=m.store.save(state);
+  state.appearance='light';const second=m.store.save(state);
+  await Promise.all([first,second]);
+  assert.equal(JSON.parse(m.current()).appearance,'light');
+  let attempts=0;m.client.replace=async()=>{attempts++;throw Error('disk full');};
+  state.appearance='dark';const failed=m.store.save(state);
+  state.appearance='system';const queued=m.store.save(state);
+  await assert.rejects(failed,/disk full/);
+  await assert.rejects(queued,/disk full/);
+  assert.equal(attempts,1);
+  assert.equal(JSON.parse(m.current()).appearance,'light');
+  assert.equal(m.values.has(format),false);
+});
+
+test('encrypted reset waits for acknowledgement, keeps v1 export compatibility',async()=>{
+  const m=migrationFixture(null);
+  const state=await m.store.openEncrypted(m.client);
+  state.journal[day]=note;await m.store.save(state);
+  assert.equal(m.store.importBackup(m.store.exportBackup(state)).journal[day].note,'Fixture');
+  const cleared=await m.store.clear();
+  assert.equal(Object.keys(cleared.journal).length,0);
+  assert.deepEqual(JSON.parse(m.current()).journal,{});
+  assert.equal(m.values.has(format),false);
+});
