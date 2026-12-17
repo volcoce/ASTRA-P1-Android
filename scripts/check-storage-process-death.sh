@@ -90,7 +90,7 @@ if [[ "${1:-}" == --case ]]; then
         test "$(wc -l < "$out/checkpoints.txt")" -eq 5
         echo 'PASS: five forced process stops and authenticated recovery'
         ;;
-      boundary-first-write|boundary-native-commit|boundary-readback|boundary-marker|boundary-cleanup|key-loss)
+      boundary-first-write|boundary-native-commit|boundary-readback|boundary-marker|boundary-cleanup|key-loss|key-loss-native)
         phase="$2"
         reset_fixture "$phase"
         if [[ "$phase" == key-loss ]]; then
@@ -113,7 +113,7 @@ test ! -e "$out/checkpoints.txt"
 test ! -e "$out/boundary-checkpoints.txt"
 test ! -e "$out/case-results.txt"
 failed=0
-for group in baseline boundary-first-write boundary-native-commit boundary-readback boundary-marker boundary-cleanup key-loss; do
+for group in baseline boundary-first-write boundary-native-commit boundary-readback boundary-marker boundary-cleanup key-loss key-loss-native; do
     echo "GROUP $group"
     if bash scripts/check-storage-process-death.sh --case "$group"; then
         printf '%s PASS\n' "$group" | tee -a "$out/case-results.txt"
@@ -123,11 +123,11 @@ for group in baseline boundary-first-write boundary-native-commit boundary-readb
         failed=1
     fi
 done
-test "$(wc -l < "$out/case-results.txt")" -eq 7
+test "$(wc -l < "$out/case-results.txt")" -eq 8
 if [[ "$failed" -ne 0 ]]; then
     echo 'FAIL: one or more independent storage groups failed' >&2
     exit 1
 fi
 test "$(wc -l < "$out/checkpoints.txt")" -eq 5
-test "$(wc -l < "$out/boundary-checkpoints.txt")" -eq 6
-echo 'PASS: five actual migration boundaries and intact-ciphertext key-loss checks'
+test "$(wc -l < "$out/boundary-checkpoints.txt")" -eq 7
+echo 'PASS: five actual migration boundaries and both intact-ciphertext key-loss checks'

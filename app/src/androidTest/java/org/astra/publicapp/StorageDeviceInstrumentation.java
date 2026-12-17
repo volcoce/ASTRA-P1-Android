@@ -174,7 +174,8 @@ public final class StorageDeviceInstrumentation extends Instrumentation {
         AndroidEncryptedStorage storage=new AndroidEncryptedStorage(context);
         String original=new String(ORIGINAL,StandardCharsets.UTF_8);
         if (step.startsWith("boundary-") || step.startsWith("recover-boundary-")
-                || step.equals("key-loss-seed") || step.equals("key-loss") || step.equals("recover-key-loss")) {
+                || step.equals("key-loss-seed") || step.equals("key-loss") || step.equals("recover-key-loss")
+                || step.equals("key-loss-native") || step.equals("recover-key-loss-native")) {
             runActualBoundary(context, step, base, storage, original);
             return;
         }
@@ -262,16 +263,27 @@ public final class StorageDeviceInstrumentation extends Instrumentation {
         KeyStore keys=KeyStore.getInstance("AndroidKeyStore");
         keys.load(null);
         File partial=new File(base.getPath()+".new");
-        if (step.equals("key-loss")) {
-            // The independently completed seed run has already exited. Prove
-            // that the marker and cleanup survived before deleting the key.
+        if (step.equals("key-loss") || step.equals("key-loss-native")) {
+            boolean nativeOnly=step.equals("key-loss-native");
+            if(nativeOnly) {
+                // A separate fresh vault, with no legacy data ever seeded.
+                // This isolates actual key loss from migration cleanup durability.
+                check(!keys.containsAlias(ALIAS) && storage.load()==null && !base.exists()
+                        && !partial.exists(),"fresh native-only key-loss fixture");
+                check(JSONObject.NULL.equals(legacyValue(context,false)),"native-only legacy absence");
+                check(JSONObject.NULL.equals(webStorageValue(context,false,"astra-native-storage-v1")),"native-only marker absence");
+                storage.replace(null,ORIGINAL);
+            }
+            // In the migration case the independently completed seed run has
+            // already exited. The same strict cleanup preconditions still apply.
             check(Arrays.equals(ORIGINAL,storage.load()),"intact authenticated ciphertext before key deletion");
             Object legacy=legacyValue(context,false);
             Object marker=webStorageValue(context,false,"astra-native-storage-v1");
-            observation="ASTRA_STORAGE_OBSERVATION: pre-key-loss legacy="+classifyLegacy(legacy)
+            observation="ASTRA_STORAGE_OBSERVATION: pre-"+step+" legacy="+classifyLegacy(legacy)
                     +" marker="+classifyMarker(marker)+"\n";
             check(JSONObject.NULL.equals(legacy),"durable legacy cleanup before key deletion");
-            check("1".equals(marker),"durable ownership marker before key deletion");
+            if(nativeOnly) check(JSONObject.NULL.equals(marker),"native-only ownership marker remains absent");
+            else check("1".equals(marker),"durable ownership marker before key deletion");
             rememberHash(context,base);
             keys.load(null);
             check(keys.containsAlias(ALIAS) && keys.getKey(ALIAS,null).getEncoded()==null,"real non-exportable key");
@@ -349,7 +361,8 @@ public final class StorageDeviceInstrumentation extends Instrumentation {
             return;
         }
 
-        if (step.equals("recover-key-loss")) {
+        if (step.equals("recover-key-loss") || step.equals("recover-key-loss-native")) {
+            boolean nativeOnly=step.equals("recover-key-loss-native");
             check(!keys.containsAlias(ALIAS) && base.isFile(),"lost key and intact ciphertext survived death");
             checkHash(context,base);
             assertReadWriteRefused(storage);
@@ -369,7 +382,8 @@ public final class StorageDeviceInstrumentation extends Instrumentation {
                 throw new AssertionError("key-loss recovery dialog timeout: "+diagnostic);
             }
             check("true".equals(evaluate(web,"localStorage.getItem('astra-public-v1')===null")),"no plaintext resurrection on key loss");
-            check("true".equals(evaluate(web,"localStorage.getItem('astra-native-storage-v1')==='1'")),"ownership retained on key loss");
+            check("true".equals(evaluate(web,"localStorage.getItem('astra-native-storage-v1')==="+
+                    (nativeOnly?"null":"'1'"))),"ownership marker unchanged on key loss");
             check("true".equals(evaluate(web,"![...document.querySelector('dialog[aria-label=\"Récupération du stockage\"]').querySelectorAll('button')].some(b=>b.textContent.startsWith('Exporter une copie'))")),"no fabricated decrypted export");
             keys.load(null);
             check(!keys.containsAlias(ALIAS),"key not regenerated on startup");
