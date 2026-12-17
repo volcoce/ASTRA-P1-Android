@@ -72,5 +72,13 @@
     "method": "Replay the exact archived CAOM metadata. From public F606W parents with canonical registered target and program, enumerate products via Mast.Caom.Products. Deduplicate individual FLC roots and inspect only primary FITS header cards up to END, at most 64 blocks of 2880 bytes and 100 roots per program; no SCI/ERR/DQ or pixel use. Record all header bytes, SHA256, header metadata and failures. Require individual ROOTNAME, PROPOSID, TARGNAME, INSTRUME, DETECTOR, FILTER, EXPTIME, EXPSTART, EXPEND, fixed-target MTFLAG and original product identity; apply same 5–15 s interval, visit ordering, product/byte/visit caps. Parent aggregate t_exptime is not individual duration. No new fields, programs, filters, threshold changes or substitution after detection; retain no-F606W/target mismatch for 12669. Freeze selection before full product retrieval.",
     "max_header_blocks": 64,
     "max_candidate_roots_per_program": 100
+  },
+  "telemetry_amendment": {
+    "recorded_utc_date": "2026-12-17",
+    "reason": "Run 50059769063 inspected 20 individual FLC primary headers, found four 10 s F606W members but no individual-root JIT/JIF product in CAOM; exact association-root JIT/JIF products present. No full images or Gaia detection results examined.",
+    "failed_member_selection_artifact": 17120915296,
+    "failed_member_selection_sha256": "b2c243e387ef99528e8b485d21475313e8ca50ab1b1c19482b04fcf338a87532",
+    "method": "Replay the second frozen metadata/header archive, verifying every response and FLC primary header digest. Keep original member selection ordering and caps. Prefer exact member JIT/JIF names; when absent use the FLC ASN_ID (same visit) to identify uniquely listed association JIT and JIF. Keep both original products and sizes. Verify exactly one exposure-specific extension in each log by EXPNAME/ROOTNAME (member root or member stem with j suffix); require unique extension and matching proposal. For guide exclusion use exposure-specific guide metadata when present, otherwise the documented inherited association guide header (INHERIT true), record provenance; never use association mean attitude as per-exposure attitude. If unavailable, keep explicit unusable exposure without replacement. No new fields, products omitted, scientific thresholds changed or registration performed.",
+    "reference": "https://hst-docs.stsci.edu/hstdhb/5-observation-logs/5-1-observation-log-files"
   }
 }
