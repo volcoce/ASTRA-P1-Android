@@ -1,0 +1,61 @@
+{
+  "schema_version": 2,
+  "recorded_utc_date": "2026-12-17",
+  "parent_experiment": "tests/fixtures/jpl-hst-fixed-control-v1.json",
+  "parent_head": "4508a4ca9464fbc553138b591ce10d7f923d0bfc",
+  "purpose": "Separate feasibility experiment on the six frozen Omega Cen F606W calibration exposures; no planetary scoring or instrument covariance.",
+  "scope": {
+    "roots": [
+      "ifi402ncq",
+      "ifi401dxq",
+      "ifi403n2q",
+      "ifmh01hiq",
+      "ifmh02qiq",
+      "ifmh03qtq"
+    ],
+    "excluded_field": "LMC ifk901urq (untouched)",
+    "source_artifact": 17053640218,
+    "selection_artifact": 17051569496,
+    "gaia_artifact": 17054390545,
+    "gaia_archive_sha256": "22451716032c8aa56f40415d0952501e807715d514787382238490678de3d3ae"
+  },
+  "psf": {
+    "url": "https://www.stsci.edu/~jayander/HST1PASS/LIB/PSFs/STDPSFs/WFC3UV/STDPSF_WFC3UV_F606W.fits",
+    "release_listing": "2022-05-27",
+    "policy": "External fixed spatially variable STDPSF; acquire and record SHA-256 before real-data execution, freeze bytes in artifact; no fitting of PSF shape, focus or grid using any target exposure.",
+    "reader": "photutils 2.3.0 stdpsf; detector_id=3-CCDCHIP; image zero-based converted to physical detector coordinates by -LTV for unit LTM only.",
+    "seed": "v1 image-only detections; 7x7 SCI/ERR/DQ cutout; weighted nonlinear fit of x,y,positive flux,constant local background; center bounded ±1.5 pixel from seed; no residual clipping; report failures; retain all successful fits."
+  },
+  "pattern": {
+    "method": "Rigid sky-plane constellation voting in seed tangent plane, pairwise displacement Hough bins with deterministic fixed rotations about origin; rank candidates exclusively on Gaia training IDs. Then fit six-parameter affine once on reciprocal training associations.",
+    "rotations_deg": [
+      -1,
+      -0.5,
+      -0.25,
+      -0.1,
+      0,
+      0.1,
+      0.25,
+      0.5,
+      1
+    ],
+    "translation_bin_arcsec": 0.25,
+    "bin_phases": [
+      0,
+      0.5
+    ],
+    "hypothesis_bins_per_rotation_phase": 8,
+    "image_brightest": 256,
+    "gaia_brightest": 512,
+    "rank": "maximize reciprocal training match count, then minimize summed squared training distance; if distinct association sets share maximum count and equal SSE within 1e-12 arcsec^2, mark ambiguous; no holdout search or adaptive retries",
+    "final_match_radius_arcsec": 0.5,
+    "final_fit": "all training pairs, no residual clipping; if any training residual exceeds inherited 0.5 arcsec report failure rather than drop stars"
+  },
+  "split": {
+    "rule": "v1 SHA256(source_id) integer modulo 3 == 0 held out; split before pattern search; existing RUWE<=1.4 and guide exclusion unchanged; freeze training transformation before scoring; holdout pairs formed only from unused image detections, with reciprocal 0.5 arcsec matching; if a training detection is closer to a held-out source than its assigned training source within radius, flag ambiguity without refit.",
+    "min_training_matches": 10,
+    "min_holdout_matches": 5
+  },
+  "report": "All six exposures, input hashes, PSF fit counts, hypotheses, training IDs, frozen affine, held-out residuals, RMS/max/bias and descriptive covariance, failures, separate v1 and v2; no absolute accuracy gate introduced.",
+  "limits": "Fixed nominal focus; crowded blends and incomplete Gaia may limit results. WCS prior for geometry only; no a posteriori FIT/HSC solutions. No claim of independent V2/V3, FGS or model admission. Preserve v1 and source FITS."
+}
