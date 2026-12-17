@@ -10,7 +10,7 @@ BASE = '''<manifest xmlns:android="http://schemas.android.com/apk/res/android"
  package="org.astra.publicapp">
  <uses-permission android:name="android.permission.INTERNET" />
  <application android:allowBackup="false" android:usesCleartextTraffic="false"
- android:dataExtractionRules="@xml/data_extraction_rules">
+ android:dataExtractionRules="@xml/data_extraction_rules" android:fullBackupContent="@xml/backup_rules">
  <activity android:name=".MainActivity" android:exported="true">
  <intent-filter><action android:name="android.intent.action.MAIN"/>
  <category android:name="android.intent.category.LAUNCHER"/></intent-filter>
@@ -39,8 +39,11 @@ class ReleaseManifestTest(unittest.TestCase):
                 self.assertIn(key, self.failures(BASE.replace(f'android:{key}="false"', '')))
 
     def test_missing_rules(self):
-        self.assertIn('data-extraction-rules-present', self.failures(BASE.replace(
-            'android:dataExtractionRules="@xml/data_extraction_rules"', '')))
+        for key, resource in (('dataExtractionRules', 'data_extraction_rules'),
+                              ('fullBackupContent', 'backup_rules')):
+            with self.subTest(key=key):
+                self.assertIn(key + '-present', self.failures(BASE.replace(
+                    f'android:{key}="@xml/{resource}"', '')))
 
     def test_exported_components(self):
         for kind in ('activity', 'activity-alias', 'service', 'receiver', 'provider'):
@@ -56,6 +59,21 @@ class ReleaseManifestTest(unittest.TestCase):
     def test_extra_permission(self):
         self.assertIn('permissions', self.failures(BASE.replace('<application ',
             '<uses-permission android:name="android.permission.CAMERA"/><application ')))
+
+    def test_backup_source_domains(self):
+        directory = Path(__file__).resolve().parents[1] / 'app/src/main/res/xml'
+        domains = {'root', 'file', 'database', 'sharedpref', 'external',
+                   'device_root', 'device_file', 'device_database', 'device_sharedpref'}
+        modern = ET.parse(directory / 'data_extraction_rules.xml').getroot()
+        self.assertEqual(modern.tag, 'data-extraction-rules')
+        self.assertEqual([x.tag for x in modern], ['cloud-backup', 'device-transfer'])
+        legacy = ET.parse(directory / 'backup_rules.xml').getroot()
+        self.assertEqual(legacy.tag, 'full-backup-content')
+        for section in (*modern, legacy):
+            with self.subTest(section=section.tag):
+                self.assertEqual(len(section), len(domains))
+                self.assertEqual({x.get('domain') for x in section}, domains)
+                self.assertTrue(all(x.tag == 'exclude' and x.get('path') == '.' for x in section))
 
     def test_invalid_xml(self):
         with self.assertRaises(ET.ParseError):

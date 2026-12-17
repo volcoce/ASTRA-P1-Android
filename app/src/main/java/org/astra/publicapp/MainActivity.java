@@ -2,7 +2,6 @@ package org.astra.publicapp;
 
 import android.app.Activity;
 import android.annotation.SuppressLint;
-import android.webkit.JavascriptInterface;
 import android.window.OnBackInvokedDispatcher;
 import android.content.pm.ApplicationInfo;
 import android.content.Intent;
@@ -25,6 +24,9 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 
 import androidx.webkit.WebViewAssetLoader;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
+import androidx.webkit.WebMessageCompat;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
@@ -36,7 +38,8 @@ import java.util.Collections;
  */
 public final class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
-    private static final String BASE = "https://" + HOST + "/assets/";
+    private static final String ORIGIN = "https://" + HOST;
+    private static final String BASE = ORIGIN + "/assets/";
     private WebView webView;
     private FrameLayout root;
     // Raw physical pixels from Android, converted to CSS pixels for the WebView.
@@ -90,16 +93,22 @@ public final class MainActivity extends Activity {
                 + "})();", null);
     }
 
-    /** Constrained native styling channel. It never reads user data or files. */
-    private final class NativeUiBridge {
-        @JavascriptInterface
-        public void setDarkMode(boolean dark) {
-            runOnUiThread(() -> {
-                if (webView != null && (BASE + "index.html").equals(webView.getUrl())) {
-                    applySystemBarTheme(dark);
-                }
-            });
+    /** Accept only the two styling messages from the trusted top-level page. */
+    private void installNativeUiBridge() {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            // Older WebView providers retain the OS bar theme; never install a broader bridge.
+            return;
         }
+        WebViewCompat.addWebMessageListener(webView, "ASTRA_NATIVE_UI",
+                Collections.singleton(ORIGIN), (view, message, sourceOrigin, isMainFrame, reply) -> {
+                    if (view != webView || message.getType() != WebMessageCompat.TYPE_STRING) return;
+                    String data = message.getData();
+                    if (NativeUiMessagePolicy.accepts(isMainFrame, sourceOrigin.getScheme(),
+                            sourceOrigin.getHost(), sourceOrigin.getPort(), sourceOrigin.getUserInfo(),
+                            view.getUrl(), data, HOST, BASE + "index.html")) {
+                        applySystemBarTheme("dark".equals(data));
+                    }
+                });
     }
 
     private static boolean isAttributionLink(Uri uri) {
@@ -111,14 +120,17 @@ public final class MainActivity extends Activity {
     private static boolean isGeocodingApi(Uri uri) {
         return uri != null && "https".equalsIgnoreCase(uri.getScheme())
                 && "geocoding-api.open-meteo.com".equalsIgnoreCase(uri.getHost())
-                && "/v1/search".equals(uri.getPath())
-                && uri.getUserInfo() == null;
+                && "/v1/search".equals(uri.getEncodedPath())
+                && uri.getUserInfo() == null
+                && (uri.getPort() == -1 || uri.getPort() == 443);
     }
 
     private static boolean isLocalAsset(Uri url) {
         return url != null
                 && "https".equalsIgnoreCase(url.getScheme())
                 && HOST.equalsIgnoreCase(url.getHost())
+                && url.getUserInfo() == null
+                && (url.getPort() == -1 || url.getPort() == 443)
                 && url.getEncodedPath() != null
                 && url.getEncodedPath().startsWith("/assets/")
                 && !url.getEncodedPath().contains("..")
@@ -213,7 +225,7 @@ public final class MainActivity extends Activity {
             return insets.replaceSystemWindowInsets(0, 0, 0, 0);
         });
 
-        webView.addJavascriptInterface(new NativeUiBridge(), "ASTRA_NATIVE_UI");
+        installNativeUiBridge();
         root.addView(webView, new FrameLayout.LayoutParams(-1, -1));
         setContentView(root);
         root.requestApplyInsets();

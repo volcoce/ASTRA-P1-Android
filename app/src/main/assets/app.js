@@ -6,7 +6,8 @@
   const $ = id => document.getElementById(id);
   // The native Activity already reserves system-bar insets for the WebView.
   // Browsers continue using CSS safe areas, without double-padding Android.
-  if(window.ASTRA_NATIVE_UI)document.documentElement.classList.add('astra-native-webview');
+  const nativeShell=Boolean(window.ASTRA_NATIVE_UI)||window.location.origin==='https://appassets.androidplatform.net';
+  if(nativeShell)document.documentElement.classList.add('astra-native-webview');
   const safe = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const pad = n => String(n).padStart(2, '0');
   const isoDay = date => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
@@ -113,7 +114,7 @@
       'content',resolved==='dark'?'#101F2A':'#F8EFD5');
     // System icons track the actual background shown behind transparent bars.
     // The bridge is absent in browsers, so the web preview remains unchanged.
-    window.ASTRA_NATIVE_UI?.setDarkMode?.(resolved==='dark');
+    window.ASTRA_NATIVE_UI?.postMessage?.(resolved==='dark'?'dark':'light');
   }
   function applyElementPalette(){
     document.documentElement.dataset.astraPalette=state.elementPalette;
@@ -186,7 +187,7 @@
   }
 
   // Browser-only deep links. The Android shell keeps its native back handler.
-  const webRouting = !window.ASTRA_NATIVE_UI &&
+  const webRouting = !nativeShell &&
     ['http:','https:'].includes(window.location.protocol) &&
     typeof window.history?.pushState === 'function';
   const routeTabs = new Set(['today','month','calendar','journal','profile']);

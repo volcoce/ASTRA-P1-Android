@@ -37,8 +37,9 @@ def inspect(xml):
     for key in ('allowBackup', 'usesCleartextTraffic'):
         value = app.get(ANDROID + key)
         record(key, value == 'false', value)
-    rules = app.get(ANDROID + 'dataExtractionRules')
-    record('data-extraction-rules-present', bool(rules and rules.startswith('@')), rules)
+    for key in ('dataExtractionRules', 'fullBackupContent'):
+        rules = app.get(ANDROID + key)
+        record(key + '-present', bool(rules and rules.startswith('@')), rules)
     declared = {p.get(ANDROID + 'name'): p.get(ANDROID + 'protectionLevel')
                 for p in root.findall('permission')}
     requested = sorted({p.get(ANDROID + 'name', '') for p in root
