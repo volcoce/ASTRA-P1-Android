@@ -244,6 +244,18 @@ jobs:
           if-no-files-found: warn
       - name: Inventory release dependencies and verify preview signer
         run: bash scripts/validate.sh android-supply-chain
+      - name: Execute encrypted storage tests on disposable Android 35
+        run: bash scripts/validate.sh android-storage-emulator
+      - name: Upload isolated storage test evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ASTRA-encrypted-storage-device
+          path: |
+            app/build/storage-test/device-report.txt
+            app/build/storage-test/device-info.txt
+            app/build/storage-test/emulator.log
+          if-no-files-found: warn
       - name: Upload supply-chain evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

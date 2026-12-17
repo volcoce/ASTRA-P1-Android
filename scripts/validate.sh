@@ -23,6 +23,7 @@ Usage: bash scripts/validate.sh [all|stage] [--with-deps]
   android-supply-chain      Inventory release dependencies, query advisories, verify preview signature
   android-storage-test-build  Compile isolated device APK and instrumentation
   android-storage-device      Run instrumentation on an explicit disposable ANDROID_SERIAL
+  android-storage-emulator    Run instrumentation on a fresh CI Android 35 emulator
   --with-deps               Install Chromium OS dependencies (Ubuntu; only
                             for all or browser-install)
 Historical B6 and physical device validation are separate protocols.
@@ -172,6 +173,35 @@ case "$stage" in
   android-storage-test-build)
     gradle --no-daemon -PastraEncryptedStorageTest=true :app:assembleDebug :app:assembleDebugAndroidTest
     ;;
+  android-storage-emulator)
+    : "${ANDROID_HOME:?Set ANDROID_HOME to the Android SDK directory}"
+    test "${GITHUB_ACTIONS:-}" = true
+    test -c /dev/kvm
+    sudo chmod 0666 /dev/kvm
+    sdkmanager="$(find "$ANDROID_HOME/cmdline-tools" -type f -path '*/bin/sdkmanager' | sort -V | tail -n 1)"
+    avdmanager="$(dirname "$sdkmanager")/avdmanager"
+    image="system-images;android-35;google_apis;x86_64"
+    "$sdkmanager" --install "platform-tools" "emulator" "$image"
+    export ANDROID_AVD_HOME="$RUNNER_TEMP/astra-storage-avd"
+    mkdir -p "$ANDROID_AVD_HOME" app/build/storage-test
+    printf "no\n" | "$avdmanager" create avd --name astra-storage-ci --package "$image"
+    export ANDROID_SERIAL=emulator-5556
+    if adb devices | grep -q "^${ANDROID_SERIAL}[[:space:]]"; then exit 1; fi
+    "$ANDROID_HOME/emulator/emulator" -avd astra-storage-ci -port 5556 -no-window -no-audio -no-snapshot -wipe-data -no-boot-anim -gpu swiftshader -accel on >app/build/storage-test/emulator.log 2>&1 &
+    emulator_pid=$!
+    trap 'adb -s "$ANDROID_SERIAL" emu kill >/dev/null 2>&1 || true; kill "$emulator_pid" 2>/dev/null || true' EXIT
+    timeout 240 adb -s "$ANDROID_SERIAL" wait-for-device
+    ready=0
+    for attempt in $(seq 1 120); do
+      if [[ "$(adb -s "$ANDROID_SERIAL" shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then ready=1; break; fi
+      sleep 2
+    done
+    test "$ready" = 1
+    adb -s "$ANDROID_SERIAL" shell wm dismiss-keyguard
+    adb -s "$ANDROID_SERIAL" shell getprop ro.build.fingerprint > app/build/storage-test/device-info.txt
+    adb -s "$ANDROID_SERIAL" shell dumpsys webviewupdate >> app/build/storage-test/device-info.txt
+    timeout 360 bash scripts/validate.sh android-storage-device
+    ;;
   android-storage-device)
     : "${ANDROID_SERIAL:?Select an explicit disposable Android device}"
     adb -s "$ANDROID_SERIAL" get-state
@@ -181,8 +211,18 @@ case "$stage" in
       echo 'Storage test package already installed; use a fresh disposable instance.' >&2
       exit 1
     fi
-    adb -s "$ANDROID_SERIAL" install app/build/storage-test/outputs/apk/debug/app-debug.apk
-    adb -s "$ANDROID_SERIAL" install app/build/storage-test/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+    : "${ANDROID_HOME:?Set ANDROID_HOME to the Android SDK directory}"
+    apkanalyzer="$(find "$ANDROID_HOME/cmdline-tools" -type f -path '*/bin/apkanalyzer' | sort -V | tail -n 1)"
+    app_apk=app/build/storage-test/outputs/apk/debug/app-debug.apk
+    test_apk=app/build/storage-test/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+    test "$("$apkanalyzer" manifest application-id "$app_apk")" = "$target"
+    test "$("$apkanalyzer" manifest application-id "$test_apk")" = "$target.test"
+    if adb -s "$ANDROID_SERIAL" shell pm path "$target.test" | grep -q '^package:'; then
+      echo 'Instrumentation already installed; use a fresh disposable instance.' >&2
+      exit 1
+    fi
+    adb -s "$ANDROID_SERIAL" install "$app_apk"
+    adb -s "$ANDROID_SERIAL" install "$test_apk"
     report=app/build/storage-test/device-report.txt
     adb -s "$ANDROID_SERIAL" shell am instrument -w "$target.test/org.astra.publicapp.StorageDeviceInstrumentation" | tee "$report"
     grep -q '^ASTRA_STORAGE_DEVICE_PASS' "$report"

@@ -39,12 +39,13 @@ final class AndroidEncryptedStorage {
 
     byte[] load() throws GeneralSecurityException, IOException {
         synchronized (PROCESS_LOCK) {
-            return vault.load();
+            return loadChecked();
         }
     }
 
     void replace(byte[] expected, byte[] next) throws GeneralSecurityException, IOException {
         synchronized (PROCESS_LOCK) {
+            loadChecked(); // Missing ciphertext with a surviving key is not a fresh install.
             vault.replace(expected, next);
         }
     }
@@ -52,8 +53,21 @@ final class AndroidEncryptedStorage {
     EncryptedStateVault.MigrationResult migrate(EncryptedStateVault.LegacyState legacy)
             throws GeneralSecurityException, IOException {
         synchronized (PROCESS_LOCK) {
+            loadChecked();
             return vault.migrate(legacy);
         }
+    }
+
+    private byte[] loadChecked() throws GeneralSecurityException, IOException {
+        byte[] state = vault.load();
+        if (state == null) {
+            KeyStore store = KeyStore.getInstance(PROVIDER);
+            store.load(null);
+            if (store.containsAlias(ALIAS)) {
+                throw new IOException("Vault file missing while key exists; recovery required");
+            }
+        }
+        return state;
     }
 
     private static SecretKey key(boolean allowCreate) throws GeneralSecurityException, IOException {
