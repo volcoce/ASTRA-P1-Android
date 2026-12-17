@@ -1,0 +1,88 @@
+name: JPL Short Stellar Control
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'tests/fixtures/jpl-hst-short-control-v1.json'
+      - 'scripts/acquire-jpl-hst-short-control.py'
+      - 'scripts/acquire-jpl-hst-fixed-control.py'
+      - 'scripts/acquire-jpl-observational-metadata.py'
+      - 'scripts/audit-jpl-hst-omega-cen-detectability.py'
+      - 'scripts/audit-jpl-hst-omega-cen-wcs.py'
+      - 'scripts/register-jpl-hst-fixed-control.py'
+      - '.github/workflows/jpl-short-stellar-control.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  short-stellar-control:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Install research-only tools and run synthetic tests
+        run: |
+          python3 -m venv "$RUNNER_TEMP/control-venv"
+          "$RUNNER_TEMP/control-venv/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: numpy==2.2.6 scipy==1.15.3 astropy==7.1.1 pyerfa==2.0.1.5 stwcs==1.7.7 photutils==2.3.0
+          "$RUNNER_TEMP/control-venv/bin/python" scripts/acquire-jpl-hst-short-control.py --self-test
+      - name: Restore pinned PSF and previous field identity ledger
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/psf"
+          gh api repos/volcoce/Astra/actions/artifacts/17100506222/zip > "$RUNNER_TEMP/psf.zip"
+          echo '6afec1ca316318ed6f25b74defb89fc1bf415b6d19b73242fca3502a97349703  '"$RUNNER_TEMP/psf.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/psf.zip" -d "$RUNNER_TEMP/psf"
+          cd "$RUNNER_TEMP/psf"
+          echo '131e6bd5ef1eef5305761fb27de6789a201825d8fb415175694085bb3351c28a  STDPSF_WFC3UV_F606W.fits' | sha256sum --check
+          gh api repos/volcoce/Astra/actions/artifacts/17054390545/zip > "$RUNNER_TEMP/previous-gaia.zip"
+          echo '22451716032c8aa56f40415d0952501e807715d514787382238490678de3d3ae  '"$RUNNER_TEMP/previous-gaia.zip" | sha256sum --check
+      - name: Discover and freeze prospective selection
+        run: |
+          "$RUNNER_TEMP/control-venv/bin/python" -u scripts/acquire-jpl-hst-short-control.py --discover "$RUNNER_TEMP/short-control"
+      - name: Preserve selection before FITS acquisition
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ASTRA-JPL-short-control-selection
+          path: |
+            ${{ runner.temp }}/short-control/selection.json
+            ${{ runner.temp }}/short-control/metadata
+          if-no-files-found: warn
+          retention-days: 90
+      - name: Acquire exact selected MAST products
+        run: |
+          "$RUNNER_TEMP/control-venv/bin/python" -u scripts/acquire-jpl-hst-short-control.py --acquire "$RUNNER_TEMP/short-control"
+      - name: Preserve source FITS and acquisition inventory
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ASTRA-JPL-short-control-source
+          path: ${{ runner.temp }}/short-control
+          if-no-files-found: warn
+          retention-days: 90
+      - name: Freeze Gaia cone queries before detectability
+        run: |
+          "$RUNNER_TEMP/control-venv/bin/python" -u scripts/acquire-jpl-hst-short-control.py --gaia "$RUNNER_TEMP/short-control" "$RUNNER_TEMP/previous-gaia.zip" "$RUNNER_TEMP/short-gaia"
+      - name: Preserve Gaia responses and geometry ledger
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ASTRA-JPL-short-control-gaia
+          path: ${{ runner.temp }}/short-gaia
+          if-no-files-found: warn
+          retention-days: 90
+      - name: Training-only fixed-position detectability without registration
+        run: |
+          "$RUNNER_TEMP/control-venv/bin/python" -u scripts/acquire-jpl-hst-short-control.py --audit "$RUNNER_TEMP/short-control" "$RUNNER_TEMP/short-gaia" "$RUNNER_TEMP/psf/STDPSF_WFC3UV_F606W.fits" "$RUNNER_TEMP/short-results"
+      - name: Preserve all successful and failed diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ASTRA-JPL-short-control-detectability
+          path: ${{ runner.temp }}/short-results
+          if-no-files-found: warn
+          retention-days: 90
