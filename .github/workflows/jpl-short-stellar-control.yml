@@ -40,13 +40,13 @@ jobs:
           echo '131e6bd5ef1eef5305761fb27de6789a201825d8fb415175694085bb3351c28a  STDPSF_WFC3UV_F606W.fits' | sha256sum --check
           gh api repos/volcoce/Astra/actions/artifacts/17054390545/zip > "$RUNNER_TEMP/previous-gaia.zip"
           echo '22451716032c8aa56f40415d0952501e807715d514787382238490678de3d3ae  '"$RUNNER_TEMP/previous-gaia.zip" | sha256sum --check
-      - name: Restore failed discovery evidence and freeze individual member selection
+      - name: Restore frozen member evidence and resolve association telemetry
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api repos/volcoce/Astra/actions/artifacts/17119194113/zip > "$RUNNER_TEMP/first-selection.zip"
-          echo '456d56712f99f07516770936e7ad69d364f81a46decd6a6dde504a16a3348e4d  '"$RUNNER_TEMP/first-selection.zip" | sha256sum --check
-          "$RUNNER_TEMP/control-venv/bin/python" -u scripts/acquire-jpl-hst-short-control.py --discover "$RUNNER_TEMP/short-control" "$RUNNER_TEMP/first-selection.zip"
+          gh api repos/volcoce/Astra/actions/artifacts/17120915296/zip > "$RUNNER_TEMP/member-selection.zip"
+          echo 'b2c243e387ef99528e8b485d21475313e8ca50ab1b1c19482b04fcf338a87532  '"$RUNNER_TEMP/member-selection.zip" | sha256sum --check
+          "$RUNNER_TEMP/control-venv/bin/python" -u scripts/acquire-jpl-hst-short-control.py --discover "$RUNNER_TEMP/short-control" "$RUNNER_TEMP/member-selection.zip"
       - name: Preserve selection before FITS acquisition
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
