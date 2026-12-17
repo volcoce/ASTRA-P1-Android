@@ -308,6 +308,7 @@ public final class MainActivity extends Activity {
                 if ("GET".equalsIgnoreCase(request.getMethod()) && isGeocodingApi(uri)) return null;
                 if (!isLocalAsset(uri)) return forbidden();
                 WebResourceResponse response = loader.shouldInterceptRequest(uri);
+                if (ENCRYPTED_STORAGE_ENABLED) response = StorageBoundaryProbe.intercept(uri, response);
                 return response != null ? response : forbidden();
             }
         });

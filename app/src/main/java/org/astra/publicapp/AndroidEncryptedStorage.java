@@ -127,6 +127,7 @@ final class AndroidEncryptedStorage {
         @Override public void write(byte[] envelope) throws IOException {
             FileOutputStream output = file.startWrite();
             try {
+                StorageBoundaryProbe.beforeWrite(base, output, envelope);
                 output.write(envelope);
                 output.getFD().sync();
                 file.finishWrite(output);
@@ -134,6 +135,7 @@ final class AndroidEncryptedStorage {
                 file.failWrite(output);
                 throw error;
             }
+            StorageBoundaryProbe.afterWrite(base);
         }
     }
 }

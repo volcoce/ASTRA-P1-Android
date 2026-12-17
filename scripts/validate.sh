@@ -158,6 +158,7 @@ case "$stage" in
     python3 tests/test_apk_assets.py
     python3 scripts/check-apk-assets.py app/build/outputs/apk/debug/app-debug.apk \
       app/runtime-assets.txt app/src/main/assets
+    python3 scripts/check-storage-probe-packaging.py app/build/outputs/apk/debug/app-debug.apk
     ;;
   android-release-security)
     : "${ANDROID_HOME:?Set ANDROID_HOME to the Android SDK directory}"
@@ -169,10 +170,12 @@ case "$stage" in
     python3 scripts/check-release-manifest.py "$apkanalyzer" \
       app/build/outputs/apk/release/app-release-unsigned.apk \
       app/build/reports/security/release-manifest.json
+    python3 scripts/check-storage-probe-packaging.py app/build/outputs/apk/release/app-release-unsigned.apk
     ;;
   android-storage-test-build)
     python3 tests/test_storage_device_report.py
     gradle --no-daemon -PastraEncryptedStorageTest=true :app:assembleDebug :app:assembleDebugAndroidTest
+    python3 scripts/check-storage-probe-packaging.py app/build/storage-test/outputs/apk/debug/app-debug.apk --isolated
     ;;
   android-storage-emulator)
     : "${ANDROID_HOME:?Set ANDROID_HOME to the Android SDK directory}"
@@ -208,7 +211,7 @@ case "$stage" in
     "$adb_bin" -s "$ANDROID_SERIAL" shell getprop ro.build.fingerprint > app/build/storage-test/device-info.txt
     "$adb_bin" -s "$ANDROID_SERIAL" shell dumpsys webviewupdate >> app/build/storage-test/device-info.txt
     timeout 360 bash scripts/validate.sh android-storage-device
-    timeout 600 bash scripts/check-storage-process-death.sh
+    timeout 900 bash scripts/check-storage-process-death.sh
     ;;
   android-storage-device)
     : "${ANDROID_SERIAL:?Select an explicit disposable Android device}"

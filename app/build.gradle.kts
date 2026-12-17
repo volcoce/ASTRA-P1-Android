@@ -32,6 +32,9 @@ val prepareRuntimeAssets by tasks.registering(Sync::class) {
 
 android {
     sourceSets.getByName("main").assets.setSrcDirs(listOf(runtimeAssetDirectory))
+    // Fault probe implementation exists only in the explicitly isolated debug APK.
+    sourceSets.getByName("debug").java.srcDir(if (encryptedStorageTest) "src/storageProbe/java" else "src/storageNormal/java")
+    sourceSets.getByName("release").java.srcDir("src/storageNormal/java")
     namespace = "org.astra.publicapp"
     compileSdk = 37
 

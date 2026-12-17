@@ -166,6 +166,11 @@ public final class StorageDeviceInstrumentation extends Instrumentation {
         File base=new File(context.getNoBackupFilesDir(),"astra-state.vault");
         AndroidEncryptedStorage storage=new AndroidEncryptedStorage(context);
         String original=new String(ORIGINAL,StandardCharsets.UTF_8);
+        if (step.startsWith("boundary-") || step.startsWith("recover-boundary-")
+                || step.equals("key-loss") || step.equals("recover-key-loss")) {
+            runActualBoundary(context, step, base, storage, original);
+            return;
+        }
         switch(step) {
             case "before-migration":
                 check(storage.load()==null,"fresh crash fixture");
@@ -238,6 +243,137 @@ public final class StorageDeviceInstrumentation extends Instrumentation {
             default: throw new AssertionError("unknown crash phase");
         }
         throw new AssertionError("checkpoint returned without process death");
+    }
+
+
+    // Each new boundary is an independent fresh migration, not a reconstruction
+    // of an intermediate state. Only the isolated debug variant has active probes.
+    private void runActualBoundary(Context context, String step, File base,
+                                   AndroidEncryptedStorage storage, String original) throws Exception {
+        KeyStore keys=KeyStore.getInstance("AndroidKeyStore");
+        keys.load(null);
+        File partial=new File(base.getPath()+".new");
+        if (step.startsWith("boundary-") || step.equals("key-loss")) {
+            check(!keys.containsAlias(ALIAS) && storage.load()==null && !base.exists()
+                    && !partial.exists(),"fresh boundary fixture");
+            seedLegacy(context);
+            if (step.equals("key-loss")) {
+                Activity activity=launch(context);
+                awaitMigrated(findWebView(activity),"dark");
+                check(Arrays.equals(ORIGINAL,storage.load()),"intact authenticated ciphertext before key deletion");
+                finishActivity(activity);
+                rememberHash(context,base);
+                keys.load(null);
+                check(keys.containsAlias(ALIAS) && keys.getKey(ALIAS,null).getEncoded()==null,"real non-exportable key");
+                keys.deleteEntry(ALIAS); // Isolated fixture UID only, with intact ciphertext.
+                assertReadWriteRefused(storage);
+                keys.load(null);
+                check(!keys.containsAlias(ALIAS),"lost key not recreated");
+                checkHash(context,base);
+                checkpoint(context,step);
+                return;
+            }
+
+            StorageBoundaryProbe.arm(context,step);
+            Activity activity=launch(context);
+            WebView web=findWebView(activity);
+            boolean nativeProbe=step.equals("boundary-first-write")||step.equals("boundary-native-commit");
+            if (nativeProbe) {
+                long end=android.os.SystemClock.elapsedRealtime()+45000;
+                while(!StorageBoundaryProbe.reached(step)&&android.os.SystemClock.elapsedRealtime()<end)Thread.sleep(100);
+                check(StorageBoundaryProbe.reached(step),"native boundary not reached");
+            } else {
+                awaitTrue(web,"window.__astraStorageProbe==="+JSONObject.quote(step));
+            }
+            boolean cleanup=step.equals("boundary-cleanup");
+            boolean marker=cleanup||step.equals("boundary-marker");
+            check("true".equals(evaluate(web,"localStorage.getItem('astra-public-v1')==="+
+                    (cleanup?"null":JSONObject.quote(original))+" && localStorage.getItem('astra-native-storage-v1')==="+
+                    (marker?"'1'":"null"))),"live legacy and ownership state at boundary");
+            keys.load(null);
+            check(keys.containsAlias(ALIAS),"real key created");
+            if (step.equals("boundary-first-write")) {
+                check(!base.exists() && partial.isFile() && partial.length()==32,"actual incomplete first envelope");
+                rememberHash(context,partial);
+            } else {
+                check(base.isFile() && !partial.exists(),"real committed vault");
+                if (!nativeProbe) check(Arrays.equals(ORIGINAL,storage.load()),"authenticated bytes at WebView boundary");
+                rememberHash(context,base);
+            }
+            check("true".equals(evaluate(web,"document.querySelector('#app').childElementCount===0")),"startup not yet published");
+            checkpoint(context,step);
+            return;
+        }
+
+        if (step.equals("recover-boundary-first-write")) {
+            check(!base.exists() && partial.isFile() && keys.containsAlias(ALIAS),"incomplete first write survived death");
+            checkHash(context,partial);
+            assertReadWriteRefused(storage);
+            Activity activity=launch(context);
+            WebView web=findWebView(activity);
+            awaitTrue(web,"!!document.querySelector('dialog[aria-label=\"Récupération du stockage\"][open]')"
+                    +" && localStorage.getItem('astra-public-v1')==="+JSONObject.quote(original)
+                    +" && localStorage.getItem('astra-native-storage-v1')===null");
+            // Observe the actual explicit export bytes without creating a download.
+            check("true".equals(evaluate(web,"(()=>{const d=document.querySelector('dialog[aria-label=\"Récupération du stockage\"]');"
+                    +"const b=[...d.querySelectorAll('button')].find(x=>x.textContent.startsWith('Exporter une copie'));"
+                    +"if(!b)return false;const make=URL.createObjectURL.bind(URL);"
+                    +"URL.createObjectURL=blob=>{blob.text().then(t=>window.__astraRecoveryExport=t);return make(blob)};"
+                    +"HTMLAnchorElement.prototype.click=function(){};b.click();return true})()")),"explicit recovery export offered");
+            awaitTrue(web,"window.__astraRecoveryExport==="+JSONObject.quote(original));
+            checkHash(context,partial);
+            check(!base.exists() && keys.containsAlias(ALIAS),"no silent reset after first write");
+            finishActivity(activity);
+            return;
+        }
+
+        if (step.equals("recover-key-loss")) {
+            check(!keys.containsAlias(ALIAS) && base.isFile(),"lost key and intact ciphertext survived death");
+            checkHash(context,base);
+            assertReadWriteRefused(storage);
+            Activity activity=launch(context);
+            WebView web=findWebView(activity);
+            awaitTrue(web,"!!document.querySelector('dialog[aria-label=\"Récupération du stockage\"][open]')"
+                    +" && localStorage.getItem('astra-public-v1')===null"
+                    +" && localStorage.getItem('astra-native-storage-v1')==='1'");
+            check("true".equals(evaluate(web,"![...document.querySelector('dialog[aria-label=\"Récupération du stockage\"]').querySelectorAll('button')].some(b=>b.textContent.startsWith('Exporter une copie'))")),"no fabricated decrypted export");
+            keys.load(null);
+            check(!keys.containsAlias(ALIAS),"key not regenerated on startup");
+            checkHash(context,base);
+            finishActivity(activity);
+            return;
+        }
+
+        // A committed migration must resume regardless of whether WebView
+        // persisted the marker/cleanup before the abrupt process stop.
+        check(step.matches("recover-boundary-(native-commit|readback|marker|cleanup)"),"unknown recovery phase");
+        check(Arrays.equals(ORIGINAL,storage.load()),"exact surviving authenticated migration bytes");
+        checkHash(context,base);
+        Activity activity=launch(context);
+        awaitMigrated(findWebView(activity),"dark");
+        check(Arrays.equals(ORIGINAL,storage.load()),"exact recovered records");
+        checkHash(context,base); // No rewrite or new encrypted snapshot on retry.
+        finishActivity(activity);
+    }
+
+    private static void assertReadWriteRefused(AndroidEncryptedStorage storage) throws Exception {
+        try { storage.load(); throw new AssertionError("unreadable vault accepted"); }
+        catch (IOException | GeneralSecurityException expected) { /* fail closed */ }
+        try { storage.replace(null,NEXT); throw new AssertionError("unreadable vault overwritten"); }
+        catch (IOException | GeneralSecurityException expected) { /* fail closed */ }
+    }
+
+    private static void rememberHash(Context context,File file) throws Exception {
+        try(FileOutputStream output=new FileOutputStream(new File(context.getFilesDir(),"boundary.sha256"))){
+            output.write(MessageDigest.getInstance("SHA-256").digest(java.nio.file.Files.readAllBytes(file.toPath())));
+            output.getFD().sync();
+        }
+    }
+
+    private static void checkHash(Context context,File file) throws Exception {
+        byte[] expected=java.nio.file.Files.readAllBytes(new File(context.getFilesDir(),"boundary.sha256").toPath());
+        check(Arrays.equals(expected,MessageDigest.getInstance("SHA-256").digest(
+                java.nio.file.Files.readAllBytes(file.toPath()))),"ciphertext or partial artifact changed");
     }
 
     private void awaitMigrated(WebView web,String theme) throws Exception {
