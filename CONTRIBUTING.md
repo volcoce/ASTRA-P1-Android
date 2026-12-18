@@ -51,7 +51,7 @@ Run checks appropriate to the edited area, and use CI as the canonical complete 
 | CSS | `npm run lint:css` |
 | JS bundle | `npm run bundle` |
 | Rust formatting | `cd rust && cargo fmt --all -- --check` |
-| Rust lint | `bash scripts/validate.sh rust-lint` (default and all features, native targets and WASM library) |
+| Rust lint | `bash scripts/validate.sh rust-lint` (default, no-default and all features, native targets and WASM library) |
 | Rust tests | `cd rust && cargo test --workspace --locked` |
 | WASM parity | Build WASM, then `node --test tests/rust-parity.mjs` |
 | Android and browser | [Android CI](https://github.com/volcoce/Astra/actions/workflows/android.yml) |
@@ -94,7 +94,7 @@ A reviewer can identify why a change exists, run its tests from a clean clone, u
 
 ### Rust lint policy
 
-Workspace crates must inherit the policy in `rust/Cargo.toml`. Rust 1.85.1 remains pinned; every warning is an error, and unsafe code is denied in first-party Rust targets, with narrow documented exceptions for the existing ten unmangled scalar WASM exports (no unsafe blocks). The required Rust CI checks default and all-feature native targets and the all-feature WASM library, including the optional astronomical probe, without downloading JPL kernels.
+Workspace crates must inherit the policy in `rust/Cargo.toml`. Rust 1.85.1 remains pinned; every warning is an error, and unsafe code is denied in first-party Rust targets, with narrow documented exceptions for the existing ten unmangled scalar WASM exports (no unsafe blocks). The required Rust CI checks three explicit feature profiles (default, no default features, and all features) for native targets and the WASM library, including the optional astronomical probe, without downloading JPL kernels. The default and no-default profiles are currently equivalent; both are retained to catch future changes to default features.
 
 Enable high-value Clippy restrictions explicitly: incomplete/debug macros, deliberate memory leaks, undocumented unsafe blocks, unexplained allowances and selected resource/efficiency checks. The workspace denies panic, unwrap, expect, unreachable, unchecked indexing and slicing, unchecked arithmetic, unchecked time subtraction, unchecked casts and process exit across all first-party targets, including tests and research examples. An exception must be narrow, justified with a reason, and preferably use `#[expect(...)]` so obsolete exceptions are detected. No crate-wide blanket allowances. The validated-longitude aspect lookup now returns no match instead of panicking if its internal invariant is violated.
 
