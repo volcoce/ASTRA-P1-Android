@@ -253,7 +253,10 @@ public final class StorageDeviceInstrumentation extends Instrumentation {
                 else check(Arrays.equals(ORIGINAL,expected),"original migrated state");
                 byte[] ciphertext=java.nio.file.Files.readAllBytes(base.toPath());
                 diagnosticStep(context,"native-snapshot-valid");
-                Activity activity=launch(context);
+                // The real launcher Activity is already in its task after the user restart.
+                // Force a separate task for instrumentation so startActivitySync observes
+                // a new Activity instead of waiting indefinitely for a reused instance.
+                Activity activity=launch(context,true);
                 diagnosticStep(context,"activity-launched");
                 check(awaitMigrationState(findWebView(activity),storage,expected),"ready after independent restart");
                 diagnosticStep(context,"webview-ready");
@@ -600,8 +603,15 @@ public final class StorageDeviceInstrumentation extends Instrumentation {
     }
 
     private Activity launch(Context context) {
+        return launch(context,false);
+    }
+    private Activity launch(Context context,boolean freshTask) {
         Intent intent=new Intent(Intent.ACTION_MAIN).setClassName(context,MainActivity.class.getName())
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        // A live/recent launcher task otherwise gets reused, and startActivitySync
+        // waits for a new Activity event that never arrives. Only the independent
+        // post-restart verification requests a fresh task; normal probes are unchanged.
+        if(freshTask) intent.addFlags(Intent.FLAG_ACTIVITY_MULTIPLE_TASK);
         Activity activity=startActivitySync(intent);
         waitForIdleSync();
         return activity;
