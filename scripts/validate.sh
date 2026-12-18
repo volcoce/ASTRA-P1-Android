@@ -174,6 +174,7 @@ case "$stage" in
     ;;
   android-storage-test-build)
     python3 tests/test_storage_device_report.py
+    python3 tests/test_storage_user_restart.py
     gradle --no-daemon -PastraEncryptedStorageTest=true :app:assembleDebug :app:assembleDebugAndroidTest
     python3 scripts/check-storage-probe-packaging.py app/build/storage-test/outputs/apk/debug/app-debug.apk --isolated
     ;;

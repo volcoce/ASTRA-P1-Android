@@ -31,17 +31,20 @@ def nodes():
 def match(node, label):
     return any(node.get(k, "").strip().casefold() == label.casefold() for k in ("text", "content-desc"))
 
-def wait_for(predicate, seconds=35):
+def wait_for(predicate, seconds=35, *, stage="restart UI"):
     end = time.monotonic() + seconds
     while time.monotonic() < end:
         try:
             result = predicate(nodes())
-            if result:
+            # ElementTree leaf nodes are false in a boolean context. Match
+            # only None as absent; an enabled leaf button is a real result.
+            if result is not None:
+                print(f"UI observed: {stage}", flush=True)
                 return result
         except (ET.ParseError, RuntimeError, subprocess.TimeoutExpired):
             pass
         time.sleep(1)
-    raise RuntimeError("expected restart UI not found")
+    raise RuntimeError(f"expected {stage} not found")
 
 def tap(node):
     bounds = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.get("bounds", ""))
@@ -54,19 +57,26 @@ def labeled(elements, label, package):
     return next((n for n in elements if n.get("package")==package and match(n,label)
                  and n.get("enabled")=="true"), None)
 
+def startup_state(elements):
+    if labeled(elements,"Ouvrir les paramètres Android",TARGET) is not None:
+        return "pending"
+    if any(n.get("package")==TARGET and match(n,"Bienvenue dans ASTRA") for n in elements):
+        return "ready"
+    return None
+
 def pid():
     return adb("shell", "pidof", TARGET, check=False)
 
 def force_stop_from_ui():
-    tap(wait_for(lambda es: labeled(es,"Ouvrir les paramètres Android",TARGET)))
+    tap(wait_for(lambda es: labeled(es,"Ouvrir les paramètres Android",TARGET), stage="pending settings button"))
     def app_details(es):
         own_app = any(n.get("package")=="com.android.settings" and match(n,"ASTRA Storage Test") for n in es)
         if own_app:
             return labeled(es,"Force stop","com.android.settings")
         return None
-    tap(wait_for(app_details))
+    tap(wait_for(app_details, stage="isolated app-info Force stop button"))
     # Only the confirmation dialog in Settings. Do not select any storage action.
-    tap(wait_for(lambda es: labeled(es,"OK","com.android.settings")))
+    tap(wait_for(lambda es: labeled(es,"OK","com.android.settings"), stage="system Force stop confirmation"))
     end=time.monotonic()+15
     while pid() and time.monotonic()<end:
         time.sleep(.5)
@@ -103,11 +113,7 @@ def run():
                 adb("shell","am","start","-W","-a","android.intent.action.MAIN","-c","android.intent.category.LAUNCHER","-n",TARGET+"/org.astra.publicapp.MainActivity")
                 current=pid()
                 ensure(current and current!=old,"launcher did not create a new process")
-                def startup(es):
-                    if labeled(es,"Ouvrir les paramètres Android",TARGET): return "pending"
-                    if any(n.get("package")==TARGET and match(n,"Bienvenue dans ASTRA") for n in es): return "ready"
-                    return None
-                status=wait_for(startup)
+                status=wait_for(startup_state, stage="relaunch pending or ready UI")
                 with (OUT/"user-restart.lifecycle.txt").open("a") as f:
                     f.write(f"attempt={attempt} previous_pid={old} new_pid={current} UI={status}\n")
                 if status=="ready":
