@@ -22,6 +22,7 @@ Usage: bash scripts/validate.sh [all|stage] [--with-deps]
   android-release-security  Build an unsigned release APK and check its manifest
   android-supply-chain      Inventory release dependencies, query advisories, verify preview signature
   android-storage-test-build  Compile isolated device APK and instrumentation
+  android-cloud-test-build  Compile isolated AndroidJUnitRunner cloud test APKs
   android-storage-device      Run instrumentation on an explicit disposable ANDROID_SERIAL
   android-storage-emulator    Run instrumentation on a fresh CI Android 35 emulator
   --with-deps               Install Chromium OS dependencies (Ubuntu; only
@@ -177,6 +178,23 @@ case "$stage" in
     python3 tests/test_storage_user_restart.py
     gradle --no-daemon -PastraEncryptedStorageTest=true :app:assembleDebug :app:assembleDebugAndroidTest
     python3 scripts/check-storage-probe-packaging.py app/build/storage-test/outputs/apk/debug/app-debug.apk --isolated
+    ;;
+  android-cloud-test-build)
+    : "${ANDROID_HOME:?Android SDK required}"
+    gradle --no-daemon -PastraEncryptedStorageTest=true -PastraCloudDeviceTest=true :app:assembleDebug :app:assembleDebugAndroidTest
+    apk=app/build/cloud-test/outputs/apk/debug/app-debug.apk
+    testapk=app/build/cloud-test/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+    test -s "$apk" && test -s "$testapk"
+    python3 scripts/check-storage-probe-packaging.py "$apk" --isolated
+    analyzer="$(find "$ANDROID_HOME/cmdline-tools" -type f -path '*/bin/apkanalyzer' | sort -V | tail -n 1)"
+    test "$("$analyzer" manifest application-id "$apk")" = org.astra.publicapp.preview.storagetest
+    test "$("$analyzer" manifest application-id "$testapk")" = org.astra.publicapp.preview.storagetest.test
+    "$analyzer" manifest print "$testapk" | grep -q 'androidx.test.runner.AndroidJUnitRunner'
+    cert="$(keytool -exportcert -storetype PKCS12 -keystore ci/astra-preview-test-signing.p12 -storepass astra-preview-TEST-only-2026 -alias astra_preview | sha256sum | cut -d' ' -f1)"
+    for f in "$apk" "$testapk"; do
+        python3 scripts/verify-apk-signature.py "$ANDROID_HOME/build-tools/37.0.0/apksigner" "$f" "$f.signature.json" --expected-cert "$cert" >/dev/null
+    done
+    echo "PASS: cloud JUnit fixture APKs, isolated identity, runner and signer"
     ;;
   android-storage-emulator)
     : "${ANDROID_HOME:?Set ANDROID_HOME to the Android SDK directory}"
