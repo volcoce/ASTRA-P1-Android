@@ -50,6 +50,11 @@ public final class StorageDeviceInstrumentation extends Instrumentation {
         try {
             Context context = getTargetContext();
             check(TEST_PACKAGE.equals(context.getPackageName()), "isolated package required");
+            if ("verify-confirmed".equals(phase)) {
+                File trace = new File(context.getFilesDir(), "verify-confirmed.trace");
+                if (trace.exists() && !trace.delete()) throw new IOException("diagnostic trace reset");
+                diagnosticStep(context, "instrumentation-start");
+            }
             if (phase != null) {
                 runCrashPhase(context, phase);
                 result.putString("stream","\n"+observation+"ASTRA_STORAGE_DEVICE_PASS\n");
@@ -120,6 +125,18 @@ public final class StorageDeviceInstrumentation extends Instrumentation {
             result.putString("stream","\n"+observation+"ASTRA_STORAGE_DEVICE_FAIL: "+error.getClass().getSimpleName()
                     +(error instanceof AssertionError ? ": "+error.getMessage() : "")+"\n");
             finish(Activity.RESULT_CANCELED,result);
+        }
+    }
+
+
+    // Synthetic instrumentation-only breadcrumbs, synced to the sandboxed app's
+    // private storage. No state bytes or personal data are logged.
+    private void diagnosticStep(Context context, String label) throws IOException {
+        File trace = new File(context.getFilesDir(), "verify-confirmed.trace");
+        try (FileOutputStream stream = new FileOutputStream(trace, true)) {
+            String entry = android.os.SystemClock.elapsedRealtime() + ":" + label + "\n";
+            stream.write(entry.getBytes(StandardCharsets.US_ASCII));
+            stream.getFD().sync();
         }
     }
 
@@ -224,18 +241,25 @@ public final class StorageDeviceInstrumentation extends Instrumentation {
                 return;
             }
             case "verify-confirmed": {
+                diagnosticStep(context,"native-record-entry");
                 check(storage.loadRecord().hasMigration() && !storage.loadRecord().pending(),"confirmed migration");
+                diagnosticStep(context,"native-record-confirmed");
                 check(JSONObject.NULL.equals(legacyValue(context,false)),"no legacy resurrection after confirmation");
+                diagnosticStep(context,"webview-legacy-absent");
                 byte[] expected=storage.load();
                 File saved=new File(context.getFilesDir(),"crash-save.sha256");
                 if(saved.exists()) check(Arrays.equals(java.nio.file.Files.readAllBytes(saved.toPath()),
                         MessageDigest.getInstance("SHA-256").digest(expected)),"last saved state");
                 else check(Arrays.equals(ORIGINAL,expected),"original migrated state");
                 byte[] ciphertext=java.nio.file.Files.readAllBytes(base.toPath());
+                diagnosticStep(context,"native-snapshot-valid");
                 Activity activity=launch(context);
+                diagnosticStep(context,"activity-launched");
                 check(awaitMigrationState(findWebView(activity),storage,expected),"ready after independent restart");
+                diagnosticStep(context,"webview-ready");
                 check(Arrays.equals(ciphertext,java.nio.file.Files.readAllBytes(base.toPath())),"no rewrite of confirmed vault");
                 finishActivity(activity);
+                diagnosticStep(context,"instrumentation-finished");
                 return;
             }
             case "stale-after-save": {

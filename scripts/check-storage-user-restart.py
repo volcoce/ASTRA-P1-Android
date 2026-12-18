@@ -76,6 +76,49 @@ def stop_isolated(expected_pid=None):
         time.sleep(.5)
     ensure(not pid(), "isolated process still running")
 
+
+def selected_logcat(text):
+    # Synthetic disposable emulator. Keep system process/ANR/instrumentation
+    # diagnostics only; never publish an unfiltered logcat.
+    system_tags = re.compile(r"ActivityManager|ActivityTaskManager|AndroidRuntime|am_proc_start|am_proc_died|am_instrument|ANR|ActivityThread|Zygote|WebViewFactory", re.I)
+    relevant = re.compile(re.escape(TARGET) + r"|storagetest\.test|instrumentation|ANR|FATAL EXCEPTION|Process .* died|am_proc_", re.I)
+    secret = re.compile(r"authorization|bearer[ =]|password|api[_-]?key|token[ =]", re.I)
+    lines = [line[:700] for line in text.splitlines()
+             if (TARGET in line or (system_tags.search(line) and relevant.search(line)))
+             and not secret.search(line)]
+    return "\n".join(lines[-350:])
+
+def timeout_diagnostics():
+    # Capture diagnostic evidence before the finally block stops this sandboxed
+    # process. All commands are bounded and failure to collect is explicit.
+    def probe(name, args, timeout=8):
+        try:
+            result = subprocess.run([*ADB, *args], capture_output=True, text=True, timeout=timeout)
+            output = result.stdout.strip()
+            if name == "system-logcat":
+                output = selected_logcat(output)
+            elif name == "android-processes":
+                output = "\n".join(l for l in output.splitlines() if TARGET in l or "storagetest.test" in l)
+            elif name == "process-list":
+                output = "\n".join(l for l in output.splitlines() if TARGET in l or "storagetest.test" in l)
+            elif name == "java-threads":
+                output = "\n".join(output.splitlines()[:700])
+            return f"[{name}] status={result.returncode}\n{output or '(no matching output)'}\n{result.stderr[:1000]}"
+        except (subprocess.TimeoutExpired, OSError) as exc:
+            return f"[{name}] collection unavailable: {type(exc).__name__}"
+    parts = [
+        probe("native-breadcrumbs", ("shell","run-as", TARGET,"cat","files/verify-confirmed.trace")),
+        probe("process-list", ("shell","ps","-A","-o","PID,PPID,STAT,NAME")),
+        probe("system-logcat", ("shell","logcat","-d","-b","main","-b","system","-b","events","-v","threadtime","-t","2500"), timeout=15),
+        probe("android-processes", ("shell","dumpsys","activity","processes"), timeout=10)
+    ]
+    current = pid()
+    if re.fullmatch(r"\\d+", current):
+        parts.append(probe("java-threads", ("shell","debuggerd","-j",current),timeout=10))
+    else:
+        parts.append("[java-threads] unavailable: no isolated process PID")
+    (OUT/"user-restart.system.txt").write_text("\n\n".join(parts)+"\n")
+
 def verify_durable_ready(current):
     # The user-like restart and READY screen are already observed. Stop that
     # exact process before instrumentation instead of asking AMS to attach to
@@ -91,6 +134,7 @@ def verify_durable_ready(current):
         partial=error.stdout or b""
         if isinstance(partial,bytes): partial=partial.decode("utf-8",errors="replace")
         confirmed.write_text(partial+"\nHOST_TIMEOUT: verify-confirmed\n")
+        timeout_diagnostics()
         raise
     confirmed.write_text(result+"\n")
     subprocess.run(["python3","scripts/check-storage-device-report.py",str(confirmed)],check=True)

@@ -36,6 +36,19 @@ class RestartSelectors(unittest.TestCase):
         self.assertIsNone(m.startup_state([node("Bienvenue dans ASTRA","other.app")]))
         self.assertEqual(m.startup_state([node("Bienvenue dans ASTRA")]),"ready")
 
+    def test_logcat_selector_rejects_unrelated_or_secret_lines(self):
+        sample = "\n".join([
+            "12-18 00:01 I ActivityManager: Start proc org.astra.publicapp.preview.storagetest for instrumentation",
+            "12-18 00:02 I ActivityManager: Start proc com.other.app for service",
+            "12-18 00:03 I AndroidRuntime: FATAL EXCEPTION org.astra.publicapp.preview.storagetest",
+            "12-18 00:04 I ActivityManager: bearer token=example org.astra.publicapp.preview.storagetest",
+        ])
+        selected = m.selected_logcat(sample)
+        self.assertIn("Start proc org.astra.publicapp.preview.storagetest", selected)
+        self.assertIn("FATAL EXCEPTION", selected)
+        self.assertNotIn("com.other.app", selected)
+        self.assertNotIn("bearer token", selected)
+
     def test_verification_handoff_requires_observed_pid(self):
         with patch.object(m,"pid",return_value="987"), patch.object(m,"adb") as adb:
             with self.assertRaises(RuntimeError): m.stop_isolated("123")
