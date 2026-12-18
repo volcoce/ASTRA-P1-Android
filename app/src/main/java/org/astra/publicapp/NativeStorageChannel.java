@@ -27,6 +27,9 @@ final class NativeStorageChannel {
     private volatile long generation;
     private volatile boolean closed;
     private boolean ready, busy;
+    // Accessed only by the single worker. Navigation invalidates the session.
+    private NativeStorageProtocol protocol;
+    private long protocolGeneration = -1;
 
     private NativeStorageChannel(Context context, WebView view, String origin, String host, String page) {
         this.context = context.getApplicationContext();
@@ -70,14 +73,25 @@ final class NativeStorageChannel {
             String result = null;
             if (!closed && requestGeneration == generation) {
                 try {
-                    AndroidEncryptedStorage vault = new AndroidEncryptedStorage(context);
-                    NativeStorageProtocol.Storage storage = new NativeStorageProtocol.Storage() {
-                        public byte[] load() throws IOException, GeneralSecurityException { return vault.load(); }
-                        public void replace(byte[] expected, byte[] next) throws IOException, GeneralSecurityException {
-                            vault.replace(expected, next);
-                        }
-                    };
-                    result = new NativeStorageProtocol(storage, NativeStorageChannel::validateObject).execute(data);
+                    if (protocol == null || protocolGeneration != requestGeneration) {
+                        AndroidEncryptedStorage vault = new AndroidEncryptedStorage(context);
+                        NativeStorageProtocol.Storage storage = new NativeStorageProtocol.Storage() {
+                            public EncryptedStateVault.Record open(byte[] legacy, boolean owned, byte[] initial)
+                                    throws IOException, GeneralSecurityException {
+                                return vault.open(legacy, owned, initial);
+                            }
+                            public EncryptedStateVault.Record loadRecord() throws IOException, GeneralSecurityException {
+                                return vault.loadRecord();
+                            }
+                            public EncryptedStateVault.Record replaceRecord(EncryptedStateVault.Record expected, byte[] next)
+                                    throws IOException, GeneralSecurityException {
+                                return vault.replaceRecord(expected, next);
+                            }
+                        };
+                        protocol = new NativeStorageProtocol(storage, NativeStorageChannel::validateObject);
+                        protocolGeneration = requestGeneration;
+                    }
+                    result = protocol.execute(data);
                 } catch (IOException | RuntimeException error) {
                     result = NativeStorageProtocol.errorFor(data, "storage-failed");
                 }

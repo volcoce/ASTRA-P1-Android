@@ -237,6 +237,11 @@ case "$stage" in
     fi
     "$adb_bin" -s "$ANDROID_SERIAL" install "$app_apk"
     "$adb_bin" -s "$ANDROID_SERIAL" install "$test_apk"
+    mkdir -p app/build/storage-test/crash-reports
+    seed_report=app/build/storage-test/crash-reports/device.seed.txt
+    "$adb_bin" -s "$ANDROID_SERIAL" shell am instrument -w -r -e storagePhase key-loss-seed "$target.test/org.astra.publicapp.StorageDeviceInstrumentation" | tee "$seed_report"
+    python3 scripts/check-storage-device-report.py "$seed_report"
+    bash scripts/settle-storage-migration.sh device
     report=app/build/storage-test/device-report.txt
     # Raw output exposes the Activity result code hidden by the default stream reporter.
     "$adb_bin" -s "$ANDROID_SERIAL" shell am instrument -w -r "$target.test/org.astra.publicapp.StorageDeviceInstrumentation" | tee "$report"

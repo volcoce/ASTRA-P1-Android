@@ -63,6 +63,7 @@
     if(recovery!==null){
       const backup=document.createElement('button');
       backup.type='button';backup.textContent='Exporter une copie de récupération (JSON non chiffré)';
+      if(!current){const warning=document.createElement('p');warning.textContent='Cette ancienne copie en clair peut être obsolète.';dialog.append(warning);}
       backup.addEventListener('click',()=>{
         const url=URL.createObjectURL(new Blob([recovery],{type:'application/json'}));
         const link=document.createElement('a');link.href=url;link.download='ASTRA-recuperation.json';link.click();
@@ -78,6 +79,20 @@
     dialog.showModal();
     window.ASTRA_HANDLE_BACK=()=>true;
   }
+  function migrationPending(){
+    storageStopped=true;
+    const dialog=document.createElement('dialog');
+    dialog.setAttribute('aria-label','Migration du stockage en attente');
+    const heading=document.createElement('h2');
+    heading.textContent='Redémarrage requis';
+    const message=document.createElement('p');
+    message.textContent='La copie chiffrée est enregistrée. Ferme complètement ASTRA puis rouvre-la pour vérifier que les anciennes données ont bien disparu. Aucune nouvelle écriture ne sera autorisée avant cette vérification.';
+    dialog.append(heading,message);
+    dialog.addEventListener('cancel',event=>event.preventDefault());
+    document.body.append(dialog);
+    dialog.showModal();
+    window.ASTRA_HANDLE_BACK=()=>true;
+  }
   try{
     if(window.ASTRA_ENCRYPTED_REQUIRED===true||nativePort){
       if(!nativePort)throw Error('Native storage unavailable');
@@ -88,7 +103,7 @@
       });
       state=await localState.openEncrypted(createAstraNativeStorageClient(nativePort));
     }else state=localState.load();
-  }catch{storageError(null);return;}
+  }catch(error){if(error?.code==='migration-pending')migrationPending();else storageError(null);return;}
   // Theme preference is a user setting; the resolved theme follows OS changes.
   const colorSchemeQuery=window.matchMedia?.('(prefers-color-scheme: dark)');
   function applyAppearance(){

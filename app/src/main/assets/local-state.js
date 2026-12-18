@@ -141,25 +141,30 @@ const createAstraLocalState = ({today, validateProfile, validRouteDay, themes, f
     try {
       const legacy=localStorage.getItem(format)??null;
       const marker=localStorage.getItem(migrationMarker)??null;
-      const oldState=legacy===null?null:checkedSnapshot(legacy);
-      let stored=await client.load();
-      if(stored.raw===null && (stored.revision!==null||marker!==null))throw Error('Encrypted state missing');
-      if(stored.raw!==null)checkedSnapshot(stored.raw);
-      if(legacy!==null&&stored.raw!==null&&legacy!==stored.raw)throw Error('Conflicting state copies');
-      if(stored.raw===null){
-        const raw=legacy??JSON.stringify(defaultState());
-        const saved=await client.replace(null,raw);
-        stored=await client.load();
-        if(stored.raw!==raw||stored.revision!==saved.revision||stored.revision===null)
-          throw Error('Migration read-back failed');
-      }
-      const state=oldState??checkedSnapshot(stored.raw);
+      if(legacy!==null)checkedSnapshot(legacy);
+      const raw=legacy??JSON.stringify(defaultState());
+      // Native open authenticates the existing state and its original migration
+      // fingerprint, or atomically creates the first encrypted envelope.
+      const stored=await client.open(legacy!==null,marker!==null,raw);
+      if(stored.raw===null||stored.revision===null||!['pending','ready'].includes(stored.status))
+        throw Error('Migration read-back failed');
+      const state=checkedSnapshot(stored.raw);
+      if(legacy!==null&&stored.status!=='pending')throw Error('Legacy cleanup was not authorized');
       if((localStorage.getItem(format)??null)!==legacy)throw Error('Legacy state changed');
+      // Keep the WebView marker as a downgrade warning only. It is not proof of
+      // durable ownership; the encrypted native record is authoritative.
       localStorage.setItem(migrationMarker,'1');
       if(localStorage.getItem(migrationMarker)!=='1')throw Error('Ownership marker unavailable');
       if(legacy!==null){
         localStorage.removeItem(format);
         if(localStorage.getItem(format)!=null)throw Error('Legacy cleanup incomplete');
+      }
+      // A synchronous getItem read-back is not disk persistence. The native
+      // record stays pending until another app process sees absence.
+      if(stored.status==='pending'){
+        const error=Error('Migration cleanup awaiting process restart');
+        error.code='migration-pending';
+        throw error;
       }
       revision=stored.revision;
       native=client;
@@ -208,7 +213,7 @@ const createAstraLocalState = ({today, validateProfile, validRouteDay, themes, f
 const createAstraNativeStorageClient = (port, {timeoutMs=15000}={}) => {
   if (!port || typeof port.postMessage !== 'function') throw Error('Native storage unavailable');
   const maxBytes=16*1024*1024;
-  const revisionPattern=/^(?:-|[0-9a-f]{64})$/;
+  const revisionPattern=/^[0-9a-f]{64}$/;
   let pending=null, failed=false;
   const finish=(error,result,uncertain=false)=>{
     if(!pending)return;
@@ -220,28 +225,29 @@ const createAstraNativeStorageClient = (port, {timeoutMs=15000}={}) => {
   };
   port.onmessage=event=>{
     if(!pending||typeof event.data!=='string')return;
-    if(!event.data.startsWith('v1|'+pending.id+'|'))return; // Old/foreign reply.
-    const match=/^v1\|[0-9a-f]{32}\|(loaded|saved|error)\|([^|]*)\|([\s\S]*)$/.exec(event.data);
+    if(!event.data.startsWith('v2|'+pending.id+'|'))return; // Old/foreign reply.
+    const match=/^v2\|[0-9a-f]{32}\|(opened|saved|error)\|([^|]*)\|([\s\S]*)$/.exec(event.data);
     if(!match||event.data.length>maxBytes+128){finish('Native storage response invalid',null,true);return;}
     const [,kind,revision,payload]=match;
     if(kind==='error'){
-      if(!['busy','size','invalid','conflict','storage-failed'].includes(revision)||payload!==''){
+      if(!['busy','size','invalid','conflict','not-ready','storage-failed'].includes(revision)||payload!==''){
         finish('Native storage response invalid',null,true);return;
       }
       finish('Native storage '+revision,null,revision==='storage-failed');return;
     }
     if(!revisionPattern.test(revision)){finish('Native storage revision invalid',null,true);return;}
-    if(pending.op==='load'&&kind==='loaded'){
-      if(revision==='-'&&payload===''){finish(null,{revision:null,raw:null});return;}
+    if(pending.op==='open'&&kind==='opened'){
       try{
-        const value=JSON.parse(payload);
-        if(revision==='-'||!value||typeof value!=='object'||Array.isArray(value)||
-            new TextEncoder().encode(payload).length>maxBytes)throw Error();
-        finish(null,{revision,raw:payload});
+        const split=payload.indexOf('|');
+        const status=payload.slice(0,split),raw=payload.slice(split+1);
+        const value=JSON.parse(raw);
+        if(split<0||!['pending','ready'].includes(status)||!value||typeof value!=='object'||Array.isArray(value)||
+            new TextEncoder().encode(raw).length>maxBytes)throw Error();
+        finish(null,{revision,raw,status});
       }catch{finish('Native storage snapshot invalid',null,true);}
       return;
     }
-    if(pending.op==='replace'&&kind==='saved'&&revision!=='-'&&payload===''){
+    if(pending.op==='replace'&&kind==='saved'&&payload===''){
       finish(null,{revision});return;
     }
     finish('Native storage response invalid',null,true);
@@ -253,21 +259,28 @@ const createAstraNativeStorageClient = (port, {timeoutMs=15000}={}) => {
       const id=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
       const timer=setTimeout(()=>finish('Native storage outcome unknown',null,true),timeoutMs);
       pending={id,op,resolve,reject,timer};
-      try{port.postMessage('v1|'+id+'|'+op+suffix);}
+      try{port.postMessage('v2|'+id+'|'+op+suffix);}
       catch{finish('Native storage outcome unknown',null,true);}
     });
   }
+  function validateRaw(raw){
+    try{
+      const value=JSON.parse(raw);
+      return typeof raw==='string'&&value&&typeof value==='object'&&!Array.isArray(value)&&
+        new TextEncoder().encode(raw).length<=maxBytes;
+    }catch{return false;}
+  }
   return {
-    load:()=>request('load'),
+    open:(hasLegacy,hasMarker,raw)=>{
+      if(typeof hasLegacy!=='boolean'||typeof hasMarker!=='boolean'||!validateRaw(raw))
+        return Promise.reject(Error('Invalid native storage snapshot'));
+      return request('open','|'+(hasLegacy?'L':'N')+(hasMarker?'1':'0')+'|'+raw);
+    },
     replace:(expected,raw)=>{
-      if(expected!==null&&(typeof expected!=='string'||!/^[0-9a-f]{64}$/.test(expected)))
+      if(typeof expected!=='string'||!revisionPattern.test(expected))
         return Promise.reject(Error('Invalid native storage revision'));
-      try{
-        const value=JSON.parse(raw);
-        if(typeof raw!=='string'||!value||typeof value!=='object'||Array.isArray(value)||
-           new TextEncoder().encode(raw).length>maxBytes)throw Error();
-      }catch{return Promise.reject(Error('Invalid native storage snapshot'));}
-      return request('replace','|'+(expected??'-')+'|'+raw);
+      if(!validateRaw(raw))return Promise.reject(Error('Invalid native storage snapshot'));
+      return request('replace','|'+expected+'|'+raw);
     },
     close:()=>{
       failed=true;

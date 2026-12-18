@@ -50,24 +50,41 @@ final class AndroidEncryptedStorage {
         }
     }
 
-    EncryptedStateVault.MigrationResult migrate(EncryptedStateVault.LegacyState legacy)
+    EncryptedStateVault.Record open(byte[] legacy, boolean ownedMarker, byte[] initial)
             throws GeneralSecurityException, IOException {
         synchronized (PROCESS_LOCK) {
-            loadChecked();
-            return vault.migrate(legacy);
+            loadCheckedRecord();
+            return vault.open(legacy, ownedMarker, initial);
+        }
+    }
+
+    EncryptedStateVault.Record loadRecord() throws GeneralSecurityException, IOException {
+        synchronized (PROCESS_LOCK) { return loadCheckedRecord(); }
+    }
+
+    EncryptedStateVault.Record replaceRecord(EncryptedStateVault.Record expected, byte[] next)
+            throws GeneralSecurityException, IOException {
+        synchronized (PROCESS_LOCK) {
+            loadCheckedRecord();
+            return vault.replaceRecord(expected, next);
         }
     }
 
     private byte[] loadChecked() throws GeneralSecurityException, IOException {
-        byte[] state = vault.load();
-        if (state == null) {
+        EncryptedStateVault.Record record = loadCheckedRecord();
+        return record == null ? null : record.bytes();
+    }
+
+    private EncryptedStateVault.Record loadCheckedRecord() throws GeneralSecurityException, IOException {
+        EncryptedStateVault.Record record = vault.loadRecord();
+        if (record == null) {
             KeyStore store = KeyStore.getInstance(PROVIDER);
             store.load(null);
             if (store.containsAlias(ALIAS)) {
                 throw new IOException("Vault file missing while key exists; recovery required");
             }
         }
-        return state;
+        return record;
     }
 
     private static SecretKey key(boolean allowCreate) throws GeneralSecurityException, IOException {

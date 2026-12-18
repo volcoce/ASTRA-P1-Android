@@ -57,15 +57,12 @@ public final class StorageDeviceInstrumentation extends Instrumentation {
                 return;
             }
             File vaultFile = new File(context.getNoBackupFilesDir(), "astra-state.vault");
-            check(!vaultFile.exists() && !new File(vaultFile.getPath()+".new").exists()
-                    && !new File(vaultFile.getPath()+".bak").exists(), "fresh test install required");
             KeyStore keys = KeyStore.getInstance("AndroidKeyStore");
             keys.load(null);
-            check(!keys.containsAlias(ALIAS), "fresh test key required");
-
             AndroidEncryptedStorage storage = new AndroidEncryptedStorage(context);
-            check(storage.load()==null, "initial absence");
-            seedLegacy(context);
+            check(keys.containsAlias(ALIAS) && vaultFile.isFile(), "prepared test vault required");
+            check(storage.loadRecord().hasMigration() && !storage.loadRecord().pending(), "native migration confirmed in independent process");
+            check(JSONObject.NULL.equals(legacyValue(context,false)), "confirmed legacy absence");
             Activity first = launch(context);
             WebView web = findWebView(first);
             awaitTrue(web, "window.ASTRA_ENCRYPTED_REQUIRED===true && localStorage.getItem('astra-native-storage-v1')==='1' && localStorage.getItem('astra-public-v1')===null && document.querySelector('#app').childElementCount>0");
@@ -180,6 +177,68 @@ public final class StorageDeviceInstrumentation extends Instrumentation {
             return;
         }
         switch(step) {
+            case "settle-migration": {
+                byte[] expected=storage.load();
+                check(expected!=null && storage.loadRecord().hasMigration(),"existing migrated snapshot");
+                Activity activity=launch(context);
+                boolean ready=awaitMigrationState(findWebView(activity),storage,expected);
+                observation=ready?"ASTRA_MIGRATION_READY\n":"ASTRA_MIGRATION_PENDING\n";
+                // Give the synthetic WebView an opportunity to flush. Only a
+                // subsequent process observing absence can confirm migration.
+                Thread.sleep(6000);
+                finishActivity(activity);
+                return;
+            }
+            case "verify-confirmed": {
+                check(storage.loadRecord().hasMigration() && !storage.loadRecord().pending(),"confirmed migration");
+                check(JSONObject.NULL.equals(legacyValue(context,false)),"no legacy resurrection after confirmation");
+                byte[] expected=storage.load();
+                File saved=new File(context.getFilesDir(),"crash-save.sha256");
+                if(saved.exists()) check(Arrays.equals(java.nio.file.Files.readAllBytes(saved.toPath()),
+                        MessageDigest.getInstance("SHA-256").digest(expected)),"last saved state");
+                else check(Arrays.equals(ORIGINAL,expected),"original migrated state");
+                byte[] ciphertext=java.nio.file.Files.readAllBytes(base.toPath());
+                Activity activity=launch(context);
+                check(awaitMigrationState(findWebView(activity),storage,expected),"ready after independent restart");
+                check(Arrays.equals(ciphertext,java.nio.file.Files.readAllBytes(base.toPath())),"no rewrite of confirmed vault");
+                finishActivity(activity);
+                return;
+            }
+            case "stale-after-save": {
+                check(!storage.loadRecord().pending(),"confirmed before UI save");
+                Activity activity=launch(context);
+                WebView web=findWebView(activity);
+                awaitMigrated(web,"dark");
+                check("true".equals(evaluate(web,"(()=>{const b=document.getElementById('settingsButton');if(!b)return false;b.click();return true})()")),"open settings");
+                check("true".equals(evaluate(web,"(()=>{const b=document.querySelector('[data-settings-section=appearance]');if(!b)return false;b.click();return true})()")),"appearance settings");
+                check("true".equals(evaluate(web,"(()=>{const b=document.querySelector('[data-appearance=light]');if(!b)return false;b.click();return true})()")),"save appearance");
+                byte[] saved=awaitAppearance(storage,"light");
+                JSONObject before=new JSONObject(original), after=new JSONObject(new String(saved,StandardCharsets.UTF_8));
+                for(String field:new String[]{"journal","journalDrafts","calendarEvents"})
+                    check(before.get(field).toString().equals(after.get(field).toString()),"saved records: "+field);
+                try(FileOutputStream output=new FileOutputStream(new File(context.getFilesDir(),"crash-save.sha256"))){
+                    output.write(MessageDigest.getInstance("SHA-256").digest(saved));
+                    output.getFD().sync();
+                }
+                rememberHash(context,base);
+                check("true".equals(evaluate(web,"(()=>{localStorage.setItem('astra-public-v1',"+JSONObject.quote(original)+");return localStorage.getItem('astra-public-v1')==="+JSONObject.quote(original)+"})()")),"inject exact synthetic stale legacy");
+                Thread.sleep(6000);
+                checkpoint(context,step);
+                break;
+            }
+            case "recover-stale-after-save": {
+                check(original.equals(legacyValue(context,false)),"stale original survived stop");
+                checkHash(context,base);
+                byte[] saved=storage.load();
+                check(!Arrays.equals(ORIGINAL,saved),"different current snapshot");
+                check(Arrays.equals(java.nio.file.Files.readAllBytes(new File(context.getFilesDir(),"crash-save.sha256").toPath()),
+                        MessageDigest.getInstance("SHA-256").digest(saved)),"exact latest state");
+                Activity activity=launch(context);
+                check(!awaitMigrationState(findWebView(activity),storage,saved),"resurrected original re-arms cleanup");
+                Thread.sleep(6000);
+                finishActivity(activity);
+                return;
+            }
             case "before-migration":
                 check(storage.load()==null,"fresh crash fixture");
                 seedLegacy(context);
@@ -189,7 +248,7 @@ public final class StorageDeviceInstrumentation extends Instrumentation {
             case "after-commit":
                 check(original.equals(legacyValue(context,false)),"legacy survived process death");
                 check(storage.load()==null,"no premature vault");
-                storage.replace(null,ORIGINAL);
+                check(storage.open(ORIGINAL,false,null).pending(),"native pending commit");
                 check(Arrays.equals(ORIGINAL,storage.load()),"authenticated commit");
                 check(original.equals(legacyValue(context,false)),"legacy still present");
                 checkpoint(context,step);
@@ -198,7 +257,7 @@ public final class StorageDeviceInstrumentation extends Instrumentation {
                 check(Arrays.equals(ORIGINAL,storage.load()),"committed bytes survived death");
                 check(original.equals(legacyValue(context,false)),"both copies survived");
                 WebView web=findWebView(launch(context));
-                awaitMigrated(web,"dark");
+                check(!awaitMigrationState(web,storage,ORIGINAL),"cleanup not yet confirmed");
                 check(Arrays.equals(ORIGINAL,storage.load()),"resumed migration exact bytes");
                 checkpoint(context,step);
                 break;
@@ -208,6 +267,7 @@ public final class StorageDeviceInstrumentation extends Instrumentation {
                 Object legacy=legacyValue(context,false);
                 observation="ASTRA_STORAGE_OBSERVATION: baseline post-cleanup legacy="+classifyLegacy(legacy)+"\n";
                 check(JSONObject.NULL.equals(legacy),"no legacy resurrection");
+                check(!storage.loadRecord().pending(),"native confirmation before writes");
                 // Exercise Android AtomicFile itself: a partial replacement is
                 // deliberately left open, not finished, when the process dies.
                 FileOutputStream partial=new AtomicFile(base).startWrite();
@@ -283,7 +343,10 @@ public final class StorageDeviceInstrumentation extends Instrumentation {
                     +" marker="+classifyMarker(marker)+"\n";
             check(JSONObject.NULL.equals(legacy),"durable legacy cleanup before key deletion");
             if(nativeOnly) check(JSONObject.NULL.equals(marker),"native-only ownership marker remains absent");
-            else check("1".equals(marker),"durable ownership marker before key deletion");
+            else {
+                check("1".equals(marker),"durable ownership marker before key deletion");
+                check(storage.loadRecord().hasMigration() && !storage.loadRecord().pending(),"native confirmation before key deletion");
+            }
             rememberHash(context,base);
             keys.load(null);
             check(keys.containsAlias(ALIAS) && keys.getKey(ALIAS,null).getEncoded()==null,"real non-exportable key");
@@ -302,8 +365,9 @@ public final class StorageDeviceInstrumentation extends Instrumentation {
             seedLegacy(context);
             if (step.equals("key-loss-seed")) {
                 Activity activity=launch(context);
-                awaitMigrated(findWebView(activity),"dark");
+                check(!awaitMigrationState(findWebView(activity),storage,ORIGINAL),"seed native migration pending");
                 check(Arrays.equals(ORIGINAL,storage.load()),"seed exact authenticated ciphertext");
+                Thread.sleep(6000);
                 finishActivity(activity);
                 return;
             }
@@ -408,9 +472,10 @@ public final class StorageDeviceInstrumentation extends Instrumentation {
             check(JSONObject.NULL.equals(marker)||"1".equals(marker),"unexpected ownership marker");
         }
         Activity activity=launch(context);
-        awaitMigrated(findWebView(activity),"dark");
+        awaitMigrationState(findWebView(activity),storage,ORIGINAL);
         check(Arrays.equals(ORIGINAL,storage.load()),"exact recovered records");
-        checkHash(context,base); // No rewrite or new encrypted snapshot on retry.
+        // Metadata may be atomically updated after authenticating the surviving envelope; the payload must not change.
+        Thread.sleep(6000);
         finishActivity(activity);
     }
 
@@ -442,6 +507,22 @@ public final class StorageDeviceInstrumentation extends Instrumentation {
         byte[] expected=java.nio.file.Files.readAllBytes(new File(context.getFilesDir(),"boundary.sha256").toPath());
         check(Arrays.equals(expected,MessageDigest.getInstance("SHA-256").digest(
                 java.nio.file.Files.readAllBytes(file.toPath()))),"ciphertext or partial artifact changed");
+    }
+
+    private boolean awaitMigrationState(WebView web,AndroidEncryptedStorage storage,byte[] expected) throws Exception {
+        String pending="!!document.querySelector('dialog[aria-label=\"Migration du stockage en attente\"][open]')";
+        awaitTrue(web,"window.ASTRA_ENCRYPTED_REQUIRED===true && localStorage.getItem('astra-native-storage-v1')==='1' && localStorage.getItem('astra-public-v1')===null && ("+pending+" || document.querySelector('#app').childElementCount>0)");
+        EncryptedStateVault.Record record=storage.loadRecord();
+        check(record.hasMigration() && Arrays.equals(expected,record.bytes()),"exact authenticated migrated payload");
+        if(record.pending()){
+            check("true".equals(evaluate(web,pending+" && document.querySelector('#app').childElementCount===0")),"pending blocks UI publication");
+            try { storage.replace(expected,NEXT); throw new AssertionError("pending native write accepted"); }
+            catch(IOException refused) { /* Native gate, not only the UI. */ }
+            check(Arrays.equals(expected,storage.load()),"blocked write preserved payload");
+            return false;
+        }
+        awaitMigrated(web,new JSONObject(new String(expected,StandardCharsets.UTF_8)).getString("appearance"));
+        return true;
     }
 
     private void awaitMigrated(WebView web,String theme) throws Exception {

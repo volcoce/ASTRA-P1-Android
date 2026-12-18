@@ -61,13 +61,13 @@ final class StorageBoundaryProbe {
         String anchor;
         switch (phase) {
             case "boundary-readback":
-                anchor = "      const state=oldState??checkedSnapshot(stored.raw);";
+                anchor = "      const state=checkedSnapshot(stored.raw);";
                 break;
             case "boundary-marker":
                 anchor = "      if(localStorage.getItem(migrationMarker)!=='1')throw Error('Ownership marker unavailable');";
                 break;
             case "boundary-cleanup":
-                anchor = "      revision=stored.revision;";
+                anchor = "      if(stored.status==='pending'){";
                 break;
             default: return response;
         }

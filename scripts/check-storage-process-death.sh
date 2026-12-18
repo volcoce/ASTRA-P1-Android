@@ -85,20 +85,31 @@ if [[ "${1:-}" == --case ]]; then
         reset_fixture baseline
         for phase in before-migration after-commit after-cleanup during-write after-save; do
             interrupt_at "$phase" checkpoints.txt
+            if [[ "$phase" == after-cleanup ]]; then
+                bash scripts/settle-storage-migration.sh baseline
+                recover_phase verify-confirmed baseline.confirmed.txt
+                adb_device shell am force-stop "$target"
+            fi
         done
         recover_phase recover recovery.txt
         test "$(wc -l < "$out/checkpoints.txt")" -eq 5
         echo 'PASS: five forced process stops and authenticated recovery'
         ;;
-      boundary-first-write|boundary-native-commit|boundary-readback|boundary-marker|boundary-cleanup|key-loss|key-loss-native)
+      boundary-first-write|boundary-native-commit|boundary-readback|boundary-marker|boundary-cleanup|key-loss|key-loss-native|stale-after-save)
         phase="$2"
         reset_fixture "$phase"
-        if [[ "$phase" == key-loss ]]; then
-            recover_phase key-loss-seed key-loss.seed.txt
-            adb_device shell am force-stop "$target"
+        if [[ "$phase" == key-loss || "$phase" == stale-after-save ]]; then
+            recover_phase key-loss-seed "$phase.seed.txt"
+            bash scripts/settle-storage-migration.sh "$phase-seed"
         fi
         interrupt_at "$phase" boundary-checkpoints.txt
         recover_phase "recover-$phase" "$phase.recovery.txt"
+        case "$phase" in
+          boundary-native-commit|boundary-readback|boundary-marker|boundary-cleanup|stale-after-save)
+            bash scripts/settle-storage-migration.sh "$phase"
+            recover_phase verify-confirmed "$phase.confirmed.txt"
+            ;;
+        esac
         echo "PASS: $phase independent recovery verification"
         ;;
       *) echo 'Unknown storage test group' >&2; exit 2 ;;
@@ -113,7 +124,7 @@ test ! -e "$out/checkpoints.txt"
 test ! -e "$out/boundary-checkpoints.txt"
 test ! -e "$out/case-results.txt"
 failed=0
-for group in baseline boundary-first-write boundary-native-commit boundary-readback boundary-marker boundary-cleanup key-loss key-loss-native; do
+for group in baseline boundary-first-write boundary-native-commit boundary-readback boundary-marker boundary-cleanup key-loss key-loss-native stale-after-save; do
     echo "GROUP $group"
     if bash scripts/check-storage-process-death.sh --case "$group"; then
         printf '%s PASS\n' "$group" | tee -a "$out/case-results.txt"
@@ -123,11 +134,11 @@ for group in baseline boundary-first-write boundary-native-commit boundary-readb
         failed=1
     fi
 done
-test "$(wc -l < "$out/case-results.txt")" -eq 8
+test "$(wc -l < "$out/case-results.txt")" -eq 9
 if [[ "$failed" -ne 0 ]]; then
     echo 'FAIL: one or more independent storage groups failed' >&2
     exit 1
 fi
 test "$(wc -l < "$out/checkpoints.txt")" -eq 5
-test "$(wc -l < "$out/boundary-checkpoints.txt")" -eq 7
-echo 'PASS: five actual migration boundaries and both intact-ciphertext key-loss checks'
+test "$(wc -l < "$out/boundary-checkpoints.txt")" -eq 8
+echo 'PASS: five actual migration boundaries, both intact-ciphertext key-loss checks and post-save stale legacy recovery'
