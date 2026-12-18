@@ -20,6 +20,12 @@ class BackupRuleTests(unittest.TestCase):
     def test_resource_reference_numeric(self):
         self.assertEqual(m.resolve_reference("@ref/0x7f0b0000","backup_rules",self.resource_table()),"/res/xml/backup_rules.xml")
         self.assertEqual(m.resolve_reference("@ref/0x7f0b0001","data_extraction_rules",self.resource_table()),"/res/xml/data_extraction_rules.xml")
+    def test_optimized_compiled_path(self):
+        table=self.resource_table().replace("res/xml/data_extraction_rules.xml","res/4j.xml")
+        self.assertEqual(m.resolve_reference("@ref/0x7f0b0001","data_extraction_rules",table),"/res/4j.xml")
+    def test_reject_unsafe_compiled_path(self):
+        table=self.resource_table().replace("res/xml/backup_rules.xml","res/../backup_rules.xml")
+        with self.assertRaises(ValueError): m.resolve_reference("@ref/0x7f0b0000","backup_rules",table)
     def test_reject_swapped_reference(self):
         with self.assertRaises(ValueError): m.resolve_reference("@ref/0x7f0b0001","backup_rules",self.resource_table())
     def test_reject_alternate_configuration(self):

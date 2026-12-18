@@ -6,7 +6,7 @@ import re
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 DOMAINS={"root","file","database","sharedpref","external","device_root","device_file","device_database","device_sharedpref"}
 NS="{http://schemas.android.com/apk/res/android}"
@@ -36,8 +36,10 @@ def resolve_reference(reference, name, table):
     # Limit the block to this resource, including when a different type follows.
     tail=table[entry.end():]
     block=re.split(r"^\s*(?:resource\s+0x[0-9a-fA-F]+|type\s+|Package\s+)",tail,maxsplit=1,flags=re.MULTILINE)[0]
-    files=re.findall(r"\bres/[^\s]+\.xml\b",block)
-    if files!=[f"res/xml/{name}.xml"]:
+    files=re.findall(r"\bres/[A-Za-z0-9_./-]+\.xml\b",block)
+    # AAPT2 can shorten the packaged filename (e.g. res/4j.xml).
+    # Resource ID and entry identity, not the source filename, bind the file.
+    if len(files)!=1 or any(part in (".","..") for part in PurePosixPath(files[0]).parts):
         raise ValueError(f"unexpected compiled file configurations for xml/{name}: {files}")
     return "/"+files[0]
 
