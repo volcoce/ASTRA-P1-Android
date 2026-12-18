@@ -1,102 +1,84 @@
-# ASTRA — remote physical Android security smoke (opt-in)
+# ASTRA — tests Android distants, coût strictement nul
 
-**Scope:** draft PR #109, synthetic test package only. The normal Android Preview and
-release keep ENCRYPTED_STORAGE_TEST=false. No merge, data migration, production
-encryption, data collection, or deployment is authorized.
+**PR #109 en brouillon.** Aucun chiffrement activé dans Preview ou release,
+aucune facturation Google Cloud autorisée, aucune session payante lancée.
 
-## Why Google's successor to Firebase Test Lab
+## Ce qui fonctionne déjà gratuitement
 
-As of 2026-12-18, Firebase Test Lab is deprecated; it shuts down on
-2027-09-30. Its successor is Google Cloud Developer Device Platform (DDP).
-References: https://firebase.google.com/docs/test-lab/migrate and
-https://docs.cloud.google.com/developer-device-platform/device-run/android-instrument .
-DDP can execute tests on hosted real physical Android phones. Google's
-current official catalog includes Galaxy A15 (a15-34, API 34) and A15 5G
-(a15x-34 / a15x-36). This workflow defaults to a15-34 and independently
-rechecks that the selected device is PHYSICAL with Android Automation.
-A hosted A15 validates that model/OS build, but not the user's exact
-One UI firmware, personal device or two-device Smart Switch flow.
-Google Cloud billing must be enabled.
+La CI GitHub Actions exécute la batterie de tests sur émulateur Android 35 :
+reprise après interruption, migration, WebView, altération, perte de clé,
+sauvegarde locale de test, signatures et exclusions empaquetées.
 
-## What normal CI builds (without remote charges)
+La CI compile également une **seconde APK de test instrumentée JUnit**,
+destinée à un service de laboratoire Android distant. Seules les variantes
+de test explicitement isolées activent le transport chiffré. L'artefact
+`ASTRA-cloud-junit-isolated` d'une CI verte contient :
 
-The existing Android Preview workflow retains all emulator crash, backup,
-user-restart and recovery tests unchanged. It now also compiles a separate
-AndroidJUnitRunner test APK only if both Gradle properties
-astraEncryptedStorageTest=true and astraCloudDeviceTest=true are specified.
-The output directory is app/build/cloud-test, separate from normal Preview,
-release and the established emulator test build.
+- `app-debug.apk` : application de test
+  `org.astra.publicapp.preview.storagetest` (sans données utilisateur) ;
+- `app-debug-androidTest.apk` : tests JUnit pour ce paquet isolé ;
+- `SHA256SUMS`, rapports de signatures, `head-commit.txt`.
 
-Android CI validates both test APK package identities and signatures, and
-records the exact PR head commit in the ASTRA-cloud-junit-isolated artifact.
-This compilation gate is NOT physical device execution.
+Le code prépare ces APK, mais **ne prouve pas une exécution physique**.
 
-## One-time cloud setup (no local computer required)
+## Option Firebase Test Lab Spark : gratuite seulement si accessible sans Blaze
 
-Use Google Cloud Console and Cloud Shell in a browser.
+Les informations officielles Google consultées le 18 décembre 2026 se
+**contredisent** :
 
-1. Create a Google Cloud project, enable billing, set spending alerts, and
-   enable devicerun.googleapis.com and the prerequisite APIs in Google's
-   quickstart: https://docs.cloud.google.com/developer-device-platform/quickstart
-2. Create a dedicated service account for ASTRA Device Run with narrowly
-   scoped project roles, typically roles/devicerun.admin and
-   roles/serviceusage.serviceUsageConsumer. Configure the required Cloud Storage
-   permissions for test input/results. Do not grant Owner/Editor by default.
-3. Configure GitHub Actions OIDC Workload Identity Federation for the owner
-   repository volcoce/Astra and GitHub environment astra-physical-lab; permit
-   that identity to impersonate the dedicated service account using
-   roles/iam.workloadIdentityUser. Do not create JSON key credentials.
-   Reference: https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-google-cloud-platform
-4. In GitHub Settings -> Environments, configure astra-physical-lab with owner
-   approval before billed runs if possible. Supply repo/environment variables:
-   - ASTRA_GCP_PROJECT_ID: Google Cloud project ID
-   - ASTRA_GCP_WIF_PROVIDER: full projects/NUMBER/locations/global/workloadIdentityPools/POOL/providers/PROVIDER identifier
-   - ASTRA_GCP_SERVICE_ACCOUNT: service account email
-   - ASTRA_DDP_DEVICE_ID: optional override; defaults to Samsung Galaxy
-     A15 a15-34 (Android 14/API 34); use a15x-34 or a15x-36 for the
-     Galaxy A15 5G when that version is appropriate and available
-5. In Cloud Shell, discover available devices:
-   gcloud beta device-run devices list --filter="platform=ANDROID"
-   Select a genuine physical automation device. The workflow rejects virtual
-   devices and unverified catalog entries.
+- La [page des quotas Firebase Test Lab](https://firebase.google.com/docs/test-lab/usage-quotas-pricing)
+  attribue encore au forfait gratuit **Spark** cinq exécutions quotidiennes
+  sur appareils physiques et dix sur appareils virtuels.
+- La [procédure récente de la console Test Lab](https://firebase.google.com/docs/test-lab/android/firebase-console)
+  exige toutefois **Blaze**, donc un compte de facturation.
+- Le successeur [Developer Device Platform](https://firebase.google.com/docs/test-lab/migrate-faq)
+  exige lui aussi une facturation active. Firebase Test Lab disparaît
+  le 30 septembre 2027.
 
-## Starting exactly one potentially billed run
+**Règle stricte ASTRA : ne jamais passer à Blaze, ne pas fournir de moyen de
+paiement ni créer de compte Cloud Billing pour ce chantier.** Si l'interface
+demande Blaze/billing, interrompre immédiatement : ce chemin n'est alors pas
+utilisable dans la contrainte 0 €. Ne pas contourner les règles de Google.
 
-While #109 is draft, a new workflow_dispatch workflow may not be selectable
-until it exists on the default branch. The owner can instead add the GitHub
-PR label astra-device-lab-approved to **PR #109**. The resulting labeled event
-is restricted to the same-repository head branch ci/android-release-security,
-PR number 109, and that exact label. This is the explicit paid-run trigger,
-not a continuous CI step. Remove the label before applying it again.
+Si la console Test Lab propose encore le test instrumenté sous Spark, sur
+un appareil physique, sans facturation :
 
-Once the cloud workflow lives on the default branch, Run workflow can also be
-used with the checked approve_paid_run input.
+1. Ouvrir https://console.firebase.google.com/ et créer un projet Spark.
+2. Ouvrir **Test Lab**, puis **test d'instrumentation**.
+3. Télécharger l'artefact `ASTRA-cloud-junit-isolated` du
+   [workflow Android Preview](https://github.com/volcoce/Astra/actions/workflows/android.yml)
+   réussi pour le commit HEAD exact de la PR #109.
+4. Vérifier `head-commit.txt`, puis charger les deux APK depuis l'archive
+   extraite : d'abord `app-debug.apk`, puis
+   `app-debug-androidTest.apk` en tant qu'APK de test.
+5. Sélectionner **un** appareil Android physique pris en charge,
+   et éviter Orchestrator et les relances automatiques.
+6. Si le test se termine, archiver le rapport de l'interface Google,
+   l'identifiant de l'appareil, la version Android, le résultat de chaque test,
+   ainsi que le SHA exact du paquet testé.
 
-The workflow refuses to execute unless a successful Android Preview run exists
-for the exact source SHA. It downloads only its verified cloud JUnit fixture,
-checks APK hashes and signature attestations, validates a PHYSICAL Automation
-device from the live Google catalog, and authenticates with short-lived OIDC.
-It executes one JUnit test, with no retry or Orchestrator. FAILED, ERROR, SKIPPED
-and missing execution evidence do not satisfy the gate. Cloud artifacts are
-stored under the Google Cloud project; set a retention policy.
+Un PASS exige le rapport réel Google ; un quota, un test non exécuté, un
+appareil virtuel ou une erreur d'accès sont NON TESTÉ ou ÉCHEC, jamais PASS.
+Un Galaxy A15 hébergé n'est pas garanti dans le catalogue historique
+Firebase Test Lab : ne pas confondre avec le catalogue du successeur DDP.
 
-## Tests covered by the remote JUnit suite
+## Périmètre du scénario JUnit
 
-- Isolated fresh test package with no vault or Keystore alias.
-- Credential-protected, backup-excluded file and AES-GCM exact synthetic
-  write/read-back.
-- Non-exportable standard Android Keystore key; no synthetic plaintext in
-  the ciphertext file.
-- Real Android activity + trusted WebView native state publication.
-- Replace/reload and rejection of stale writes.
-- Detection of ciphertext tampering without silent reset or overwrite.
-- Loss of a synthetic key causes refusal, not key regeneration.
+- Nouveau coffre natif synthétique sans clé préexistante.
+- Écriture/lecture AES-GCM, absence de texte sensible factice dans le fichier.
+- Clé Android Keystore non exportable via les API normales.
+- Activity réelle + état WebView publié à l'origine de confiance.
+- Refus des écritures périmées, altération et disparition de clé.
+- Aucun profil, carnet, lieu, compte ou donnée réelle.
 
-## Explicit non-claims
+## Ce qui reste NON TESTÉ
 
-This suite does NOT validate the multi-process legacy migration recovery,
-user-forced stop in system Settings, Galaxy A15 hardware/One UI, OEM Smart
-Switch D2D transfer, real cloud backup, release signing, or the complete
-MASVS/MASTG matrix. Keep PR #109 draft and the production encryption gate
-closed. Detailed emulator tests remain the authority for crash-boundary,
-backup and UX coverage until independent physical evidence is available.
+Le test distant ne remplace ni le redémarrage utilisateur depuis les
+paramètres Android, ni les scénarios complets de migration legacy après mort
+du processus, ni le firmware exact du Galaxy A15 personnel, ni une sauvegarde
+cloud ou le transfert Samsung Smart Switch à deux appareils. L'audit
+OWASP MASVS/MASTG complet et la signature release restent des portes de sortie.
+
+**La PR #109 reste brouillon.** Les tests gratuits de GitHub Actions sont
+maintenus et ne dépendent d'aucune authentification Google, API facturable ou
+abonnement. Aucun déclencheur payant n'est conservé dans le dépôt.
