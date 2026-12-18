@@ -10,8 +10,12 @@ As of 2026-12-18, Firebase Test Lab is deprecated; it shuts down on
 2027-09-30. Its successor is Google Cloud Developer Device Platform (DDP).
 References: https://firebase.google.com/docs/test-lab/migrate and
 https://docs.cloud.google.com/developer-device-platform/device-run/android-instrument .
-DDP can execute tests on hosted real physical Android phones. A remote Pixel,
-however, does not certify Samsung Galaxy A15, One UI or Smart Switch.
+DDP can execute tests on hosted real physical Android phones. Google's
+current official catalog includes Galaxy A15 (a15-34, API 34) and A15 5G
+(a15x-34 / a15x-36). This workflow defaults to a15-34 and independently
+rechecks that the selected device is PHYSICAL with Android Automation.
+A hosted A15 validates that model/OS build, but not the user's exact
+One UI firmware, personal device or two-device Smart Switch flow.
 Google Cloud billing must be enabled.
 
 ## What normal CI builds (without remote charges)
@@ -48,7 +52,9 @@ Use Google Cloud Console and Cloud Shell in a browser.
    - ASTRA_GCP_PROJECT_ID: Google Cloud project ID
    - ASTRA_GCP_WIF_PROVIDER: full projects/NUMBER/locations/global/workloadIdentityPools/POOL/providers/PROVIDER identifier
    - ASTRA_GCP_SERVICE_ACCOUNT: service account email
-   - ASTRA_DDP_DEVICE_ID: a real PHYSICAL/Automation Android catalog device ID
+   - ASTRA_DDP_DEVICE_ID: optional override; defaults to Samsung Galaxy
+     A15 a15-34 (Android 14/API 34); use a15x-34 or a15x-36 for the
+     Galaxy A15 5G when that version is appropriate and available
 5. In Cloud Shell, discover available devices:
    gcloud beta device-run devices list --filter="platform=ANDROID"
    Select a genuine physical automation device. The workflow rejects virtual
