@@ -279,6 +279,25 @@ jobs:
           name: ASTRA-Galaxy-A15-synthetic-test-kit
           path: app/build/storage-test/physical-kit/
           if-no-files-found: error
+      - name: Compile cloud-only JUnit runner and verify isolated APK identities
+        if: success()
+        run: |
+          bash scripts/validate.sh android-cloud-test-build
+          out=app/build/cloud-test/physical-cloud-kit
+          mkdir -p "$out"
+          cp app/build/cloud-test/outputs/apk/debug/app-debug.apk "$out/app-debug.apk"
+          cp app/build/cloud-test/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$out/app-debug-androidTest.apk"
+          cp app/build/cloud-test/outputs/apk/debug/app-debug.apk.signature.json "$out/app-debug.apk.signature.json"
+          cp app/build/cloud-test/outputs/apk/androidTest/debug/app-debug-androidTest.apk.signature.json "$out/app-debug-androidTest.apk.signature.json"
+          printf '%s\n' "${{ github.event.pull_request.head.sha || github.sha }}" > "$out/head-commit.txt"
+          (cd "$out" && sha256sum app-debug.apk app-debug-androidTest.apk > SHA256SUMS)
+      - name: Upload cloud-only JUnit APKs (manual cloud execution only)
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ASTRA-cloud-junit-isolated
+          path: app/build/cloud-test/physical-cloud-kit/
+          if-no-files-found: error
       - name: Upload supply-chain evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
