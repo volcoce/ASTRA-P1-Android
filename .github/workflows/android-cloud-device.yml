@@ -57,14 +57,14 @@ jobs:
           GCP_PROJECT: ${{ vars.ASTRA_GCP_PROJECT_ID }}
           WIF_PROVIDER: ${{ vars.ASTRA_GCP_WIF_PROVIDER }}
           SERVICE_ACCOUNT: ${{ vars.ASTRA_GCP_SERVICE_ACCOUNT }}
-          DDP_DEVICE: ${{ inputs.device_id || vars.ASTRA_DDP_DEVICE_ID }}
+          DDP_DEVICE: ${{ inputs.device_id || vars.ASTRA_DDP_DEVICE_ID || 'a15-34' }}
           EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
           test -n "$GCP_PROJECT" || { echo "::error::Set ASTRA_GCP_PROJECT_ID"; exit 1; }
           test -n "$WIF_PROVIDER" || { echo "::error::Set ASTRA_GCP_WIF_PROVIDER"; exit 1; }
           test -n "$SERVICE_ACCOUNT" || { echo "::error::Set ASTRA_GCP_SERVICE_ACCOUNT"; exit 1; }
-          test -n "$DDP_DEVICE" || { echo "::error::Choose a physical ASTRA_DDP_DEVICE_ID"; exit 1; }
+          test -n "$DDP_DEVICE" || { echo "::error::Choose a physical ASTRA_DDP_DEVICE_ID or use Galaxy A15 a15-34"; exit 1; }
           test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
           printf '%s\n' "$EXPECTED_HEAD" > expected-head.txt
 
@@ -120,7 +120,7 @@ jobs:
       - name: Reject virtual, unknown or non-automation devices
         env:
           GCP_PROJECT: ${{ vars.ASTRA_GCP_PROJECT_ID }}
-          DDP_DEVICE: ${{ inputs.device_id || vars.ASTRA_DDP_DEVICE_ID }}
+          DDP_DEVICE: ${{ inputs.device_id || vars.ASTRA_DDP_DEVICE_ID || 'a15-34' }}
         run: |
           set -euo pipefail
           gcloud beta device-run devices list --project="$GCP_PROJECT" --format=json > device-catalog.json
@@ -131,7 +131,7 @@ jobs:
         shell: bash
         env:
           GCP_PROJECT: ${{ vars.ASTRA_GCP_PROJECT_ID }}
-          DDP_DEVICE: ${{ inputs.device_id || vars.ASTRA_DDP_DEVICE_ID }}
+          DDP_DEVICE: ${{ inputs.device_id || vars.ASTRA_DDP_DEVICE_ID || 'a15-34' }}
         run: |
           set -euo pipefail
           mkdir -p cloud-evidence
