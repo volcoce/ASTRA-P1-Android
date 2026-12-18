@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import time
 
 TARGET="org.astra.publicapp.preview.storagetest"
@@ -50,16 +51,17 @@ def main():
     for line in (base/"SHA256SUMS").read_text().splitlines():
         sha,name=line.split()
         expected[name]=sha
-    certificates=[]
+    expected_cert=(base/"signer.sha256").read_text().strip()
     for name,pkg in (("app-debug.apk",TARGET),("app-debug-androidTest.apk",TEST)):
         apk=base/name
         ensure(digest(apk)==expected.get(name),"APK digest mismatch")
         ensure(process([analyzer,"manifest","application-id",apk]).stdout.strip()==pkg,"wrong APK identity")
-        verified=process([signer,"verify","--print-certs",apk]).stdout
-        match=re.search(r"Signer #1 certificate SHA-256 digest: ([a-fA-F0-9]{64})",verified)
-        ensure(match,"missing signer")
-        certificates.append(match.group(1).lower())
-    ensure(certificates[0]==certificates[1] and certificates[0]==(base/"signer.sha256").read_text().strip(),"test certificate mismatch")
+        # Use the same signer/scheme policy as CI; never accept an APK solely
+        # because one certificate digest appeared somewhere in the output.
+        verification=process([sys.executable,base/"verify-apk-signature.py",
+                              signer,apk,out/(name+".signature.json"),
+                              "--expected-cert",expected_cert],check=False)
+        ensure(verification.returncode==0,"invalid isolated APK certificate: "+name)
     ensure(process([*adb,"get-state"]).stdout.strip()=="device","explicit connected ADB device required")
     model=shell("getprop","ro.product.model")
     ensure(re.fullmatch(r"SM-A15[56][A-Z0-9/]*",model,re.I),"not a recognized Galaxy A15 model; stop")
