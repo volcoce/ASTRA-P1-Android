@@ -38,6 +38,7 @@ jobs:
       || (github.event_name == 'pull_request'
           && github.event.action == 'labeled'
           && github.event.label.name == 'astra-device-lab-approved'
+          && github.actor == 'volcoce'
           && github.event.pull_request.number == 109
           && github.event.pull_request.head.repo.full_name == 'volcoce/Astra'
           && github.event.pull_request.head.ref == 'ci/android-release-security')
