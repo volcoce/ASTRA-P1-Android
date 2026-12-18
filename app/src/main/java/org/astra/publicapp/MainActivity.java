@@ -12,6 +12,7 @@ import android.view.WindowInsetsController;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowManager;
@@ -34,7 +35,8 @@ import java.util.Collections;
 
 /**
  * Conteneur natif minimal : actifs locaux HTTPS, réseau autorisé seulement pour le géocodage de villes.
- * Le seul pont natif active le contraste des icônes système. Aucun accès aux fichiers, comptes ou réseau.
+ * Le pont UI ordinaire active le contraste des icônes système. Le stockage et son action de
+ * redémarrage restent réservés au paquet de test isolé.
  */
 public final class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
@@ -110,6 +112,27 @@ public final class MainActivity extends Activity {
                             sourceOrigin.getHost(), sourceOrigin.getPort(), sourceOrigin.getUserInfo(),
                             view.getUrl(), data, HOST, BASE + "index.html")) {
                         applySystemBarTheme("dark".equals(data));
+                    }
+                });
+    }
+
+    /** Pending isolated migration only. Opens this app's system settings,
+     * never clears data, kills the process or accepts a caller-selected URI. */
+    private void installStorageRestartBridge() {
+        if (!ENCRYPTED_STORAGE_ENABLED || !"org.astra.publicapp.preview.storagetest".equals(getPackageName())) return;
+        WebViewCompat.addWebMessageListener(webView, "ASTRA_NATIVE_RESTART",
+                Collections.singleton(ORIGIN), (view, message, source, mainFrame, reply) -> {
+                    if (view != webView || message.getType() != WebMessageCompat.TYPE_STRING
+                            || !"open-app-settings".equals(message.getData())
+                            || storageChannel == null || !storageChannel.canRequestRestart()
+                            || !NativeStorageProtocol.accepts(mainFrame, source.getScheme(),
+                            source.getHost(), source.getPort(), source.getUserInfo(),
+                            view.getUrl(), HOST, BASE + "index.html")) return;
+                    try {
+                        startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.fromParts("package", getPackageName(), null)));
+                    } catch (android.content.ActivityNotFoundException | SecurityException ignored) {
+                        // Explicit manual instructions remain visible in the pending dialog.
                     }
                 });
     }
@@ -233,6 +256,7 @@ public final class MainActivity extends Activity {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
                 storageChannel = NativeStorageChannel.install(this, webView, ORIGIN, HOST, BASE + "index.html");
                 if (storageChannel != null) {
+                    installStorageRestartBridge();
                     WebViewCompat.addDocumentStartJavaScript(webView,
                             "window.ASTRA_ENCRYPTED_REQUIRED=true;", Collections.singleton(ORIGIN));
                 }

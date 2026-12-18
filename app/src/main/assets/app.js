@@ -86,8 +86,21 @@
     const heading=document.createElement('h2');
     heading.textContent='Redémarrage requis';
     const message=document.createElement('p');
-    message.textContent='La copie chiffrée est enregistrée. Ferme complètement ASTRA puis rouvre-la pour vérifier que les anciennes données ont bien disparu. Aucune nouvelle écriture ne sera autorisée avant cette vérification.';
-    dialog.append(heading,message);
+    message.textContent='La copie chiffrée est enregistrée. Pour terminer la vérification, il faut arrêter entièrement ASTRA puis la rouvrir. Revenir à l’accueil ou balayer l’application ne suffit pas toujours.';
+    const steps=document.createElement('p');
+    steps.textContent='Dans les informations de cette application, choisis « Forcer l’arrêt » et confirme. Rouvre ensuite ASTRA depuis son icône. Ne choisis jamais « Effacer les données » ni « Désinstaller ». Si ce message revient, répète l’arrêt. Les écritures restent bloquées jusque-là.';
+    dialog.append(heading,message,steps);
+    if(window.ASTRA_NATIVE_RESTART?.postMessage){
+      const settings=document.createElement('button');
+      settings.type='button';settings.id='astraMigrationRestartSettings';
+      settings.textContent='Ouvrir les paramètres Android';
+      settings.addEventListener('click',()=>window.ASTRA_NATIVE_RESTART.postMessage('open-app-settings'));
+      dialog.append(settings);
+    }else{
+      const manual=document.createElement('p');
+      manual.textContent='Ouvre les paramètres Android, puis Applications et les informations de cette application.';
+      dialog.append(manual);
+    }
     dialog.addEventListener('cancel',event=>event.preventDefault());
     document.body.append(dialog);
     dialog.showModal();

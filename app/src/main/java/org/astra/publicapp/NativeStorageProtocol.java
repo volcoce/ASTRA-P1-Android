@@ -24,12 +24,14 @@ final class NativeStorageProtocol {
     }
     private final Storage storage;
     private final SnapshotValidator validator;
-    private boolean opened, writable;
+    private boolean opened, writable, pendingOpen;
 
     NativeStorageProtocol(Storage storage, SnapshotValidator validator) {
         this.storage = storage;
         this.validator = validator;
     }
+
+    boolean pendingOpen() { return pendingOpen; }
 
     static boolean accepts(boolean mainFrame, String scheme, String host, int port,
                            String userInfo, String currentUrl, String expectedHost, String expectedPage) {
@@ -79,7 +81,8 @@ final class NativeStorageProtocol {
                 EncryptedStateVault.Record record = storage.open(legacy ? next : null, owned, legacy ? null : next);
                 String raw = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(record.bytes())).toString();
                 validator.validate(raw);
-                writable = !record.pending();
+                pendingOpen = record.pending();
+                writable = !pendingOpen;
                 return "v2|" + id + "|opened|" + record.revision() + "|"
                         + (writable ? "ready" : "pending") + "|" + raw;
             }
@@ -94,6 +97,7 @@ final class NativeStorageProtocol {
             return "v2|" + id + "|saved|" + saved.revision() + "|";
         } catch (IOException | GeneralSecurityException | RuntimeException error) {
             writable = false;
+            pendingOpen = false;
             return errorFor(message, "storage-failed");
         }
     }

@@ -26,7 +26,7 @@ final class NativeStorageChannel {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private volatile long generation;
     private volatile boolean closed;
-    private boolean ready, busy;
+    private boolean ready, busy, pendingRestart;
     // Accessed only by the single worker. Navigation invalidates the session.
     private NativeStorageProtocol protocol;
     private long protocolGeneration = -1;
@@ -49,7 +49,8 @@ final class NativeStorageChannel {
         return new NativeStorageChannel(context, view, origin, host, page);
     }
 
-    void pageStarted() { generation++; ready = false; }
+    void pageStarted() { generation++; ready = false; pendingRestart = false; }
+    boolean canRequestRestart() { return !closed && ready && !busy && pendingRestart; }
     void pageFinished(String url) {
         ready = !closed && page.equals(url) && page.equals(view.getUrl());
         if (ready) view.evaluateJavascript("window.ASTRA_STORAGE_READY=true;window.dispatchEvent(new Event('astra-storage-ready'));", null);
@@ -58,6 +59,7 @@ final class NativeStorageChannel {
         closed = true;
         generation++;
         ready = false;
+        pendingRestart = false;
         worker.shutdown(); // An already-running atomic commit may finish; no reply after destruction.
     }
 
@@ -97,9 +99,12 @@ final class NativeStorageChannel {
                 }
             }
             final String response = result;
+            final boolean pending = protocol != null && protocolGeneration == requestGeneration
+                    && protocol.pendingOpen();
             ui.post(() -> {
                 busy = false;
                 if (!closed && ready && generation == requestGeneration && page.equals(view.getUrl())) {
+                    pendingRestart = pending;
                     send(reply, response);
                 }
             });

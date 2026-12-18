@@ -177,6 +177,40 @@ public final class StorageDeviceInstrumentation extends Instrumentation {
             return;
         }
         switch(step) {
+            case "user-restart": {
+                check(storage.load()==null && !base.exists(),"fresh UX fixture required");
+                seedLegacy(context);
+                Activity activity=launch(context);
+                WebView web=findWebView(activity);
+                check(!awaitMigrationState(web,storage,ORIGINAL),"UX starts pending");
+                check("true".equals(evaluate(web,"!!document.getElementById('astraMigrationRestartSettings')")),"system settings action visible");
+                checkpoint(context,step);
+                break;
+            }
+            case "backup-seed": {
+                check(storage.load()==null && !base.exists(),"fresh backup fixture required");
+                seedLegacy(context);
+                Activity activity=launch(context);
+                check(!awaitMigrationState(findWebView(activity),storage,ORIGINAL),"backup seed pending");
+                Thread.sleep(6000);
+                // Additional synthetic sentinel in a normally backup-eligible domain.
+                try(FileOutputStream output=new FileOutputStream(new File(context.getFilesDir(),"astra-backup-synthetic.txt"))){
+                    output.write("ASTRA-BACKUP-SYNTHETIC".getBytes(StandardCharsets.US_ASCII));
+                    output.getFD().sync();
+                }
+                finishActivity(activity);
+                return;
+            }
+            case "backup-empty": {
+                KeyStore keys=KeyStore.getInstance("AndroidKeyStore"); keys.load(null);
+                check(!keys.containsAlias(ALIAS) && !base.exists()
+                        && !new File(base.getPath()+".new").exists() && !new File(base.getPath()+".bak").exists(),
+                        "vault and key absent before first startup");
+                check(!new File(context.getFilesDir(),"astra-backup-synthetic.txt").exists(),"no restored synthetic file");
+                check(JSONObject.NULL.equals(legacyValue(context,false)),"no restored legacy state");
+                check(JSONObject.NULL.equals(webStorageValue(context,false,"astra-native-storage-v1")),"no restored marker");
+                return;
+            }
             case "settle-migration": {
                 byte[] expected=storage.load();
                 check(expected!=null && storage.loadRecord().hasMigration(),"existing migrated snapshot");

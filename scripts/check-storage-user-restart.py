@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""CI-only: press the actual pending UI action, force stop in Settings, re-launch."""
+import os
+import re
+import subprocess
+import time
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+TARGET = "org.astra.publicapp.preview.storagetest"
+COMPONENT = TARGET + ".test/org.astra.publicapp.StorageDeviceInstrumentation"
+OUT = Path("app/build/storage-test/crash-reports")
+ADB = [str(Path(os.environ["ANDROID_HOME"]) / "platform-tools/adb"), "-s", os.environ["ANDROID_SERIAL"]]
+
+def adb(*args, check=True, timeout=30):
+    r = subprocess.run([*ADB, *args], text=True, capture_output=True, timeout=timeout)
+    if check and r.returncode:
+        raise RuntimeError(f"ADB failed: {args[0]} {r.stderr.strip()}")
+    return r.stdout.strip()
+
+def ensure(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+def nodes():
+    # Dedicated CI emulator only, never inspect a personal screen.
+    adb("shell", "uiautomator", "dump", "/data/local/tmp/astra-restart-ui.xml")
+    xml = adb("shell", "cat", "/data/local/tmp/astra-restart-ui.xml")
+    return list(ET.fromstring(xml).iter("node"))
+
+def match(node, label):
+    return any(node.get(k, "").strip().casefold() == label.casefold() for k in ("text", "content-desc"))
+
+def wait_for(predicate, seconds=35):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        try:
+            result = predicate(nodes())
+            if result:
+                return result
+        except (ET.ParseError, RuntimeError, subprocess.TimeoutExpired):
+            pass
+        time.sleep(1)
+    raise RuntimeError("expected restart UI not found")
+
+def tap(node):
+    bounds = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.get("bounds", ""))
+    ensure(bounds, "no safe bounds")
+    x1, y1, x2, y2 = map(int, bounds.groups())
+    ensure(x2 > x1 and y2 > y1, "empty bounds")
+    adb("shell", "input", "tap", str((x1+x2)//2), str((y1+y2)//2))
+
+def labeled(elements, label, package):
+    return next((n for n in elements if n.get("package")==package and match(n,label)
+                 and n.get("enabled")=="true"), None)
+
+def pid():
+    return adb("shell", "pidof", TARGET, check=False)
+
+def force_stop_from_ui():
+    tap(wait_for(lambda es: labeled(es,"Ouvrir les paramètres Android",TARGET)))
+    def app_details(es):
+        own_app = any(n.get("package")=="com.android.settings" and match(n,"ASTRA Storage Test") for n in es)
+        if own_app:
+            return labeled(es,"Force stop","com.android.settings")
+        return None
+    tap(wait_for(app_details))
+    # Only the confirmation dialog in Settings. Do not select any storage action.
+    tap(wait_for(lambda es: labeled(es,"OK","com.android.settings")))
+    end=time.monotonic()+15
+    while pid() and time.monotonic()<end:
+        time.sleep(.5)
+    ensure(not pid(), "UI force-stop did not terminate target")
+
+def run():
+    ensure(os.environ.get("GITHUB_ACTIONS")=="true" and os.environ["ANDROID_SERIAL"]=="emulator-5556","CI only")
+    ensure(adb("shell","getprop","ro.kernel.qemu")=="1","emulator required")
+    ensure(adb("emu","avd","name").splitlines()[0]=="astra-storage-ci","wrong AVD")
+    OUT.mkdir(parents=True,exist_ok=True)
+    subprocess.run(["python3","scripts/check-storage-device-report.py","app/build/storage-test/device-report.txt"],check=True)
+    adb("shell","am","force-stop",TARGET)
+    ensure(adb("shell","pm","clear",TARGET)=="Success","synthetic reset failed")
+    report=OUT/"user-restart.interruption.txt"
+    with report.open("x") as stream:
+        process=subprocess.Popen([*ADB,"shell","am","instrument","-w","-r","-e","storagePhase","user-restart",COMPONENT],stdout=stream,stderr=subprocess.STDOUT,text=True)
+        try:
+            marker=""
+            end=time.monotonic()+50
+            while time.monotonic()<end and process.poll() is None:
+                marker=adb("shell","run-as",TARGET,"cat","files/crash-user-restart.ready",check=False)
+                if re.fullmatch(r"user-restart:\d+",marker):
+                    break
+                time.sleep(1)
+            ensure(re.fullmatch(r"user-restart:\d+",marker) and marker.split(":")[1]==pid(),"live pending checkpoint missing")
+            (OUT/"user-restart.checkpoint").write_text(marker+"\n")
+            old=pid()
+            force_stop_from_ui()
+            process.wait(timeout=20)
+            lines=report.read_text().splitlines()
+            ensure("INSTRUMENTATION_RESULT: shortMsg=Process crashed." in lines and "INSTRUMENTATION_CODE: 0" in lines,"missing real stop report")
+            ensure(not any("ASTRA_STORAGE_DEVICE_PASS" in l or "ASTRA_STORAGE_DEVICE_FAIL" in l for l in lines),"unexpected completed run")
+            for attempt in range(1,5):
+                adb("shell","am","start","-W","-a","android.intent.action.MAIN","-c","android.intent.category.LAUNCHER","-n",TARGET+"/org.astra.publicapp.MainActivity")
+                current=pid()
+                ensure(current and current!=old,"launcher did not create a new process")
+                def startup(es):
+                    if labeled(es,"Ouvrir les paramètres Android",TARGET): return "pending"
+                    if any(n.get("package")==TARGET and match(n,"Bienvenue dans ASTRA") for n in es): return "ready"
+                    return None
+                status=wait_for(startup)
+                with (OUT/"user-restart.lifecycle.txt").open("a") as f:
+                    f.write(f"attempt={attempt} previous_pid={old} new_pid={current} UI={status}\n")
+                if status=="ready":
+                    break
+                # If localStorage resurrected, the same actual user path is repeated.
+                old=current
+                force_stop_from_ui()
+            else:
+                raise RuntimeError("migration never ready after genuine user restarts")
+            # Verify the durable native READY bit BEFORE the instrumentation Activity starts.
+            result=adb("shell","am","instrument","-w","-r","-e","storagePhase","verify-confirmed",COMPONENT,timeout=90)
+            confirmed=OUT/"user-restart.confirmed.txt"
+            confirmed.write_text(result+"\n")
+            subprocess.run(["python3","scripts/check-storage-device-report.py",str(confirmed)],check=True)
+            print("PASS: user restart via Android app info, actual process death, launcher and native confirmation")
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                process.wait(timeout=10)
+
+if __name__=="__main__":
+    run()

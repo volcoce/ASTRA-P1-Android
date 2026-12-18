@@ -242,6 +242,14 @@ jobs:
           name: ASTRA-release-manifest-security
           path: app/build/reports/security/release-manifest.json
           if-no-files-found: warn
+      - name: Verify decoded packaged backup and transfer exclusions
+        run: |
+          python3 tests/test_packaged_backup_rules.py
+          apkanalyzer="$(find "$ANDROID_HOME/cmdline-tools" -type f -path '*/bin/apkanalyzer' | sort -V | tail -n 1)"
+          python3 scripts/check-packaged-backup-rules.py "$apkanalyzer" app/build/reports/security/packaged-backup.json \
+            app/build/outputs/apk/debug/app-debug.apk \
+            app/build/outputs/apk/release/app-release-unsigned.apk \
+            app/build/storage-test/outputs/apk/debug/app-debug.apk
       - name: Inventory release dependencies and verify preview signer
         run: bash scripts/validate.sh android-supply-chain
       - name: Execute encrypted storage tests on disposable Android 35
@@ -256,7 +264,21 @@ jobs:
             app/build/storage-test/device-info.txt
             app/build/storage-test/emulator.log
             app/build/storage-test/crash-reports/
+            app/build/storage-test/backup-reports/
+            app/build/reports/security/packaged-backup.json
           if-no-files-found: warn
+      - name: Prepare isolated Galaxy A15 test kit
+        if: success()
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: bash scripts/prepare-physical-storage-kit.sh
+      - name: Upload isolated Galaxy A15 test kit (synthetic only)
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ASTRA-Galaxy-A15-synthetic-test-kit
+          path: app/build/storage-test/physical-kit/
+          if-no-files-found: error
       - name: Upload supply-chain evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

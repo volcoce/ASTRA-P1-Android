@@ -49,6 +49,7 @@ public final class NativeStorageProtocolTest {
         NativeStorageProtocol p=protocol(1);
         String opened=p.execute(PREFIX+"open|N0|"+RAW);
         assertTrue(opened.contains("|opened|")&&opened.endsWith("|ready|"+RAW));
+        assertFalse(p.pendingOpen());
         String revision=opened.split("\\|")[3];
         assertTrue(p.execute(PREFIX+"replace|"+revision+"|{}").contains("|saved|"));
         assertEquals(2,writes);
@@ -61,6 +62,7 @@ public final class NativeStorageProtocolTest {
         assertEquals(PREFIX+"error|not-ready|",first.execute(PREFIX+"replace|"+REV+"|{}"));
         String pending=first.execute(PREFIX+"open|L0|"+RAW);
         assertTrue(pending.endsWith("|pending|"+RAW));
+        assertTrue(first.pendingOpen());
         String revision=pending.split("\\|")[3];
         assertEquals(PREFIX+"error|not-ready|",first.execute(PREFIX+"replace|"+revision+"|{}"));
         assertEquals(PREFIX+"error|invalid|",first.execute(PREFIX+"open|N1|{}"));
@@ -68,6 +70,7 @@ public final class NativeStorageProtocolTest {
         NativeStorageProtocol second=protocol(2);
         String ready=second.execute(PREFIX+"open|N0|{}");
         assertTrue(ready.endsWith("|ready|"+RAW));
+        assertFalse(second.pendingOpen());
         assertTrue(second.execute(PREFIX+"replace|"+ready.split("\\|")[3]+"|{}").contains("|saved|"));
     }
 
@@ -89,6 +92,7 @@ public final class NativeStorageProtocolTest {
         unavailable=true;
         NativeStorageProtocol p=protocol(1);
         assertEquals(PREFIX+"error|storage-failed|",p.execute(PREFIX+"open|N0|{}"));
+        assertFalse(p.pendingOpen());
         assertEquals(PREFIX+"error|not-ready|",p.execute(PREFIX+"replace|"+REV+"|{}"));
         assertEquals(0,writes);
     }
