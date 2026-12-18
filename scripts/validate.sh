@@ -180,6 +180,7 @@ case "$stage" in
     python3 scripts/check-storage-probe-packaging.py app/build/storage-test/outputs/apk/debug/app-debug.apk --isolated
     ;;
   android-cloud-test-build)
+    python3 tests/test_physical_device_catalog.py
     : "${ANDROID_HOME:?Android SDK required}"
     gradle --no-daemon -PastraEncryptedStorageTest=true -PastraCloudDeviceTest=true :app:assembleDebug :app:assembleDebugAndroidTest
     apk=app/build/cloud-test/outputs/apk/debug/app-debug.apk
