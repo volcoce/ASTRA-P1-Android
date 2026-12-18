@@ -10,28 +10,31 @@ mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 
 
+def device(device_id, hardware="PHYSICAL", products=None, platform="ANDROID", form="PHONE"):
+    return {"name": "projects/fixture/locations/global/devices/" + device_id,
+            "hardwareType": hardware, "formFactor": form, "platform": platform,
+            "supportedProducts": ([{"product": "AUTOMATION"}] if products is None else products),
+            "displayName": "Synthetic phone", "osVersion": "35",
+            "accessDeniedReasons": []}
+
+
 class DeviceCatalogTests(unittest.TestCase):
     def setUp(self):
         self.catalog = [
-            {"id": "pixel-physical-35", "form": "PHYSICAL",
-             "products": ["Automation", "Streaming"], "model": "Pixel",
-             "osVersion": "35"},
-            {"id": "pixel-virtual-35", "form": "VIRTUAL",
-             "products": ["Automation"], "osVersion": "35"},
-            {"id": "stream-only-35", "form": "PHYSICAL",
-             "products": ["Streaming"]},
+            device("pixel-physical-35"),
+            device("pixel-virtual-35", hardware="VIRTUAL"),
+            device("stream-only-35", products=[{"product": "DEVICE_STREAMING"}]),
         ]
 
     def test_select_known_physical_automation_device(self):
         result = mod.select(self.catalog, "pixel-physical-35")
-        self.assertEqual(result["form"], "PHYSICAL")
+        self.assertEqual(result["hardwareType"], "PHYSICAL")
         self.assertEqual(result["id"], "pixel-physical-35")
-        self.assertEqual(result["os_version"], "35")
+        self.assertEqual(result["osVersion"], "35")
 
-    def test_string_products_and_wrapped_list(self):
-        wrapped = {"devices": [{"id": "p-35", "form": "PHYSICAL",
-                               "products": "Automation, Streaming"}]}
-        self.assertEqual(mod.select(wrapped, "p-35")["id"], "p-35")
+    def test_wrapped_catalog(self):
+        wrapped = {"devices": [device("samsung-35")]}
+        self.assertEqual(mod.select(wrapped, "samsung-35")["id"], "samsung-35")
 
     def test_virtual_device_rejected(self):
         with self.assertRaisesRegex(ValueError, "virtual"):
@@ -53,9 +56,25 @@ class DeviceCatalogTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "ambiguous"):
             mod.select(self.catalog + [self.catalog[0]], "pixel-physical-35")
 
-    def test_missing_form_rejected(self):
-        with self.assertRaisesRegex(ValueError, "status"):
-            mod.select([{"id": "p-35", "products": ["Automation"]}], "p-35")
+    def test_missing_hardware_type_rejected(self):
+        x=device("p-35")
+        del x["hardwareType"]
+        with self.assertRaisesRegex(ValueError, "hardware"):
+            mod.select([x], "p-35")
+
+    def test_iphone_rejected(self):
+        with self.assertRaisesRegex(ValueError, "Android"):
+            mod.select([device("iphone-35", platform="IOS")], "iphone-35")
+
+    def test_tablet_rejected(self):
+        with self.assertRaisesRegex(ValueError, "phone"):
+            mod.select([device("tablet-35", form="TABLET")], "tablet-35")
+
+    def test_access_denied_rejected(self):
+        x=device("private-35")
+        x["accessDeniedReasons"]=["EULA_NOT_ACCEPTED"]
+        with self.assertRaisesRegex(ValueError, "restricted"):
+            mod.select([x], "private-35")
 
     def test_traversal_rejected(self):
         with self.assertRaisesRegex(ValueError, "ID"):
