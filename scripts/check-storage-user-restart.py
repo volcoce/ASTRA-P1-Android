@@ -67,6 +67,34 @@ def startup_state(elements):
 def pid():
     return adb("shell", "pidof", TARGET, check=False)
 
+def stop_isolated(expected_pid=None):
+    if expected_pid is not None:
+        ensure(pid()==expected_pid, "relaunched process no longer matches the observed PID")
+    adb("shell","am","force-stop",TARGET)
+    end=time.monotonic()+15
+    while pid() and time.monotonic()<end:
+        time.sleep(.5)
+    ensure(not pid(), "isolated process still running")
+
+def verify_durable_ready(current):
+    # The user-like restart and READY screen are already observed. Stop that
+    # exact process before instrumentation instead of asking AMS to attach to
+    # a live UI process. No clear-data, and verify-confirmed checks READY before
+    # starting its Activity; the additional stop cannot create the READY bit.
+    stop_isolated(current)
+    with (OUT/"user-restart.lifecycle.txt").open("a") as f:
+        f.write(f"verification_handoff_pid={current} stopped=true\n")
+    confirmed=OUT/"user-restart.confirmed.txt"
+    try:
+        result=adb("shell","am","instrument","-w","-r","-e","storagePhase","verify-confirmed",COMPONENT,timeout=90)
+    except subprocess.TimeoutExpired as error:
+        partial=error.stdout or b""
+        if isinstance(partial,bytes): partial=partial.decode("utf-8",errors="replace")
+        confirmed.write_text(partial+"\nHOST_TIMEOUT: verify-confirmed\n")
+        raise
+    confirmed.write_text(result+"\n")
+    subprocess.run(["python3","scripts/check-storage-device-report.py",str(confirmed)],check=True)
+
 def force_stop_from_ui():
     tap(wait_for(lambda es: labeled(es,"Ouvrir les paramètres Android",TARGET), stage="pending settings button"))
     def app_details(es):
@@ -88,7 +116,7 @@ def run():
     ensure(adb("emu","avd","name").splitlines()[0]=="astra-storage-ci","wrong AVD")
     OUT.mkdir(parents=True,exist_ok=True)
     subprocess.run(["python3","scripts/check-storage-device-report.py","app/build/storage-test/device-report.txt"],check=True)
-    adb("shell","am","force-stop",TARGET)
+    stop_isolated()
     ensure(adb("shell","pm","clear",TARGET)=="Success","synthetic reset failed")
     report=OUT/"user-restart.interruption.txt"
     with report.open("x") as stream:
@@ -123,16 +151,13 @@ def run():
                 force_stop_from_ui()
             else:
                 raise RuntimeError("migration never ready after genuine user restarts")
-            # Verify the durable native READY bit BEFORE the instrumentation Activity starts.
-            result=adb("shell","am","instrument","-w","-r","-e","storagePhase","verify-confirmed",COMPONENT,timeout=90)
-            confirmed=OUT/"user-restart.confirmed.txt"
-            confirmed.write_text(result+"\n")
-            subprocess.run(["python3","scripts/check-storage-device-report.py",str(confirmed)],check=True)
+            verify_durable_ready(current)
             print("PASS: user restart via Android app info, actual process death, launcher and native confirmation")
         finally:
             if process.poll() is None:
                 process.terminate()
                 process.wait(timeout=10)
+            stop_isolated()
 
 if __name__=="__main__":
     run()

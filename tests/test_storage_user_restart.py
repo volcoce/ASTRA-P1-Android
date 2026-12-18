@@ -1,6 +1,8 @@
 """Regression fixtures for the host's UIAutomator XML selectors."""
 import importlib.util
 import os
+import subprocess
+import tempfile
 from pathlib import Path
 import unittest
 from unittest.mock import patch
@@ -33,5 +35,26 @@ class RestartSelectors(unittest.TestCase):
     def test_ready_is_scoped(self):
         self.assertIsNone(m.startup_state([node("Bienvenue dans ASTRA","other.app")]))
         self.assertEqual(m.startup_state([node("Bienvenue dans ASTRA")]),"ready")
+
+    def test_verification_handoff_requires_observed_pid(self):
+        with patch.object(m,"pid",return_value="987"), patch.object(m,"adb") as adb:
+            with self.assertRaises(RuntimeError): m.stop_isolated("123")
+            adb.assert_not_called()
+    def test_stop_waits_for_absence(self):
+        with patch.object(m,"pid",side_effect=["123","123","",""]), patch.object(m,"adb") as adb, patch.object(m.time,"sleep"):
+            m.stop_isolated("123")
+            adb.assert_called_once_with("shell","am","force-stop",m.TARGET)
+    def test_verification_stops_before_instrumentation(self):
+        events=[]
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(m,"OUT",Path(directory)), patch.object(m,"stop_isolated",side_effect=lambda pid:events.append(("stop",pid))), patch.object(m,"adb",side_effect=lambda *a,**kw:events.append(("instrument",a)) or "report"), patch.object(m.subprocess,"run",side_effect=lambda *a,**kw:events.append(("validate",a))):
+                m.verify_durable_ready("123")
+            self.assertEqual([x[0] for x in events],["stop","instrument","validate"])
+            self.assertIn("stopped=true",(Path(directory)/"user-restart.lifecycle.txt").read_text())
+    def test_timeout_preserves_failure_report(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(m,"OUT",Path(directory)), patch.object(m,"stop_isolated"), patch.object(m,"adb",side_effect=subprocess.TimeoutExpired("instrument",90,output=b"partial")):
+                with self.assertRaises(subprocess.TimeoutExpired): m.verify_durable_ready("123")
+            self.assertIn("HOST_TIMEOUT",(Path(directory)/"user-restart.confirmed.txt").read_text())
 
 if __name__=="__main__": unittest.main()

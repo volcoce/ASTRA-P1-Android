@@ -91,6 +91,17 @@ def main():
             new=shell("pidof",TARGET,check=False)
             ensure(re.fullmatch(r"\d+",new) and new!=old,"no independent launched process")
             (out/"user-restart.lifecycle.txt").write_text(f"previous_pid={old} new_pid={new} user_reported_ready=true\n")
+            # Only after the user-reported READY and new PID: independently
+            # verify durable native state in a fresh instrumentation process.
+            print("Arrêt technique du seul paquet de test pour la vérification native indépendante.",flush=True)
+            ensure(shell("pidof",TARGET,check=False)==new,"relaunched PID changed")
+            shell("am","force-stop",TARGET)
+            end=time.monotonic()+15
+            while shell("pidof",TARGET,check=False) and time.monotonic()<end:
+                time.sleep(.5)
+            ensure(not shell("pidof",TARGET,check=False),"isolated app did not stop")
+            with (out/"user-restart.lifecycle.txt").open("a") as f:
+                f.write(f"verification_handoff_pid={new} stopped=true\n")
             report("verify-confirmed","user-restart.confirmed.txt")
             print("Redémarrage et état natif confirmés. Test isolé suivant: altération et perte de clé de la fixture uniquement.")
             input("Confirme que l'installation est toujours exclusivement synthétique en appuyant sur Entrée.")
