@@ -32,7 +32,7 @@ export async function searchCities(query, {fetchImpl=globalThis.fetch, signal}={
   url.searchParams.set('format','json');
   // No birth date, birth hour, user ID or natal coordinates are sent to this provider.
   const response = await fetchImpl(url.toString(), {method:'GET',mode:'cors',credentials:'omit',
-    cache:'no-store',referrerPolicy:'no-referrer',signal});
+    cache:'no-store',referrerPolicy:'no-referrer',redirect:'error',signal});
   if (!response?.ok) throw Error('Recherche des villes indisponible. Réessaie avec Internet.');
   const payload = await response.json();
   if (!payload || !Array.isArray(payload.results)) return [];

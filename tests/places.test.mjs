@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
 import {searchCities,normalizePlace} from '../astro/places.mjs';
 import {localToUtc} from '../astro/core.mjs';
 
@@ -16,6 +17,8 @@ test('city searches transmit only city query to provider, not natal data',async(
   assert.equal(new URL(called.url).hostname,'geocoding-api.open-meteo.com');
   assert.ok(!called.url.includes('2004')&&!called.url.includes('birth')&&!called.url.includes('latitude'));
   assert.equal(called.init.credentials,'omit');
+  assert.equal(called.init.redirect,'error');
+  assert.equal(called.init.referrerPolicy,'no-referrer');
 });
 test('no result; reject invalid zone and coordinate; reject very short search',async()=>{
   const f=async()=>({ok:true,json:async()=>({results:[]})});
@@ -33,4 +36,23 @@ test('DST impossible time is rejected and overlap cannot be silently inferred',(
   assert.throws(()=>localToUtc('2026-03-29','02:30','Europe/Paris'),/inexistante/);
   assert.throws(()=>localToUtc('2026-10-25','02:30','Europe/Paris'),/ambiguë/);
   assert.notEqual(localToUtc('2026-10-25','02:30','Europe/Paris',0).toISOString(),localToUtc('2026-10-25','02:30','Europe/Paris',1).toISOString());
+});
+
+test('city search does not follow a real redirect',async()=>{
+  let followed=0;
+  const server=createServer((req,res)=>{
+    if(req.url==='/start'){
+      res.writeHead(302,{Location:'/destination'});res.end();
+    }else{
+      followed++;res.writeHead(200,{'Content-Type':'application/json'});res.end('{"results":[]}');
+    }
+  });
+  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
+  try{
+    const url='http://127.0.0.1:'+server.address().port+'/start';
+    await assert.rejects(searchCities('Paris',{fetchImpl:(_url,init)=>fetch(url,init)}));
+    assert.equal(followed,0);
+  }finally{
+    await new Promise(resolve=>server.close(resolve));
+  }
 });

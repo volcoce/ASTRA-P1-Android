@@ -1107,6 +1107,26 @@ if __name__ == '__main__':
             page.locator('[data-settings-section="data"]').click()
             assert page.locator('#astraSettingsDialog [data-export]').count()==1
             assert page.locator('#importFile').count()==1
+            # Rejected imports must leave the existing synthetic state unchanged.
+            before_import=page.evaluate("localStorage.getItem('astra-public-v1')")
+            for payload, reason in (
+                (b'{"format":"unexpected"}', 'Format non reconnu'),
+                (b' ' * 2000001, 'Sauvegarde trop volumineuse'),
+            ):
+                page.locator('#importFile').set_input_files({
+                    'name':'synthetic-backup.json','mimeType':'application/json','buffer':payload,
+                })
+                expect(page.locator('#toast')).to_contain_text(reason)
+                assert page.evaluate("localStorage.getItem('astra-public-v1')")==before_import
+            # A syntactically valid backup cannot replace data without confirmation.
+            with page.expect_event('dialog') as import_dialog:
+                page.once('dialog', lambda dialog: dialog.dismiss())
+                page.locator('#importFile').set_input_files({
+                    'name':'synthetic-valid.json','mimeType':'application/json',
+                    'buffer':b'{"format":"astra-public-v1"}',
+                })
+            assert import_dialog.value.type=='confirm'
+            assert page.evaluate("localStorage.getItem('astra-public-v1')")==before_import
             page.locator('[data-settings-section="advanced"]').click()
             assert page.locator('#astraSettingsDialog [data-diagnostics-toggle]').count()==1
             page.locator('[data-settings-section="appearance"]').click()

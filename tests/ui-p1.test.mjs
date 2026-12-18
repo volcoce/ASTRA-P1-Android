@@ -7,15 +7,17 @@ const app = readFileSync(new URL('../app/src/main/assets/app.js', import.meta.ur
 const css = readFileSync(new URL('../app/src/main/assets/atlas-ui.css', import.meta.url), 'utf8');
 const components = readFileSync(new URL('../app/src/main/assets/astra-components.css', import.meta.url), 'utf8');
 
-function routeHarness(hash, native = false) {
+function routeHarness(hash, native = false, origin = 'https://example.invalid') {
   const found = app.match(/  const webRouting = [\s\S]*?\n  \}\n  \/\/ The home feed/);
   assert.ok(found, 'browser route helpers must be present');
-  const routeSource = found[0].replace(/\n  \/\/ The home feed$/, '');
+  const nativeSource = app.match(/^  const nativeShell=.*;$/m);
+  assert.ok(nativeSource, 'native shell detection must be present');
+  const routeSource = nativeSource[0]+'\n'+found[0].replace(/\n  \/\/ The home feed$/, '');
   const calls = [];
   const context = {
     window: {
       ASTRA_NATIVE_UI: native ? {} : null,
-      location:{protocol:'https:',hash},
+      location:{protocol:'https:',origin,hash},
       history:{
         pushState(_state,_title,route){context.window.location.hash=route;calls.push('push:'+route);},
         replaceState(_state,_title,route){context.window.location.hash=route;calls.push('replace:'+route);}
@@ -70,6 +72,14 @@ test('P1: date navigation updates the month and canonical URL', () => {
 
 test('P1: native Android mode leaves URL history untouched', () => {
   const {routes,context,calls} = routeHarness('#/profile/compare',true);
+  assert.equal(routes.readBrowserRoute(),null);
+  routes.writeBrowserRoute();
+  assert.equal(context.window.location.hash,'#/profile/compare');
+  assert.deepEqual(calls,[]);
+});
+
+test('P1: local Android origin leaves URL history untouched without a supported message bridge', () => {
+  const {routes,context,calls} = routeHarness('#/profile/compare',false,'https://appassets.androidplatform.net');
   assert.equal(routes.readBrowserRoute(),null);
   routes.writeBrowserRoute();
   assert.equal(context.window.location.hash,'#/profile/compare');

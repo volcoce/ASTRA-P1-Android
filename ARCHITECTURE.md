@@ -63,3 +63,8 @@ This is not a full program analysis: computed runtime imports, global-object cou
 - **Agent handoff:** [AGENTS.md](AGENTS.md).
 
 Do not duplicate the same normative rule in multiple files. Use links to the owning document. Any architecture change must update this document alongside the implementation.
+
+
+### Inactive Android encrypted persistence adapter
+
+The security work under #49 adds a platform-only `AndroidEncryptedStorage` backed by the testable `EncryptedStateVault`. It stores opaque snapshots in a credential-protected no-backup directory using Android Keystore and AES-GCM. The shared v1 state and backup contract remains owned by `local-state.js`; no second active writer or schema has been introduced. The staged NativeStorageChannel and local-state client are disabled until sole-writer migration acceptance; see the [transport gate](docs/android-security-audit.md#asynchronous-storage-transport--activation-gate). See the [security audit](docs/android-security-audit.md#encrypted-storage-implementation--inactive-platform-adapter) for activation and migration gates. The ordinary Preview and release still use localStorage; startup migration and sole-writer error handling are enabled only in the isolated opt-in storage test package until physical recovery checks are accepted.

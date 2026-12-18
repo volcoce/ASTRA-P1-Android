@@ -1,11 +1,12 @@
-(() => {
+(async () => {
   'use strict';
   // Interface locale; toutes les coordonnées, les transits et le journal sont propres à l'utilisateur.
   const E = window.ASTRA_ENGINE;
   const $ = id => document.getElementById(id);
   // The native Activity already reserves system-bar insets for the WebView.
   // Browsers continue using CSS safe areas, without double-padding Android.
-  if(window.ASTRA_NATIVE_UI)document.documentElement.classList.add('astra-native-webview');
+  const nativeShell=Boolean(window.ASTRA_NATIVE_UI)||window.location.origin==='https://appassets.androidplatform.net';
+  if(nativeShell)document.documentElement.classList.add('astra-native-webview');
   const safe = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const pad = n => String(n).padStart(2, '0');
   const isoDay = date => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
@@ -45,7 +46,77 @@
     validRouteDay, themes, filtersMap
   });
   const {calendarColors} = localState;
-  let state = localState.load();
+  let state, storageStopped=false;
+  const nativePort=window.ASTRA_NATIVE_STORAGE;
+  function storageError(current) {
+    if(storageStopped)return;
+    storageStopped=true;
+    const dialog=document.createElement('dialog');
+    dialog.setAttribute('aria-label','Récupération du stockage');
+    const heading=document.createElement('h2');
+    heading.textContent='Stockage indisponible';
+    const message=document.createElement('p');
+    message.textContent='ASTRA a arrêté les écritures. Les données non confirmées peuvent ne pas être enregistrées. Aucun retour automatique au stockage en clair.';
+    dialog.append(heading,message);
+    let recovery=null;
+    try{recovery=current?localState.exportBackup(current):localStorage.getItem('astra-public-v1');}catch{}
+    if(recovery!==null){
+      const backup=document.createElement('button');
+      backup.type='button';backup.textContent='Exporter une copie de récupération (JSON non chiffré)';
+      if(!current){const warning=document.createElement('p');warning.textContent='Cette ancienne copie en clair peut être obsolète.';dialog.append(warning);}
+      backup.addEventListener('click',()=>{
+        const url=URL.createObjectURL(new Blob([recovery],{type:'application/json'}));
+        const link=document.createElement('a');link.href=url;link.download='ASTRA-recuperation.json';link.click();
+        setTimeout(()=>URL.revokeObjectURL(url),1500);
+      });
+      dialog.append(backup);
+    }
+    const reload=document.createElement('button');reload.type='button';reload.textContent='Relire le stockage';
+    reload.addEventListener('click',()=>{if(confirm('Les modifications non confirmées pourraient être perdues. Relire le stockage ?'))window.location.reload();});
+    dialog.append(reload);
+    dialog.addEventListener('cancel',event=>event.preventDefault());
+    document.body.append(dialog);
+    dialog.showModal();
+    window.ASTRA_HANDLE_BACK=()=>true;
+  }
+  function migrationPending(){
+    storageStopped=true;
+    const dialog=document.createElement('dialog');
+    dialog.setAttribute('aria-label','Migration du stockage en attente');
+    const heading=document.createElement('h2');
+    heading.textContent='Redémarrage requis';
+    const message=document.createElement('p');
+    message.textContent='La copie chiffrée est enregistrée. Pour terminer la vérification, il faut arrêter entièrement ASTRA puis la rouvrir. Revenir à l’accueil ou balayer l’application ne suffit pas toujours.';
+    const steps=document.createElement('p');
+    steps.textContent='Dans les informations de cette application, choisis « Forcer l’arrêt » et confirme. Rouvre ensuite ASTRA depuis son icône. Ne choisis jamais « Effacer les données » ni « Désinstaller ». Si ce message revient, répète l’arrêt. Les écritures restent bloquées jusque-là.';
+    dialog.append(heading,message,steps);
+    if(window.ASTRA_NATIVE_RESTART?.postMessage){
+      const settings=document.createElement('button');
+      settings.type='button';settings.id='astraMigrationRestartSettings';
+      settings.textContent='Ouvrir les paramètres Android';
+      settings.addEventListener('click',()=>window.ASTRA_NATIVE_RESTART.postMessage('open-app-settings'));
+      dialog.append(settings);
+    }else{
+      const manual=document.createElement('p');
+      manual.textContent='Ouvre les paramètres Android, puis Applications et les informations de cette application.';
+      dialog.append(manual);
+    }
+    dialog.addEventListener('cancel',event=>event.preventDefault());
+    document.body.append(dialog);
+    dialog.showModal();
+    window.ASTRA_HANDLE_BACK=()=>true;
+  }
+  try{
+    if(window.ASTRA_ENCRYPTED_REQUIRED===true||nativePort){
+      if(!nativePort)throw Error('Native storage unavailable');
+      if(window.ASTRA_STORAGE_READY!==true)await new Promise((resolve,reject)=>{
+        const ready=()=>{clearTimeout(timer);resolve();};
+        const timer=setTimeout(()=>{window.removeEventListener('astra-storage-ready',ready);reject(Error('Native storage unavailable'));},15000);
+        window.addEventListener('astra-storage-ready',ready,{once:true});
+      });
+      state=await localState.openEncrypted(createAstraNativeStorageClient(nativePort));
+    }else state=localState.load();
+  }catch(error){if(error?.code==='migration-pending')migrationPending();else storageError(null);return;}
   // Theme preference is a user setting; the resolved theme follows OS changes.
   const colorSchemeQuery=window.matchMedia?.('(prefers-color-scheme: dark)');
   function applyAppearance(){
@@ -56,7 +127,7 @@
       'content',resolved==='dark'?'#101F2A':'#F8EFD5');
     // System icons track the actual background shown behind transparent bars.
     // The bridge is absent in browsers, so the web preview remains unchanged.
-    window.ASTRA_NATIVE_UI?.setDarkMode?.(resolved==='dark');
+    window.ASTRA_NATIVE_UI?.postMessage?.(resolved==='dark'?'dark':'light');
   }
   function applyElementPalette(){
     document.documentElement.dataset.astraPalette=state.elementPalette;
@@ -129,7 +200,7 @@
   }
 
   // Browser-only deep links. The Android shell keeps its native back handler.
-  const webRouting = !window.ASTRA_NATIVE_UI &&
+  const webRouting = !nativeShell &&
     ['http:','https:'].includes(window.location.protocol) &&
     typeof window.history?.pushState === 'function';
   const routeTabs = new Set(['today','month','calendar','journal','profile']);
@@ -388,7 +459,35 @@
   const cache = new Map();
   const natalCache = new Map(); // Four immutable natal charts at most.
   let renderedEvents = [];
-  const persist = () => localState.save(state);
+  const persist = (message) => {
+    try{
+      const result=localState.save(state);
+      if(result&&typeof result.then==='function'){
+        return result.then(()=>{if(message&&!storageStopped)show(message);return true;},()=>{storageError(state);return false;});
+      }
+      if(message)show(message);
+      return true;
+    }catch(error){
+      if(!localState.encrypted())throw error;
+      storageError(state);return false;
+    }
+  };
+  async function replacePersistedState(next, clear=false){
+    if(!localState.encrypted()){
+      if(clear)replaceLocalState(localState.clear());
+      else{replaceLocalState(next);persist();}
+      return true;
+    }
+    const shell=document.querySelector('.app-shell'), settings=$('astraSettingsDialog');
+    if(shell)shell.inert=true;
+    if(settings)settings.inert=true;
+    try{
+      const saved=clear?await localState.clear():(await localState.save(next),next);
+      replaceLocalState(saved);
+      return true;
+    }catch{storageError(state);return false;}
+    finally{if(shell)shell.inert=false;if(settings)settings.inert=false;}
+  }
 
   // Neither import nor reset may leave UI state from the previous profile.
   function replaceLocalState(nextState) {
@@ -1864,7 +1963,7 @@
       '<div class="astra-settings-actions"><button type="button" class="ghost" data-export="1">Exporter les données</button>'+
       '<button type="button" class="ghost" data-import="1">Importer une sauvegarde</button></div>'+
       '<input id="importFile" type="file" accept="application/json" hidden>'+
-      '<p class="field-help">La sauvegarde JSON contient des données personnelles, conserve-la en lieu sûr.</p>'+
+      '<p class="field-help">La sauvegarde JSON contient des données personnelles et n’est pas chiffrée. Conserve-la en lieu sûr. ASTRA ne supprime pas les copies que tu as exportées.</p>'+
       '<div class="astra-settings-danger"><h4>Suppression définitive</h4>'+
       '<p>Efface le thème natal, les événements et toutes les notes de cet appareil.</p>'+
       '<button type="button" class="subnav danger" data-clear="1">Effacer toutes mes données</button></div></section>';
@@ -1941,7 +2040,7 @@
       `${validationMessage('birthCity',birthCityError)}`+
       `${place?`<div class="city-confirmed" role="status"><b>Ville confirmée · ${safe(place.label)}</b><details class="city-technical astra-disclosure"><summary>Voir le fuseau et les coordonnées</summary><div class="astra-disclosure-body"><p>${safe(offsetDescription(d,place))}</p><small>Coordonnées calculées · ${place.latitude.toFixed(4)}°, ${place.longitude.toFixed(4)}°</small></div></details></div>`:'<p class="city-unselected">Sélectionne une ville pour continuer.</p>'}`+
       `${foldPicker}<details class="calculation-details astra-disclosure"><summary>Comment les calculs fonctionnent-ils ?</summary><div class="astra-disclosure-body"><p class="field-help"><strong>Orbes automatiques.</strong> ASTRA adapte la marge à la planète et à l’aspect. Les instants exacts sont calculés séparément dans le calendrier.</p></div></details><button class="primary full" type="submit">Calculer mon thème natal</button></form>`+
-      `<p class="tiny">Recherche de villes fournie par <a href="https://open-meteo.com/" rel="noopener noreferrer">Open-Meteo / GeoNames</a>. Seul le nom de ville recherché est transmis. Ensuite, les calculs restent sur ton appareil, même hors connexion. Les règles historiques sont celles de la base de fuseaux disponible sur l’appareil.</p></section>`+
+      `<p class="tiny">Recherche de villes fournie par <a href="https://open-meteo.com/" rel="noopener noreferrer">Open-Meteo / GeoNames</a>. Le nom de ville recherché et les paramètres de recherche sont transmis au fournisseur, qui reçoit aussi les informations réseau habituelles (dont l’adresse IP). Le profil natal et le journal ne sont pas envoyés par cette recherche. Les calculs restent sur ton appareil, même hors connexion. Les règles historiques sont celles de la base de fuseaux disponible sur l’appareil.</p></section>`+
       (chart?renderNatalChart(chart):''):'');
   }
   function render() {
@@ -2046,6 +2145,7 @@
   // Samsung system back / Android gesture back should navigate ASTRA, not
   // close the app while a sheet or subpage is still open.
   window.ASTRA_HANDLE_BACK=()=>{
+    if(storageStopped||localState.hasPending())return true;
     if($('astraSettingsDialog')?.open){$('astraSettingsDialog').close();return true;}
     if(activeTab==='profile'&&natalSelection){
       $('app').querySelector('[data-close-natal-detail]')?.click();
@@ -2283,7 +2383,7 @@
     const start=perfClock();
     window.requestAnimationFrame(()=>recordPerformance('Interaction · prochaine frame',perfClock()-start));
   },true);
-  document.addEventListener('click',event=>{
+  document.addEventListener('click',async event=>{
     const matrixSummary=event.target.closest('.natal-matrix-disclosure > summary');
     if(matrixSummary){aspectMatrixOpen=!matrixSummary.parentElement.open;return;}
     const previewSummary=event.target.closest('.natal-preview-disclosure > summary');
@@ -2462,7 +2562,7 @@
       const item=state.calendarEvents.find(e=>e.id===a.personalDelete);
       if(!item||!confirm('Supprimer « '+item.title+' » ?'))return;
       state.calendarEvents=state.calendarEvents.filter(e=>e.id!==item.id);
-      personalDrafts.delete(personalDraftKey());persist();personalEditor=null;render();show('Événement supprimé');return;
+      personalDrafts.delete(personalDraftKey());persist('Événement supprimé');personalEditor=null;render();return;
     }
     if(a.calendarSheetClose){calendarSheet=false;calendarInterval=null;pendingDayFocus=selected;render();return;}
     if(a.journalReturn){returnFromJournal();return;}
@@ -2500,12 +2600,12 @@
     if(a.prompt){initDraft();journalDraft.note=[journalDraft.note,a.prompt+'\n'].filter(Boolean).join('\n').trimStart().slice(0,10000);persistJournalDraft();go('journal');return;}
     if(a.mood){captureDraft();journalDraft.mood=Number(a.mood);persistJournalDraft();render();return;}
     if(a.tag){captureDraft();const index=journalDraft.tags.indexOf(a.tag);if(index<0)journalDraft.tags.push(a.tag);else journalDraft.tags.splice(index,1);persistJournalDraft();render();return;}
-    if(a.save){captureDraft();state.journal[selected]={mood:journalDraft.mood,energy:journalDraft.energy,tags:[...journalDraft.tags],note:journalDraft.note.trim(),updatedAt:new Date().toISOString()};delete state.journalDrafts[selected];journalDraft=null;persist();show('Journal enregistré');render();return;}
-    if(a['deleteNote'] && confirm('Supprimer cette journée du journal ?')){delete state.journal[selected];delete state.journalDrafts[selected];persist();journalDraft=null;render();show('Note supprimée');return;}
+    if(a.save){captureDraft();state.journal[selected]={mood:journalDraft.mood,energy:journalDraft.energy,tags:[...journalDraft.tags],note:journalDraft.note.trim(),updatedAt:new Date().toISOString()};delete state.journalDrafts[selected];journalDraft=null;persist('Journal enregistré');render();return;}
+    if(a['deleteNote'] && confirm('Supprimer cette journée du journal ?')){delete state.journal[selected];delete state.journalDrafts[selected];persist('Note supprimée');journalDraft=null;render();return;}
     if(a.export){const blob=new Blob([localState.exportBackup(state)],{type:'application/json'});const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='ASTRA-sauvegarde.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1500);return;}
     if(a.import){$('importFile')?.click();return;}
     if(a.clear&&confirm('Effacer le thème natal, les notes locales et les brouillons ?')){
-      replaceLocalState(localState.clear());
+      if(!await replacePersistedState(null,true))return;
       refresh();updateGlobalSettings('[data-clear]');show('Données supprimées');
     }
   });
@@ -2647,8 +2747,8 @@
         const file=event.target.files[0];if(file.size>2000000)throw Error('Sauvegarde trop volumineuse');
         const backup = localState.importBackup(await file.text());
         if(!confirm('Remplacer les données locales et les brouillons par la sauvegarde ?'))return;
-        replaceLocalState(backup);
-        persist();refresh();updateGlobalSettings('[data-import]');show('Sauvegarde importée');
+        if(!await replacePersistedState(backup))return;
+        refresh();updateGlobalSettings('[data-import]');show('Sauvegarde importée');
       } catch(err){show('Import impossible : '+(err?.message||'Erreur'));}
     }
   });
@@ -2683,14 +2783,13 @@
         endTime:allDay?'':endTime,color,note:note.slice(0,3000)};
       if(existing)state.calendarEvents=state.calendarEvents.map(item=>item.id===id?entry:item);
       else state.calendarEvents.push(entry);
-      personalDrafts.delete(personalDraftKey());persist();personalEditor=null;calendarSheet=false;
+      personalDrafts.delete(personalDraftKey());persist(existing?'Événement modifié':'Événement créé');personalEditor=null;calendarSheet=false;
       const [y,m]=start.split('-').map(Number);
       selected=start;
       if(month.getFullYear()!==y||month.getMonth()!==m-1){
         month=new Date(y,m-1,1);refresh();
       }else render();
       writeBrowserRoute('replace');
-      show(existing?'Événement modifié':'Événement créé');
       return;
     }
     if(event.target.id!=='birthForm')return;
@@ -2715,8 +2814,8 @@
         }
         throw err;
       }
-      state.profile=profile;state.orb='auto';cache.clear();natalCache.clear();pendingMonthKey=null;persist();birthDraft=null;birthValidation=null;placeSearch.needFold=false;
-      profileScreen='overview';show('Thème natal enregistré');refresh();
+      state.profile=profile;state.orb='auto';cache.clear();natalCache.clear();pendingMonthKey=null;persist('Thème natal enregistré');birthDraft=null;birthValidation=null;placeSearch.needFold=false;
+      profileScreen='overview';refresh();
     } catch(err){
       const message=err?.message||'Impossible de calculer le thème natal.';
       const field=/date|période natale/i.test(message)?'birthDate':

@@ -14,4 +14,6 @@ Do not disclose exploitable vulnerabilities, personal data or secrets in a publi
 - Keep dependency versions pinned; review upstream advisories and the license of every addition.
 - Require explicit authorization before changing repository permissions, branch protections, secrets, signing or release publication.
 
+The [Android security audit record](docs/android-security-audit.md) records the verified static baseline, remaining verification and device test protocol. It does not imply a certification.
+
 See [CONTRIBUTING.md](CONTRIBUTING.md) for coding and review standards. A complete mobile application security assessment remains future work; passing CI is not proof of security certification.

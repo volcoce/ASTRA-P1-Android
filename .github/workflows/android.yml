@@ -229,8 +229,86 @@ jobs:
         id: android
         if: ${{ !cancelled() && steps.signing.outcome == 'success' }}
         run: bash scripts/validate.sh android-build
+      - name: Compile isolated encrypted storage device tests
+        run: bash scripts/validate.sh android-storage-test-build
       - name: Verify native unit tests actually ran
         run: bash scripts/validate.sh android-evidence
+      - name: Check packaged release manifest
+        run: bash scripts/validate.sh android-release-security
+      - name: Upload release manifest security evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ASTRA-release-manifest-security
+          path: app/build/reports/security/release-manifest.json
+          if-no-files-found: warn
+      - name: Verify decoded packaged backup and transfer exclusions
+        run: |
+          python3 tests/test_packaged_backup_rules.py
+          apkanalyzer="$(find "$ANDROID_HOME/cmdline-tools" -type f -path '*/bin/apkanalyzer' | sort -V | tail -n 1)"
+          python3 scripts/check-packaged-backup-rules.py "$apkanalyzer" "$ANDROID_HOME/build-tools/37.0.0/aapt2" app/build/reports/security/packaged-backup.json \
+            app/build/outputs/apk/debug/app-debug.apk \
+            app/build/outputs/apk/release/app-release-unsigned.apk \
+            app/build/storage-test/outputs/apk/debug/app-debug.apk
+      - name: Inventory release dependencies and verify preview signer
+        run: bash scripts/validate.sh android-supply-chain
+      - name: Execute encrypted storage tests on disposable Android 35
+        run: bash scripts/validate.sh android-storage-emulator
+      - name: Upload isolated storage test evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ASTRA-encrypted-storage-device
+          path: |
+            app/build/storage-test/device-report.txt
+            app/build/storage-test/device-info.txt
+            app/build/storage-test/emulator.log
+            app/build/storage-test/crash-reports/
+            app/build/storage-test/backup-reports/
+            app/build/reports/security/packaged-backup.json
+          if-no-files-found: warn
+      - name: Prepare isolated Galaxy A15 test kit
+        if: success()
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: bash scripts/prepare-physical-storage-kit.sh
+      - name: Upload isolated Galaxy A15 test kit (synthetic only)
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ASTRA-Galaxy-A15-synthetic-test-kit
+          path: app/build/storage-test/physical-kit/
+          if-no-files-found: error
+      - name: Compile cloud-only JUnit runner and verify isolated APK identities
+        if: success()
+        run: |
+          bash scripts/validate.sh android-cloud-test-build
+          out=app/build/cloud-test/physical-cloud-kit
+          mkdir -p "$out"
+          cp app/build/cloud-test/outputs/apk/debug/app-debug.apk "$out/app-debug.apk"
+          cp app/build/cloud-test/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$out/app-debug-androidTest.apk"
+          cp app/build/cloud-test/outputs/apk/debug/app-debug.apk.signature.json "$out/app-debug.apk.signature.json"
+          cp app/build/cloud-test/outputs/apk/androidTest/debug/app-debug-androidTest.apk.signature.json "$out/app-debug-androidTest.apk.signature.json"
+          printf '%s\n' "${{ github.event.pull_request.head.sha || github.sha }}" > "$out/head-commit.txt"
+          (cd "$out" && sha256sum app-debug.apk app-debug-androidTest.apk > SHA256SUMS)
+      - name: Upload cloud-only JUnit APKs (manual cloud execution only)
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ASTRA-cloud-junit-isolated
+          path: app/build/cloud-test/physical-cloud-kit/
+          if-no-files-found: error
+      - name: Upload supply-chain evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ASTRA-release-supply-chain
+          path: |
+            app/build/reports/security/maven-release.tsv
+            app/build/reports/security/release-sbom.cdx.json
+            app/build/reports/security/release-advisories.json
+            app/build/reports/security/preview-signature.json
+          if-no-files-found: warn
       - name: Upload native unit test reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
