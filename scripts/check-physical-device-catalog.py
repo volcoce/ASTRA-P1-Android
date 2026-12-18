@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail closed unless Google's live Device Run catalog identifies a real physical test device."""
+"""Fail closed unless Google's live Device Run catalog identifies a real physical Android phone."""
 import json
 from pathlib import Path
 import re
@@ -13,25 +13,47 @@ def select(catalog, device_id):
         catalog.get("devices") if isinstance(catalog, dict) else None)
     if not isinstance(devices, list):
         raise ValueError("Unrecognized device catalog format")
-    matching = [d for d in devices if isinstance(d, dict) and d.get("id") == device_id]
+
+    # Current DDP protobuf returns name=projects/.../devices/ID, not id.
+    def matches(d):
+        return isinstance(d, dict) and (
+            d.get("id") == device_id or
+            (isinstance(d.get("name"), str)
+             and d["name"].rsplit("/", 1)[-1] == device_id))
+    matching = [d for d in devices if matches(d)]
     if len(matching) != 1:
         raise ValueError("Requested model absent or ambiguous in live device catalog")
     device = matching[0]
-    form = device.get("form")
-    products = device.get("products")
-    if not isinstance(form, str) or form.upper() != "PHYSICAL":
-        raise ValueError("Device is virtual or physical status not proven")
-    if isinstance(products, str):
-        entries = [p.strip() for p in re.split(r"[,;]", products)]
-    elif isinstance(products, list) and all(isinstance(p, str) for p in products):
-        entries = products
-    else:
+    # hardwareType is distinct from formFactor (PHONE/TABLET); never use
+    # formFactor as evidence that a device is not virtual.
+    hardware = device.get("hardwareType", device.get("hardware_type"))
+    if not isinstance(hardware, str) or hardware.upper() != "PHYSICAL":
+        raise ValueError("Device is virtual or physical hardware not proven")
+    platform = device.get("platform")
+    if not isinstance(platform, str) or platform.upper() != "ANDROID":
+        raise ValueError("Not a verified Android device")
+    form = device.get("formFactor", device.get("form_factor"))
+    if not isinstance(form, str) or form.upper() != "PHONE":
+        raise ValueError("Not a verified physical Android phone")
+
+    products = device.get("supportedProducts", device.get("supported_products"))
+    if not isinstance(products, list):
         raise ValueError("Device automation support unverified")
-    if "AUTOMATION" not in [p.upper() for p in entries]:
+    names = []
+    for item in products:
+        if isinstance(item, dict):
+            names.append(item.get("product", ""))
+        else:
+            raise ValueError("Unexpected device product catalog format")
+    if "AUTOMATION" not in [str(p).upper() for p in names]:
         raise ValueError("Device does not advertise automation testing")
-    return {"id": device_id, "form": "PHYSICAL", "products": ["Automation"],
-            "model": device.get("model"), "os_version": device.get("osVersion",
-            device.get("os_version"))}
+    if device.get("accessDeniedReasons", device.get("access_denied_reasons")):
+        raise ValueError("Device access restricted for this Google Cloud project")
+
+    return {"id": device_id, "hardwareType": "PHYSICAL",
+            "formFactor": "PHONE", "platform": "ANDROID",
+            "products": ["Automation"], "model": device.get("displayName"),
+            "osVersion": device.get("osVersion", device.get("os_version"))}
 
 
 if __name__ == "__main__":
