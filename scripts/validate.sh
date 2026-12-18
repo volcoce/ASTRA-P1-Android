@@ -212,8 +212,12 @@ case "$stage" in
     "$adb_bin" -s "$ANDROID_SERIAL" shell dumpsys webviewupdate >> app/build/storage-test/device-info.txt
     timeout 360 bash scripts/validate.sh android-storage-device
     timeout 900 bash scripts/check-storage-process-death.sh
-    timeout 240 python3 scripts/check-storage-user-restart.py
-    timeout 360 bash scripts/check-storage-local-backup.sh
+    # Independent new experiments: an invalid UX report must not suppress the backup observation.
+    ux_status=0
+    timeout 240 python3 scripts/check-storage-user-restart.py || ux_status=$?
+    backup_status=0
+    timeout 360 bash scripts/check-storage-local-backup.sh || backup_status=$?
+    test "$((ux_status + backup_status))" = 0
     ;;
   android-storage-device)
     : "${ANDROID_SERIAL:?Select an explicit disposable Android device}"
